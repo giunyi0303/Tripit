@@ -1,0 +1,113 @@
+package com.tripit.listing;
+
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+
+import com.tripit.member.MemberLoginInfo;
+import com.tripit.member.MemberMapper;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+@RequiredArgsConstructor
+public class ListingService {
+    // 매물 조회와 저장
+    private final ListingMapper listingMapper;
+    // 로그인 아이디로 회원 조회
+    private final MemberMapper memberMapper;
+
+    // 홈에 보여줄 판매 가능 매물과 페이지 정보를 조회
+    @Transactional(readOnly = true)
+    public ListingPageResponse getListings(String region, String type, int page, int size) {
+        List<ListingSummaryResponse> items = listingMapper.findAvailable(region, type, size, (long) page * size);
+        long total = listingMapper.countAvailable(region, type);
+        long totalPages = total / size + (total % size == 0 ? 0 : 1);
+        return new ListingPageResponse(items, page, size, total, totalPages);
+    }
+
+   // 새로운 정보를 만들때 검증해서 맞게 넣기
+    private void validateCreateRequest(ListingCreateRequest request) {
+        String title = request.getTitle();
+        if (title == null || title.isBlank() || title.strip().length() > 150) {
+            throw new IllegalArgumentException("상품명은 1~150자로 입력해 주세요.");
+        }
+
+        if (request.getPrice() == null || request.getPrice() <= 0) {
+            throw new IllegalArgumentException("판매가는 1원 이상이어야 합니다.");
+        }
+
+        if (request.getCapacity() == null || request.getCapacity() <= 0) {
+            throw new IllegalArgumentException("이용 인원은 1명 이상이어야 합니다.");
+        }
+
+        if (request.getUsageStartAt() == null || request.getUsageEndAt() == null) {
+            throw new IllegalArgumentException("이용 시작과 종료 시각을 입력해 주세요.");
+        }
+
+        if (!request.getUsageEndAt().isAfter(request.getUsageStartAt())) {
+            throw new IllegalArgumentException("이용 종료 시각은 시작 시각보다 늦어야 합니다.");
+        }
+    }
+
+    // 판매 마감을 확인하고 만들게 검증
+    @Transactional
+    public void createListing(ListingCreateRequest request, String loginId) {
+        validateCreateRequest(request);
+
+        OffsetDateTime saleEndsAt = request.getSaleEndsAt();
+        if (saleEndsAt == null
+                || !saleEndsAt.isAfter(OffsetDateTime.now())
+                || saleEndsAt.isAfter(request.getUsageStartAt())) {
+            throw new IllegalArgumentException(
+                    "판매 마감은 현재 이후이며 이용 시작 시각을 넘을 수 없습니다."
+            );
+        }
+
+        // 탈퇴 처리와 같은 회원 행을 잠근 뒤 매물을 저장한다.
+        Long sellerId = memberMapper.lockActiveMemberId(loginId);
+        if (sellerId == null) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "판매 가능한 회원 계정을 확인해 주세요.");
+        }
+
+        listingMapper.insertListing(
+                request,
+                toUtc(request.getUsageStartAt()),
+                toUtc(request.getUsageEndAt()),
+                toUtc(saleEndsAt),
+                sellerId
+        );
+    }
+
+    // 로그인한 회원이 등록한 매물 목록을 조회
+    @Transactional(readOnly = true)
+    public List<MyListingSummaryResponse> getMyListings(String loginId) {
+        long sellerId = requireActiveSellerId(loginId);
+        return listingMapper.findBySellerId(sellerId);
+    }
+
+    @Transactional(readOnly = true)
+    public long countMyActiveListings(String loginId) {
+        return listingMapper.countActiveBySellerId(requireActiveSellerId(loginId));
+    }
+
+    // 활동하는 회원인 경우만 가능하도록 탈퇴한 경우 접근 불가
+    private long requireActiveSellerId(String loginId) {
+        MemberLoginInfo seller = memberMapper.findByLoginId(loginId);
+        if (seller == null || !"ACTIVE".equals(seller.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "판매 가능한 회원 계정을 확인해 주세요.");
+        }
+
+        return seller.getId();
+    }
+
+    // 시각을 sql이랑맞추기
+    private LocalDateTime toUtc(OffsetDateTime dateTime) {
+        return dateTime.withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime();
+    }
+}

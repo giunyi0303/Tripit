@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.tripit.member.MemberMapper">
+    <insert id="insertMember">
+        INSERT INTO members (
+        login_id, password_hash, email, nickname, created_at
+        )
+        VALUES (
+        #{loginId}, #{passwordHash}, #{email}, #{nickname}, UTC_TIMESTAMP(6)
+        )
+    </insert>
+    <select id="findByLoginId" resultType="com.tripit.member.MemberLoginInfo">
+        SELECT id, login_id, password_hash, status
+        FROM members
+        WHERE login_id = #{loginId}
+    </select>
+    <select id="lockActiveMemberId" resultType="java.lang.Long">
+        SELECT id
+        FROM members
+        WHERE login_id = #{loginId} AND status = 'ACTIVE'
+        FOR UPDATE
+    </select>
+
+    <select id="findProfileByLoginId"
+            resultType="com.tripit.member.MemberProfileResponse">
+        SELECT login_id, nickname
+        FROM members
+        WHERE login_id = #{loginId}
+        AND status = 'ACTIVE'
+    </select>
+    <update id="updateNickname">
+        UPDATE members
+        SET nickname = #{nickname}
+        WHERE login_id = #{loginId}
+        AND status = 'ACTIVE'
+    </update>
+    <update id="updatePasswordHash">
+        UPDATE members
+        SET password_hash = #{newPasswordHash}
+        WHERE id = #{memberId}
+        AND status = 'ACTIVE'
+        AND CAST(password_hash AS BINARY) = CAST(#{expectedPasswordHash} AS BINARY)
+    </update>
+
+    <update id="withdrawActiveMember">
+        UPDATE members
+        SET status = 'WITHDRAWN'
+        WHERE id = #{memberId}
+          AND status = 'ACTIVE'
+          AND CAST(password_hash AS BINARY) = CAST(#{expectedPasswordHash} AS BINARY)
+    </update>
+</mapper>

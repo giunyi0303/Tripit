@@ -1,0 +1,13 @@
+.DS_Store
+.idea/
+*.iml
+
+.gradle/
+build/
+out/
+node_modules/
+dist/
+
+.env
+.env.*
+!.env.example

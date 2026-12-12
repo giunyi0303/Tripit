@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tripit.listing.ListingMapper">
+    <sql id="activeSaleCondition">
+        status = 'ON_SALE' AND sale_ends_at &gt; UTC_TIMESTAMP(6)
+    </sql>
+
+    <sql id="availableConditions">
+        WHERE <include refid="activeSaleCondition"/>
+        <if test="region != null">AND region = #{region}</if>
+        <if test="type != null">AND type = #{type}</if>
+    </sql>
+
+    <select id="findAvailable" resultType="com.tripit.listing.ListingSummaryResponse">
+        SELECT id, title, type, region, region_name, price, original_price, thumbnail_url,
+        DATE_FORMAT(usage_start_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS usage_start_at,
+        DATE_FORMAT(usage_end_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS usage_end_at,
+        capacity, latitude, longitude
+        FROM listings
+        <include refid="availableConditions"/>
+        ORDER BY created_at DESC, id DESC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="countAvailable" resultType="long">
+        SELECT COUNT(*) FROM listings
+        <include refid="availableConditions"/>
+    </select>
+    <insert id="insertListing">
+        INSERT INTO listings (
+        title, type, price, original_price,
+        capacity, usage_start_at, usage_end_at, sale_ends_at,
+        status, created_at, seller_id
+        )
+        VALUES (
+        #{request.title}, #{request.type},
+        #{request.price}, #{request.originalPrice,jdbcType=INTEGER},
+        #{request.capacity}, #{usageStartUtc}, #{usageEndUtc}, #{saleEndsUtc},
+        'ON_SALE', UTC_TIMESTAMP(6), #{sellerId}
+        )
+    </insert>
+    <select id="findBySellerId" resultType="com.tripit.listing.MyListingSummaryResponse">
+        SELECT id, title, price,
+        CASE
+        WHEN status = 'ON_SALE' AND sale_ends_at &lt;= UTC_TIMESTAMP(6)
+        THEN 'EXPIRED'
+        ELSE status
+        END AS status,
+        DATE_FORMAT(sale_ends_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS sale_ends_at
+        FROM listings
+        WHERE seller_id = #{sellerId}
+        ORDER BY created_at DESC, id DESC
+    </select>
+    <select id="countActiveBySellerId" resultType="long">
+        SELECT COUNT(*)
+        FROM listings
+        WHERE seller_id = #{sellerId}
+          AND <include refid="activeSaleCondition"/>
+    </select>
+
+    <update id="stopActiveBySellerId">
+        UPDATE listings
+        SET status = 'STOPPED'
+        WHERE seller_id = #{sellerId}
+          AND <include refid="activeSaleCondition"/>
+    </update>
+</mapper>

@@ -1,0 +1,232 @@
+:root {
+  font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif;
+  color: #19283a;
+  background: #fffdfa;
+  font-synthesis: none;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.container { width: min(1080px, calc(100% - 40px)); margin-inline: auto; }
+.site-header { background: white; border-bottom: 1px solid #eee6df; padding: 16px 0; }
+.brand { font-size: 25px; font-weight: 800; letter-spacing: -.04em; }
+.brand span { color: #b54921; }
+.intro { padding: 30px; margin: 28px 0; background: #fff0e4; border-radius: 18px; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: clamp(28px, 5vw, 42px); letter-spacing: -.05em; }
+h2 { margin-bottom: 14px; font-size: 22px; }
+p { margin-top: 8px; color: #526071; line-height: 1.55; }
+.listings {
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 14px;
+  list-style: none;
+}
+.listings li, .message {
+  background: white;
+  border: 1px solid #eee6df;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.listing-body, .message { padding: 16px; }
+.thumbnail { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+.type { color: #a53f1a; font-size: 13px; font-weight: 700; }
+h3 { margin: 5px 0; font-size: 17px; }
+strong { display: inline-block; margin-top: 8px; }
+button {
+  margin-top: 12px;
+  padding: 8px 13px;
+  background: #aa431f;
+  color: white;
+  border: 0;
+  border-radius: 7px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.header-row { display: flex; align-items: center; gap: clamp(16px, 6vw, 56px); }
+.header-row a { color: inherit; text-decoration: none; }
+.header-row nav { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.header-row nav a {
+  padding: 6px 0;
+  border-bottom: 2px solid transparent;
+  color: #526071;
+  font-size: 15px;
+  font-weight: 650;
+}
+.header-row nav a:hover,
+.header-row nav a[aria-current="page"] {
+  color: #a53f1a;
+  border-bottom-color: currentColor;
+}
+.board { padding-bottom: 32px; }
+.board-table {
+  overflow: hidden;
+  border: 1px solid #eee6df;
+  border-radius: 12px;
+  background: #fff;
+}
+.board-table table { width: 100%; border-collapse: collapse; text-align: left; }
+.board-table th, .board-table td { padding: 14px clamp(8px, 2vw, 20px); }
+.board-table thead { background: #faf6f2; color: #526071; font-size: 13px; }
+.board-table tbody tr { border-top: 1px solid #eee6df; }
+.board-table tbody th { width: 60%; overflow-wrap: anywhere; }
+.board-table tbody td { color: #526071; font-size: 14px; overflow-wrap: anywhere; }
+.board-table time { white-space: nowrap; }
+
+.sell-page { width: min(740px, calc(100% - 40px)); padding-bottom: 32px; }
+.sell-form { padding: clamp(16px, 4vw, 28px); border: 1px solid #eee6df; border-radius: 14px; background: white; }
+.sell-form fieldset { border: 0; padding: 0; margin: 0 0 24px; min-width: 0; }
+.sell-form legend { padding: 0; font-size: 18px; font-weight: 750; }
+.sell-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 12px; }
+.sell-wide { grid-column: 1 / -1; }
+.sell-fields label { display: grid; gap: 6px; font-size: 14px; font-weight: 650; }
+.sell-fields input, .sell-fields select {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid #d9cfc7;
+  border-radius: 7px;
+  background: white;
+  color: inherit;
+  font: inherit;
+}
+.sell-form button:disabled { opacity: .65; cursor: not-allowed; }
+@media (max-width: 520px) {
+  .sell-fields { grid-template-columns: 1fr; }
+}
+
+.schedule-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.schedule-time { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 520px) {
+  .schedule-row { grid-template-columns: 1fr; }
+}
+
+.signup-page { width: min(540px, calc(100% - 40px)); padding-bottom: 32px; }
+.signup-error { color: #a53f1a; }
+
+.header-account { margin-left: auto; display: flex; gap: 10px; align-items: center; min-width: 0; }
+.header-account span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.header-account a, .header-account button {
+  color: #a53f1a;
+  margin: 0;
+  padding: 7px 11px;
+  border: 1px solid #ead2c1;
+  border-radius: 8px;
+  background: white;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.login-page { width: min(440px, calc(100% - 40px)); margin-block: clamp(24px, 8vh, 66px); }
+.login-card { padding: clamp(20px, 6vw, 34px); background: white; border: 1px solid #eee6df; border-radius: 18px; }
+.login-card h1 { font-size: 32px; }
+.login-card fieldset { min-width: 0; padding: 0; margin: 16px 0 0; border: 0; }
+.login-submit { width: 100%; min-height: 44px; margin-top: 20px; font-weight: 700; }
+.login-links { display: flex; justify-content: center; gap: 20px; margin-top: 24px; }
+.login-links a { color: #526071; font-size: 14px; text-underline-offset: 3px; }
+
+.account-page { padding-block: 32px; }
+.account-tabs { display: flex; gap: 24px; border-bottom: 1px solid #eee6df; margin: 24px 0; }
+.account-tabs a { padding: 10px 0; border-bottom: 2px solid transparent; color: #526071; text-decoration: none; font-weight: 650; }
+.account-tabs a[aria-current="page"] { color: #a53f1a; border-color: currentColor; }
+.sales-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.sales-heading h2 { margin: 0; }
+.sales-add { padding: 8px 12px; border-radius: 8px; background: #aa431f; color: white; text-decoration: none; white-space: nowrap; }
+.sales-table { overflow: hidden; border: 1px solid #eee6df; border-radius: 12px; background: white; }
+.sales-table table { width: 100%; border-collapse: collapse; text-align: left; }
+.sales-table th, .sales-table td { padding: 14px clamp(8px, 2vw, 20px); overflow-wrap: anywhere; }
+.sales-table thead { background: #faf6f2; color: #526071; font-size: 13px; }
+.sales-table tbody tr { border-top: 1px solid #eee6df; }
+.sales-price { font-variant-numeric: tabular-nums; }
+.sales-status { display: inline-block; border-radius: 999px; padding: 4px 8px; background: #eeeff1; color: #364355; font-size: 13px; white-space: nowrap; }
+.sales-active { background: #e6f3e9; color: #1f5c39; }
+.sales-time { color: #526071; font-size: 14px; }
+@media (max-width: 520px) {
+  .header-row { flex-wrap: wrap; column-gap: 16px; row-gap: 8px; }
+  .sales-table th, .sales-table td { padding: 10px 6px; font-size: 13px; }
+  .sales-table tbody th { width: 37%; }
+}
+
+.profile-card {
+  width: min(100%, 624px);
+  padding: clamp(18px, 4vw, 28px);
+  border: 1px solid #eee6df;
+  border-radius: 16px;
+  background: white;
+}
+.profile-card h2 { margin-bottom: 18px; }
+.profile-fields { margin: 0; border-top: 1px solid #eee6df; }
+.profile-fields > div {
+  display: grid;
+  grid-template-columns: minmax(100px, 9rem) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+  padding: 16px 0;
+}
+.profile-fields > div + div { border-top: 1px solid #eee6df; }
+.profile-fields > div:last-child { padding-bottom: 4px; }
+.profile-fields dt { color: #526071; font-size: 14px; }
+.profile-fields dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+@media (max-width: 420px) {
+  .profile-fields > div { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+}
+
+.profile-value, .profile-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.profile-value { justify-content: space-between; }
+.profile-value span { min-width: 0; }
+.profile-edit { display: grid; gap: 8px; }
+.profile-edit input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid #d9cfc7;
+  border-radius: 7px;
+  color: inherit;
+  font: inherit;
+}
+.profile-actions button, .profile-value button { margin: 0; }
+.profile-secondary { border: 1px solid #ead2c1; background: white; color: #a53f1a; }
+
+.password-card { margin-top: 16px; }
+.password-card h2 { margin: 0; }
+.password-card form { margin-top: 16px; }
+.password-fields { display: grid; gap: 14px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.password-fields label { display: grid; gap: 6px; font-size: 14px; font-weight: 650; }
+.password-fields small { color: #526071; font-weight: 400; }
+
+.password-link, .password-cancel {
+  padding: 8px 12px;
+  border: 1px solid #ead2c1;
+  border-radius: 7px;
+  color: #a53f1a;
+  text-decoration: none;
+  font-size: 14px;
+}
+.profile-toast {
+  position: fixed;
+  z-index: 10;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 12px 20px;
+  border: 1px solid #c5e1cc;
+  border-radius: 10px;
+  background: #edf8f0;
+  color: #1f5c39;
+  font-weight: 700;
+  box-shadow: 0 4px 16px #19283a20;
+  pointer-events: none;
+}

@@ -1,0 +1,7 @@
+USE tripit;
+
+ALTER TABLE listings
+    MODIFY COLUMN region VARCHAR(30) NULL,
+    MODIFY COLUMN region_name VARCHAR(50) NULL,
+    MODIFY COLUMN latitude DECIMAL(9, 6) NULL,
+    MODIFY COLUMN longitude DECIMAL(9, 6) NULL;
