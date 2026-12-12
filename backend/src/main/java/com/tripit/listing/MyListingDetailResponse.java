@@ -1,0 +1,20 @@
+package com.tripit.listing;
+
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class MyListingDetailResponse {
+
+    private long id;             // 매물 번호
+    private String title;        // 상품명
+    private String type;         // 상품 유형 (STAY, EXPERIENCE, TICKET)
+    private int price;           // 판매가 (원)
+    private Integer originalPrice; // 원래 구매 가격 (선택)
+    private int capacity;        // 이용 가능 인원
+    private String usageStartAt; // 이용 시작 시각
+    private String usageEndAt;   // 이용 종료 시각
+    private String saleEndsAt;   // 판매 마감 시각
+    private String status;       // 판매 상태
+}

@@ -69,7 +69,7 @@ onUnmounted(() => request?.abort());
         <thead><tr><th scope="col">상품명</th><th scope="col">판매가</th><th scope="col">상태</th><th scope="col">판매 마감</th></tr></thead>
         <tbody>
           <tr v-for="listing in listings" :key="listing.id">
-            <th scope="row">{{ listing.title }}</th>
+            <th scope="row"><a class="sales-detail-link" :href="`#/my/sales/${listing.id}`">{{ listing.title }}</a></th>
             <td class="sales-price">{{ priceFormat.format(listing.price) }}원</td>
             <td><span class="sales-status" :class="{ 'sales-active': listing.status === 'ON_SALE' }">{{ statusLabels[listing.status] ?? listing.status }}</span></td>
             <td class="sales-time"><time :datetime="listing.saleEndsAt">{{ formatDeadline(listing.saleEndsAt) }}</time></td>

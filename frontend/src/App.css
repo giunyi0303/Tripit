@@ -237,3 +237,8 @@ button {
 .withdrawal-impact strong { margin: 0; }
 .withdrawal-action { background: #9f3326; }
 .withdrawal-link { color: #9f3326; }
+
+.sales-detail-link { color: #a53f1a; text-underline-offset: 3px; }
+.detail-back { display: inline-block; margin-bottom: 16px; }
+.listing-detail-meta { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; color: #526071; font-size: 14px; }
+.listing-detail h2 { overflow-wrap: anywhere; }

@@ -56,4 +56,12 @@ public class ListingController {
     public Map<String, Long> countMyActiveListings(Principal principal) {
         return Map.of("activeListingCount", listingService.countMyActiveListings(principal.getName()));
     }
+
+    @GetMapping("/api/me/listings/{listingId}")
+    public MyListingDetailResponse getMyListingDetail(
+            @PathVariable("listingId") long listingId,
+            Principal principal
+    ) {
+        return listingService.getMyListingDetail(listingId, principal.getName());
+    }
 }

@@ -7,7 +7,6 @@ import java.util.List;
 
 import com.tripit.member.MemberLoginInfo;
 import com.tripit.member.MemberMapper;
-
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -31,7 +30,7 @@ public class ListingService {
         return new ListingPageResponse(items, page, size, total, totalPages);
     }
 
-   // 새로운 정보를 만들때 검증해서 맞게 넣기
+    // 새로운 정보를 만들때 검증해서 맞게 넣기
     private void validateCreateRequest(ListingCreateRequest request) {
         String title = request.getTitle();
         if (title == null || title.isBlank() || title.strip().length() > 150) {
@@ -106,8 +105,24 @@ public class ListingService {
         return seller.getId();
     }
 
-    // 시각을 sql이랑맞추기
+    // 시간을 sql이랑맞추기
     private LocalDateTime toUtc(OffsetDateTime dateTime) {
         return dateTime.withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime();
+    }
+    // 내 정보에서 올린 티켓을 상세 보기 하는 역할
+    @Transactional(readOnly = true)
+    public MyListingDetailResponse getMyListingDetail(long listingId, String loginId) {
+        long sellerId = requireActiveSellerId(loginId);
+
+        MyListingDetailResponse listing =
+                listingMapper.findDetailByIdAndSellerId(listingId, sellerId);
+
+        if (listing == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND, "매물을 찾을 수 없습니다."
+            );
+        }
+
+        return listing;
     }
 }

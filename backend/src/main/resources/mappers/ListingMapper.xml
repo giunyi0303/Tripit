@@ -6,7 +6,8 @@
     </sql>
 
     <sql id="availableConditions">
-        WHERE <include refid="activeSaleCondition"/>
+        WHERE
+        <include refid="activeSaleCondition"/>
         <if test="region != null">AND region = #{region}</if>
         <if test="type != null">AND type = #{type}</if>
     </sql>
@@ -55,13 +56,30 @@
         SELECT COUNT(*)
         FROM listings
         WHERE seller_id = #{sellerId}
-          AND <include refid="activeSaleCondition"/>
+        AND
+        <include refid="activeSaleCondition"/>
     </select>
 
     <update id="stopActiveBySellerId">
         UPDATE listings
         SET status = 'STOPPED'
         WHERE seller_id = #{sellerId}
-          AND <include refid="activeSaleCondition"/>
+        AND
+        <include refid="activeSaleCondition"/>
     </update>
+    <select id="findDetailByIdAndSellerId"
+            resultType="com.tripit.listing.MyListingDetailResponse">
+        SELECT id, title, type, price, original_price, capacity,
+        DATE_FORMAT(usage_start_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS usage_start_at,
+        DATE_FORMAT(usage_end_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS usage_end_at,
+        DATE_FORMAT(sale_ends_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS sale_ends_at,
+        CASE
+        WHEN status = 'ON_SALE' AND sale_ends_at &lt;= UTC_TIMESTAMP(6)
+        THEN 'EXPIRED'
+        ELSE status
+        END AS status
+        FROM listings
+        WHERE id = #{listingId}
+        AND seller_id = #{sellerId}
+    </select>
 </mapper>
