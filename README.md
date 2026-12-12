@@ -27,7 +27,7 @@
 
 ## 로컬 실행
 
-IntelliJ에서는 프로젝트 루트를 열고 `backend/build.gradle`을 Gradle 프로젝트로 연결한다. 터미널에서는 아래 순서로 실행한다.
+프로젝트 루트를 열고 `backend/build.gradle`을 Gradle 프로젝트로 연결한다. 터미널에서는 아래 순서로 실행한다.
 
 1. MySQL에서 [개발용 매물 SQL](backend/db/mysql-dev.sql)을 실행한다. 새 DB에서 회원·내 판매 내역을 테스트하려면 아래 회원 스키마와 판매자 관계도 한 번 적용한다. 이미 해당 테이블이나 열이 있는 DB에서는 필요한 변경만 적용한다.
 
