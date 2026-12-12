@@ -7,6 +7,7 @@ import MemberSignup from './MemberSignup.vue';
 import MemberLogin from './MemberLogin.vue';
 import MySales from './MySales.vue';
 import MemberProfile from './MemberProfile.vue';
+import MemberWithdrawal from './MemberWithdrawal.vue';
 import MemberPasswordChange from './MemberPasswordChange.vue';
 import { sessionPost } from './security.js';
 import './App.css';
@@ -18,15 +19,28 @@ const loginHash = '#/login';
 const salesHash = '#/my/sales';
 const profileHash = '#/my/profile';
 const passwordHash = '#/my/profile/password';
-const passwordNotice = ref('');
-let passwordNoticeTimeout;
+const withdrawalHash = '#/my/profile/withdrawal';
+const accountNotice = ref('');
+let accountNoticeTimeout;
+
+function showAccountNotice(message, destination) {
+  window.location.hash = destination;
+  window.scrollTo(0, 0);
+  accountNotice.value = message;
+  clearTimeout(accountNoticeTimeout);
+  accountNoticeTimeout = setTimeout(() => { accountNotice.value = ''; }, 4500);
+}
 
 function passwordChanged() {
-  window.location.hash = profileHash;
-  window.scrollTo(0, 0);
-  passwordNotice.value = '비밀번호를 변경했어요.';
-  clearTimeout(passwordNoticeTimeout);
-  passwordNoticeTimeout = setTimeout(() => { passwordNotice.value = ''; }, 4500);
+  showAccountNotice('비밀번호를 변경했어요.', profileHash);
+}
+
+function accountWithdrawn() {
+  sessionRequest?.abort();
+  signedInAs.value = '';
+  nickname.value = '';
+  authFeedback.value = '';
+  showAccountNotice('회원탈퇴가 완료됐어요.', '#/');
 }
 const signedInAs = ref('');
 const nickname = ref('');
@@ -107,7 +121,7 @@ onMounted(() => {
 });
 onUnmounted(() => {
   window.removeEventListener('hashchange', syncLocation);
-  clearTimeout(passwordNoticeTimeout);
+  clearTimeout(accountNoticeTimeout);
   sessionRequest?.abort();
 });
 </script>
@@ -122,20 +136,20 @@ onUnmounted(() => {
       </nav>
       <div class="header-account">
         <template v-if="signedInAs">
-          <a :href="salesHash" :aria-current="currentHash === salesHash || currentHash === profileHash || currentHash === passwordHash ? 'page' : undefined">마이페이지</a>
+          <a :href="salesHash" :aria-current="currentHash === salesHash || currentHash === profileHash || currentHash === passwordHash || currentHash === withdrawalHash ? 'page' : undefined">마이페이지</a>
           <button type="button" :disabled="loggingOut" @click="logout">로그아웃</button>
         </template>
         <a v-else-if="!checkingSession" href="#/login" :aria-current="currentHash === loginHash ? 'page' : undefined">로그인</a>
       </div>
     </div>
   </header>
-  <div v-if="passwordNotice" class="profile-toast" role="status">{{ passwordNotice }}</div>
+  <div v-if="accountNotice" class="profile-toast" role="status">{{ accountNotice }}</div>
   <p v-if="authFeedback" class="container signup-error" role="alert">{{ authFeedback }}</p>
   <SellListing v-if="currentHash === sellHash" />
   <PostBoard v-else-if="currentHash === boardHash" />
   <MemberSignup v-else-if="currentHash === signupHash" />
   <MemberLogin v-else-if="currentHash === loginHash" @signed-in="signedIn" />
-  <main v-else-if="currentHash === salesHash || currentHash === profileHash || currentHash === passwordHash" class="container account-page">
+  <main v-else-if="currentHash === salesHash || currentHash === profileHash || currentHash === passwordHash || currentHash === withdrawalHash" class="container account-page">
     <h1>마이페이지</h1>
     <p v-if="checkingSession" role="status">로그인 상태를 확인 중이에요.</p>
     <section v-else-if="!signedInAs" class="message">
@@ -145,10 +159,11 @@ onUnmounted(() => {
     <template v-else>
       <nav class="account-tabs" aria-label="마이페이지 메뉴">
         <a :href="salesHash" :aria-current="currentHash === salesHash ? 'page' : undefined">내 판매 내역</a>
-        <a :href="profileHash" :aria-current="currentHash === profileHash || currentHash === passwordHash ? 'page' : undefined">내 정보</a>
+        <a :href="profileHash" :aria-current="currentHash === profileHash || currentHash === passwordHash || currentHash === withdrawalHash ? 'page' : undefined">내 정보</a>
       </nav>
       <MySales v-if="currentHash === salesHash" />
       <MemberPasswordChange v-else-if="currentHash === passwordHash" @changed="passwordChanged" />
+      <MemberWithdrawal v-else-if="currentHash === withdrawalHash" @withdrawn="accountWithdrawn" />
       <MemberProfile v-else :key="signedInAs" :login-id="signedInAs" :nickname="nickname"
                      @updated="nickname = $event" />
     </template>

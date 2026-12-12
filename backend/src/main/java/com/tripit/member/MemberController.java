@@ -6,6 +6,11 @@ import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
+import org.springframework.security.core.Authentication;
+import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 
 @RestController
 @RequiredArgsConstructor
@@ -38,6 +43,20 @@ public class MemberController {
             Principal principal
     ) {
         memberService.changeMyPassword(principal.getName(), request);
+    }
+
+    @PostMapping("/api/me/withdrawal")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void withdrawMyAccount(
+            @RequestBody MemberWithdrawalRequest request,
+            Authentication authentication,
+            HttpServletRequest httpRequest,
+            HttpServletResponse httpResponse
+    ) {
+        memberService.withdrawMyAccount(authentication.getName(), request);
+
+        new SecurityContextLogoutHandler()
+                .logout(httpRequest, httpResponse, authentication);
     }
 
 }

@@ -100,4 +100,10 @@ async function saveNickname() {
       <a class="password-link" href="#/my/profile/password">비밀번호 변경</a>
     </div>
   </section>
+  <section class="profile-card password-card" aria-labelledby="withdrawal-settings">
+    <div class="profile-value">
+      <h2 id="withdrawal-settings">회원탈퇴</h2>
+      <a class="password-link withdrawal-link" href="#/my/profile/withdrawal">회원탈퇴</a>
+    </div>
+  </section>
 </template>

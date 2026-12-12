@@ -230,3 +230,10 @@ button {
   box-shadow: 0 4px 16px #19283a20;
   pointer-events: none;
 }
+
+.withdrawal-card .profile-edit { gap: 14px; }
+.withdrawal-password { display: grid; gap: 6px; font-weight: 650; }
+.withdrawal-impact { padding: 14px; border: 1px solid #ecd3c6; border-radius: 8px; background: #fff7f1; }
+.withdrawal-impact strong { margin: 0; }
+.withdrawal-action { background: #9f3326; }
+.withdrawal-link { color: #9f3326; }
