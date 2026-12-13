@@ -20,7 +20,7 @@
 
 ## 추천 작업을 이어받을 때
 
-- 추천 대상은 서비스 DB의 `listings`다. 마감 전 `ON_SALE` 상태인지 확인한 뒤 기간·인원·예산을 적용하고, 후보와 추천 결과에는 매물 ID를 유지한다.
+- 추천 대상은 서비스 DB의 `products`다. `course_items.product_id`는 `products.id`를 참조한다. 마감 전 `ON_SALE` 상태인지 확인한 뒤 기간·인원·예산을 적용하고, 후보와 추천 결과에는 매물 ID를 유지한다.
 - 신규 매물은 위치를 나중에 확정할 수 있어 `region`, `region_name`, `latitude`, `longitude`가 비어 있을 수 있다. 좌표가 없는 매물은 이동 시간을 검증한 코스로 표시할 수 없으므로 시연 데이터에는 위치가 있는 매물을 포함한다.
 - 팀 제출본에는 조건 입력 폼과 자연어 입력을 같은 추천 흐름으로 연결하는 계획이 있다. 외부 관광 데이터는 주변 장소 보완에 활용하며 판매 매물은 서비스 DB에서 읽는다.
 - 거래 연동 시 주문 확보가 먼저 완료되면 탈퇴를 보류하고, 탈퇴가 먼저 완료되면 주문에서 매물 확보를 거절하도록 테스트할 예정이다.
@@ -29,26 +29,10 @@
 
 프로젝트 루트를 열고 `backend/build.gradle`을 Gradle 프로젝트로 연결한다. 터미널에서는 아래 순서로 실행한다.
 
-1. MySQL에서 [개발용 매물 SQL](backend/db/mysql-dev.sql)을 실행한다. 새 DB에서 회원·내 판매 내역을 테스트하려면 아래 회원 스키마와 판매자 관계도 한 번 적용한다. 이미 해당 테이블이나 열이 있는 DB에서는 필요한 변경만 적용한다.
-
-   ```sql
-   USE tripit;
-
-   CREATE TABLE IF NOT EXISTS members (
-       id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-       login_id VARCHAR(50) NOT NULL UNIQUE,
-       password_hash VARCHAR(255) NOT NULL,
-       email VARCHAR(254) NOT NULL UNIQUE,
-       nickname VARCHAR(50) NOT NULL,
-       status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
-       created_at DATETIME(6) NOT NULL
-   );
-
-   ALTER TABLE listings
-       ADD COLUMN seller_id BIGINT NULL,
-       ADD CONSTRAINT fk_listings_seller
-           FOREIGN KEY (seller_id) REFERENCES members(id);
-   ```
+1. MySQL 스키마를 준비한다.
+   - 새 DB는 [기본 스키마와 기존 개발용 매물 SQL](backend/db/mysql-dev.sql)을 실행한다.
+   - 기존 DB에 `listings`가 있으면 Spring을 종료한 뒤 [매물 테이블 마이그레이션](backend/db/mysql-rename-listings-to-products.sql)을 한 번 실행한다. 기존 행과 판매자 외래 키를 보존한다. 기존에 `products`가 있다면 먼저 어느 테이블에 데이터가 있는지 확인한다.
+   - 기본 스키마가 준비되면 [코스·채팅·알림 스키마](backend/db/mysql-planned-features.sql)를 적용할 수 있다. [전체 ERD](backend/db/ERD.md)에 기존 기능과 후속 설계 범위를 정리했다.
 
 2. `backend/.env`에 로컬 MySQL 접속 값을 입력한다. 이 파일은 Git에서 제외된다.
 

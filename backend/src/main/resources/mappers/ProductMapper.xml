@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.tripit.listing.ListingMapper">
+<mapper namespace="com.tripit.product.ProductMapper">
     <sql id="activeSaleCondition">
         status = 'ON_SALE' AND sale_ends_at &gt; UTC_TIMESTAMP(6)
     </sql>
@@ -12,23 +12,23 @@
         <if test="type != null">AND type = #{type}</if>
     </sql>
 
-    <select id="findAvailable" resultType="com.tripit.listing.ListingSummaryResponse">
+    <select id="findAvailable" resultType="com.tripit.product.ProductSummaryResponse">
         SELECT id, title, type, region, region_name, price, original_price, thumbnail_url,
         DATE_FORMAT(usage_start_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS usage_start_at,
         DATE_FORMAT(usage_end_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS usage_end_at,
         capacity, latitude, longitude
-        FROM listings
+        FROM products
         <include refid="availableConditions"/>
         ORDER BY created_at DESC, id DESC
         LIMIT #{size} OFFSET #{offset}
     </select>
 
     <select id="countAvailable" resultType="long">
-        SELECT COUNT(*) FROM listings
+        SELECT COUNT(*) FROM products
         <include refid="availableConditions"/>
     </select>
-    <insert id="insertListing">
-        INSERT INTO listings (
+    <insert id="insertProduct">
+        INSERT INTO products (
         title, type, price, original_price,
         capacity, usage_start_at, usage_end_at, sale_ends_at,
         status, created_at, seller_id
@@ -40,7 +40,7 @@
         'ON_SALE', UTC_TIMESTAMP(6), #{sellerId}
         )
     </insert>
-    <select id="findBySellerId" resultType="com.tripit.listing.MyListingSummaryResponse">
+    <select id="findBySellerId" resultType="com.tripit.product.MyProductSummaryResponse">
         SELECT id, title, price,
         CASE
         WHEN status = 'ON_SALE' AND sale_ends_at &lt;= UTC_TIMESTAMP(6)
@@ -48,27 +48,27 @@
         ELSE status
         END AS status,
         DATE_FORMAT(sale_ends_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS sale_ends_at
-        FROM listings
+        FROM products
         WHERE seller_id = #{sellerId}
         ORDER BY created_at DESC, id DESC
     </select>
     <select id="countActiveBySellerId" resultType="long">
         SELECT COUNT(*)
-        FROM listings
+        FROM products
         WHERE seller_id = #{sellerId}
         AND
         <include refid="activeSaleCondition"/>
     </select>
 
     <update id="stopActiveBySellerId">
-        UPDATE listings
-        SET status = 'STOPPED'
+        UPDATE products
+        SET status = 'STOPPED', version = version + 1
         WHERE seller_id = #{sellerId}
         AND
         <include refid="activeSaleCondition"/>
     </update>
     <select id="findDetailByIdAndSellerId"
-            resultType="com.tripit.listing.MyListingDetailResponse">
+            resultType="com.tripit.product.MyProductDetailResponse">
         SELECT id, title, type, price, original_price, capacity,
         DATE_FORMAT(usage_start_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS usage_start_at,
         DATE_FORMAT(usage_end_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS usage_end_at,
@@ -78,20 +78,21 @@
         THEN 'EXPIRED'
         ELSE status
         END AS status
-        FROM listings
-        WHERE id = #{listingId}
+        FROM products
+        WHERE id = #{productId}
         AND seller_id = #{sellerId}
     </select>
-    <update id="updateActiveListing">
-        UPDATE listings
+    <update id="updateActiveProduct">
+        UPDATE products
         SET title = #{data.title},
         price = #{data.price},
         original_price = #{data.originalPrice,jdbcType=INTEGER},
         capacity = #{data.capacity},
         usage_start_at = #{data.usageStartUtc},
         usage_end_at = #{data.usageEndUtc},
-        sale_ends_at = #{data.saleEndsUtc}
-        WHERE id = #{listingId}
+        sale_ends_at = #{data.saleEndsUtc},
+        version = version + 1
+        WHERE id = #{productId}
         AND seller_id = #{sellerId}
         AND
         <include refid="activeSaleCondition"/>

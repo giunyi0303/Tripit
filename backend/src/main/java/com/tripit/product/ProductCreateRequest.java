@@ -1,4 +1,4 @@
-package com.tripit.listing;
+package com.tripit.product;
 
 import java.time.OffsetDateTime;
 
@@ -7,7 +7,7 @@ import lombok.Setter;
 
 @Getter
 @Setter
-public class ListingCreateRequest {
+public class ProductCreateRequest {
 
     private String title;               // 양도글 제목
     private String type;                // 상품 유형 코드 (STAY, EXPERIENCE, TICKET)

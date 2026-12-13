@@ -1,4 +1,4 @@
-package com.tripit.listing;
+package com.tripit.product;
 
 import java.time.OffsetDateTime;
 
@@ -7,7 +7,7 @@ import lombok.Setter;
 
 @Getter
 @Setter
-public class ListingUpdateRequest {
+public class ProductUpdateRequest {
 
     private String title;               // 상품명
     private Integer price;              // 판매가 (원)

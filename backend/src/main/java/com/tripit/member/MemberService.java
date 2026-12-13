@@ -2,7 +2,7 @@ package com.tripit.member;
 
 import java.nio.charset.StandardCharsets;
 
-import com.tripit.listing.ListingMapper;
+import com.tripit.product.ProductMapper;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -21,7 +21,7 @@ public class MemberService {
     private static final int BCRYPT_MAX_BYTES = 72;
 
     private final MemberMapper memberMapper;
-    private final ListingMapper listingMapper;
+    private final ProductMapper productMapper;
     private final PasswordEncoder passwordEncoder;
 
     public void createMember(MemberCreateRequest request) {
@@ -152,13 +152,13 @@ public class MemberService {
             );
         }
 
-        if (listingMapper.countActiveBySellerId(memberId) > 0 && !request.isConfirmListingClosure()) {
+        if (productMapper.countActiveBySellerId(memberId) > 0 && !request.isConfirmListingClosure()) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT, "판매 중인 매물의 판매 중지에 동의해 주세요."
             );
         }
 
-        listingMapper.stopActiveBySellerId(memberId);
+        productMapper.stopActiveBySellerId(memberId);
     }
 
     private void validateNewPassword(String password) {

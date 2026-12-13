@@ -1,5 +1,6 @@
 <script setup>
-import { reactive, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
+import { discountPercent } from './productPrice.js';
 import { sessionRequest } from './security.js';
 
 const props = defineProps({ listing: { type: Object, required: true }, listingId: { type: String, required: true } });
@@ -33,6 +34,8 @@ const draft = reactive({
 });
 const saving = ref(false);
 const error = ref('');
+
+const discount = computed(() => discountPercent(draft.originalPrice, draft.price));
 
 function requestTime(key) {
   const { date, hour, minute } = draft.times[key];
@@ -88,8 +91,9 @@ async function save() {
       <fieldset :disabled="saving">
         <div class="sell-fields">
           <label class="sell-wide">상품명<input v-model="draft.title" maxlength="150" required></label>
-          <label>판매가 (원)<input v-model="draft.price" type="number" min="1" max="2147483647" required></label>
-          <label>원가 (원, 선택)<input v-model="draft.originalPrice" type="number" min="1" max="2147483647"></label>
+          <label>양도 판매가 (원)<input v-model="draft.price" type="number" min="1" max="2147483647" required></label>
+          <label>기존 구매가 (선택, 원)<input v-model="draft.originalPrice" type="number" min="1" max="2147483647"></label>
+          <output v-if="discount !== null" class="sell-wide sell-discount">{{ discount }}% 할인</output>
           <label>이용 가능 인원<input v-model="draft.capacity" type="number" min="1" max="2147483647" required></label>
           <p class="sell-wide">시각은 한국 시간 기준이에요.</p>
           <div v-for="{ key, label } in times" :key="key" class="sell-wide schedule-row">

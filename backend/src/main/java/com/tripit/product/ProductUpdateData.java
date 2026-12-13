@@ -1,11 +1,11 @@
-package com.tripit.listing;
+package com.tripit.product;
 
 import java.time.LocalDateTime;
 
 import lombok.Value;
 
 @Value
-public class ListingUpdateData {
+public class ProductUpdateData {
 
     String title;
     int price;

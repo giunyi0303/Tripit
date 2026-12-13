@@ -1,7 +1,24 @@
 CREATE DATABASE IF NOT EXISTS tripit CHARACTER SET utf8mb4;
 USE tripit;
 
-CREATE TABLE IF NOT EXISTS listings (
+CREATE TABLE IF NOT EXISTS members (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    login_id VARCHAR(50) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    email VARCHAR(254) NOT NULL UNIQUE,
+    nickname VARCHAR(50) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    created_at DATETIME(6) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS posts (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    title VARCHAR(150) NOT NULL,
+    author_name VARCHAR(50) NOT NULL,
+    created_at DATETIME(6) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS products (
     id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
     title VARCHAR(150) NOT NULL,
     type VARCHAR(20) NOT NULL,
@@ -18,11 +35,14 @@ CREATE TABLE IF NOT EXISTS listings (
     status VARCHAR(20) NOT NULL,
     sale_ends_at DATETIME(6) NOT NULL,
     created_at DATETIME(6) NOT NULL,
-    INDEX idx_listings_home (status, created_at, id)
+    seller_id BIGINT NULL,
+    version INT NOT NULL DEFAULT 0,
+    CONSTRAINT fk_products_seller FOREIGN KEY (seller_id) REFERENCES members(id),
+    INDEX idx_products_home (status, created_at, id)
 );
 
 -- 모든 시각은 UTC로 저장한다. 샘플 ID가 이미 있으면 기존 값을 유지한다.
-INSERT INTO listings (
+INSERT INTO products (
     id, title, type, region, region_name, price, original_price, thumbnail_url,
     usage_start_at, usage_end_at, capacity, latitude, longitude,
     status, sale_ends_at, created_at
@@ -37,4 +57,4 @@ VALUES
     (103, '부산 해운대 호텔 1박', 'STAY', 'BUSAN', '부산', 110000, 200000, NULL,
      '2026-12-21 06:00:00', '2026-12-22 02:00:00', 2, 35.158700, 129.160400,
      'ON_SALE', '2026-12-21 03:00:00', '2026-12-10 04:00:00')
-ON DUPLICATE KEY UPDATE id = listings.id;
+ON DUPLICATE KEY UPDATE id = products.id;
