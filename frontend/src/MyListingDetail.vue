@@ -53,7 +53,7 @@ async function load() {
   state.value = 'loading';
 
   try {
-    const response = await fetch(`/api/me/listings/${props.listingId}`, {
+    const response = await fetch(`/api/me/products/${props.listingId}`, {
       signal: controller.signal,
       cache: 'no-store',
     });

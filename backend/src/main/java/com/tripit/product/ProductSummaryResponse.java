@@ -9,9 +9,12 @@ import lombok.Setter;
 @Getter
 @Setter
 public class ProductSummaryResponse {
+    private Long id;                    // 매물 ID
     private String title;               // 양도글 제목
     private String type;                // 상품 유형 코드 (STAY, EXPERIENCE, TICKET)
     private String region;              // 지역 코드 (GANGNEUNG, BUSAN)
+    private String regionName;          // 화면에 표시할 지역명
+    private String thumbnailUrl;        // 대표 이미지 주소 (선택)
     private Integer price;              // 양도 판매가 (원)
     private Integer originalPrice;      // 원래 구매 가격 (원, 선택 입력)
     private Integer capacity;           // 이용 가능 인원 (명)

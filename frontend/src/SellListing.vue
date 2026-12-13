@@ -47,7 +47,7 @@ async function submitListing() {
   saving.value = true;
   feedback.value = '';
   try {
-    const response = await sessionPost('/api/listings', {
+    const response = await sessionPost('/api/products', {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         title,

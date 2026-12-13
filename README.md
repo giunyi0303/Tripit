@@ -12,10 +12,10 @@
 | WBS | 확인한 구현 | 남은 작업 |
 | --- | --- | --- |
 | 02.01 회원·인증 | 가입, 로그인·로그아웃, 새로고침 시 세션 확인, 내 정보 조회, 닉네임·비밀번호 변경, 탈퇴 | 이메일 비밀번호 재설정은 후순위로 보류 |
-| 02.02·02.03 판매 매물 | 로그인한 회원을 판매자로 연결해 등록, 내 판매 내역 조회, 탈퇴 시 판매 중인 매물 판매 중지 | 예약 증빙 첨부, 개별 매물 수정·판매 중지 |
+| 02.02·02.03 판매 매물 | 로그인한 회원을 판매자로 연결해 등록, 내 판매 내역 조회·상세·수정, 탈퇴 시 판매 중인 매물 판매 중지 | 예약 증빙 첨부, 개별 매물 판매 중지 |
 | 02.04·02.05 탐색 | 공개 매물 목록 API, 본인 매물 상세 API와 화면 | 공개 매물 상세, 지도, 날짜·가격 필터 |
-| 03 추천 및 코스 저장 | 팀 기획에 날짜·인원·예산 기반 조합과 자연어 입력이 포함됨 | 후보 조회, 코스 조합·검증, 저장 API 및 화면 |
-| 04~06 거래·채팅·운영 | 탈퇴와 새 매물 등록은 같은 회원 행을 잠가 처리 | 개별·묶음 주문, 모의 결제, 1:1 채팅, 상품별 양도 확인과 운영 처리 |
+| 03 추천 및 코스 저장 | 코스 스키마와 화면 틀 | 후보 조회, 코스 조합·검증, 저장 API 및 Vue 연결 |
+| 04~06 거래·채팅·운영 | 채팅·알림 스키마와 화면 틀 | 개별·묶음 주문, 모의 결제, 1:1 채팅, 상품별 양도 확인과 운영 처리 |
 | 07.02 게시판 | 양도 요청 목록 조회 | 메뉴 노출 범위와 나머지 CRUD는 팀 확인 필요 |
 
 ## 추천 작업을 이어받을 때
@@ -27,35 +27,51 @@
 
 ## 로컬 실행
 
-프로젝트 루트를 열고 `backend/build.gradle`을 Gradle 프로젝트로 연결한다. 터미널에서는 아래 순서로 실행한다.
+Java 17, MySQL 8, Node.js 20.19 이상 또는 22.12 이상이 필요하다. IntelliJ에서 프로젝트 루트를 열고 `backend/build.gradle`을 Gradle 프로젝트로 연결한다.
 
-1. MySQL 스키마를 준비한다.
-   - 새 DB는 [기본 스키마와 기존 개발용 매물 SQL](backend/db/mysql-dev.sql)을 실행한다.
-   - 기존 DB에 `listings`가 있으면 Spring을 종료한 뒤 [매물 테이블 마이그레이션](backend/db/mysql-rename-listings-to-products.sql)을 한 번 실행한다. 기존 행과 판매자 외래 키를 보존한다. 기존에 `products`가 있다면 먼저 어느 테이블에 데이터가 있는지 확인한다.
-   - 기본 스키마가 준비되면 [코스·채팅·알림 스키마](backend/db/mysql-planned-features.sql)를 적용할 수 있다. [전체 ERD](backend/db/ERD.md)에 기존 기능과 후속 설계 범위를 정리했다.
+### 1. MySQL 초기화
 
-2. `backend/.env`에 로컬 MySQL 접속 값을 입력한다. 이 파일은 Git에서 제외된다.
+새 DB는 저장소 루트에서 아래 세 파일을 순서대로 실행한다. `root` 대신 본인의 MySQL 계정을 사용할 수 있다. MySQL Workbench에서도 같은 순서로 실행할 수 있다.
 
-   ```properties
-   TRIPIT_DB_USERNAME=your_mysql_username
-   TRIPIT_DB_PASSWORD=your_mysql_password
-   # TRIPIT_DB_URL=jdbc:mysql://127.0.0.1:3306/tripit
-   ```
+```sh
+mysql -u root -p --default-character-set=utf8mb4 < backend/db/mysql-dev.sql
+mysql -u root -p --default-character-set=utf8mb4 < backend/db/mysql-planned-features.sql
+mysql -u root -p --default-character-set=utf8mb4 < backend/db/mysql-demo-seed.sql
+```
 
-3. 백엔드와 프론트엔드를 각각 실행한다.
+- [기본 스키마](backend/db/mysql-dev.sql)는 회원·상품·게시글 테이블을 만든다. DB에 `listings`가 이미 있다면 Spring을 종료하고 [이전 SQL](backend/db/mysql-rename-listings-to-products.sql)을 먼저 실행한다. 두 매물 테이블이 모두 있다면 DB 상태를 먼저 확인한다.
+- [통합 스키마](backend/db/mysql-planned-features.sql)는 코스·AI 로그·평가·채팅·알림 테이블을 만든다. [전체 ERD](backend/db/ERD.md)에서 관계와 필드를 볼 수 있다.
+- [시연 데이터 SQL](backend/db/mysql-demo-seed.sql)은 로컬 개발 전용이다. 처음 실행할 때를 기준으로 이용 날짜와 판매 마감을 채운다. 다시 실행해도 기존 계정과 같은 판매자·제목의 매물을 덮어쓰지 않는다. 이전 테스트로 계정 상태나 날짜가 바뀌었다면 빈 개발 DB에서 시연을 준비한다.
 
-   ```sh
-   cd backend
-   ./gradlew bootRun
-   ```
+### 2. 백엔드와 프론트 실행
 
-   ```sh
-   cd frontend
-   npm ci
-   npm run dev
-   ```
+저장소 루트에서 `cp backend/.env.example backend/.env`를 실행하고 `backend/.env`에 본인의 MySQL 접속 정보를 넣는다. `backend/.env`는 Git에서 제외된다.
 
-   Vue의 Vite 개발 서버는 `/api`를 Spring 서버의 기본 포트 `8080`으로 전달한다.
+IntelliJ에서는 **TripIt MySQL**을 실행한다. 터미널에서는 아래 명령을 사용한다.
 
-4. 가입 → 로그인 → 판매하기 → 마이페이지 → 내 판매 내역 → 상품명 클릭 순서로 확인한다. 개발용 매물 SQL의 샘플은 판매자가 연결되지 않아 개인 판매 내역에는 표시되지 않는다. 로컬 테스트 계정은 저장소에 포함되지 않는다.
+```sh
+cd backend
+./gradlew bootRun
+```
 
+별도 터미널을 저장소 루트에서 열고 다음을 실행한다.
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Vite가 표시한 주소(기본 `http://localhost:5173`)로 접속한다. Vue의 `/api` 요청은 Spring의 `8080` 포트로 전달된다.
+
+### 3. 시연 계정 확인
+
+| 테스트 아이디 | 비밀번호 | 내 판매 매물 |
+| --- | --- | ---: |
+| `seller01` | `1234` | 2건 |
+| `seller02` | `1234` | 2건 |
+| `seller03` | `1234` | 1건 |
+| `seller04` | `1234` | 1건 |
+| `seller05` | `1234` | 1건 |
+
+홈에서 매물을 확인한 뒤 로그인 → 프로필 → 내 판매 내역 → 매물 상세와 수정 순서로 확인한다. 홈은 최근 5건을 보여주며, 초기 시연 데이터의 전체 판매 가능 매물 7건은 `GET /api/products?size=10`에서 확인할 수 있다.

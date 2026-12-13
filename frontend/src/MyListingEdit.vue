@@ -57,7 +57,7 @@ async function save() {
   saving.value = true;
   error.value = '';
   try {
-    const response = await sessionRequest(`/api/me/listings/${props.listingId}`, {
+    const response = await sessionRequest(`/api/me/products/${props.listingId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

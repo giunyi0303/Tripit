@@ -23,7 +23,7 @@ async function loadSales() {
   request = controller;
   state.value = 'loading';
   try {
-    const response = await fetch('/api/me/listings', { signal: controller.signal, cache: 'no-store' });
+    const response = await fetch('/api/me/products', { signal: controller.signal, cache: 'no-store' });
     if (controller.signal.aborted) return;
     if (response.status === 401) {
       state.value = 'signed-out';

@@ -9,7 +9,7 @@ const busy = ref(false);
 const error = ref('');
 
 async function fetchActiveCount() {
-  const response = await fetch('/api/me/listings/active-count', { cache: 'no-store' });
+  const response = await fetch('/api/me/products/active-count', { cache: 'no-store' });
   if (!response.ok) throw new Error('Active listing count unavailable');
   const { activeListingCount } = await response.json();
   if (!Number.isSafeInteger(activeListingCount) || activeListingCount < 0) {
