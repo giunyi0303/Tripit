@@ -10,6 +10,8 @@ import MyListingDetail from './MyListingDetail.vue';
 import MemberProfile from './MemberProfile.vue';
 import MemberWithdrawal from './MemberWithdrawal.vue';
 import MemberPasswordChange from './MemberPasswordChange.vue';
+import TripHeader from './TripHeader.vue';
+import PreviewTab from './PreviewTab.vue';
 import { sessionPost } from './security.js';
 import './App.css';
 
@@ -130,22 +132,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <header class="site-header">
-    <div class="container header-row">
-      <a href="#/" class="brand">Trip<span>:</span>It</a>
-      <nav aria-label="주 메뉴">
-        <a href="#/" :aria-current="currentHash === '' || currentHash === '#/' ? 'page' : undefined">양도 상품</a>
-        <a href="#/sell" :aria-current="currentHash === sellHash ? 'page' : undefined">판매하기</a>
-      </nav>
-      <div class="header-account">
-        <template v-if="signedInAs">
-          <a :href="salesHash" :aria-current="salesPage || currentHash === profileHash || currentHash === passwordHash || currentHash === withdrawalHash ? 'page' : undefined">마이페이지</a>
-          <button type="button" :disabled="loggingOut" @click="logout">로그아웃</button>
-        </template>
-        <a v-else-if="!checkingSession" href="#/login" :aria-current="currentHash === loginHash ? 'page' : undefined">로그인</a>
-      </div>
-    </div>
-  </header>
+  <TripHeader :current-hash="currentHash" :signed-in-as="signedInAs" :nickname="nickname"
+              :checking-session="checkingSession" :logging-out="loggingOut" @logout="logout" />
   <div v-if="accountNotice" class="profile-toast" role="status">{{ accountNotice }}</div>
   <p v-if="authFeedback" class="container signup-error" role="alert">{{ authFeedback }}</p>
   <SellListing v-if="currentHash === sellHash" />
@@ -172,5 +160,7 @@ onUnmounted(() => {
                      @updated="nickname = $event" />
     </template>
   </main>
+  <PreviewTab v-else-if="['#/courses', '#/courses/saved', '#/chat', '#/trades'].includes(currentHash)"
+              :key="currentHash" :route="currentHash" />
   <ListingHome v-else />
 </template>

@@ -1,0 +1,119 @@
+<script setup>
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+import logo from './assets/tripit-logo.png';
+import './TripHeader.css';
+
+const props = defineProps({
+  currentHash: String,
+  signedInAs: String,
+  nickname: String,
+  checkingSession: Boolean,
+  loggingOut: Boolean,
+});
+defineEmits(['logout']);
+
+const tabs = [
+  { path: '#/', label: '양도 상품' },
+  { path: '#/courses', label: '코스 추천' },
+  { path: '#/sell', label: '판매하기' },
+  { path: '#/chat', label: '채팅' },
+  { path: '#/trades', label: '내 거래' },
+];
+const openPanel = ref('');
+const controls = ref();
+const bell = ref();
+const profile = ref();
+const displayName = computed(() => props.nickname || props.signedInAs || '프로필');
+
+function toggle(panel) {
+  openPanel.value = openPanel.value === panel ? '' : panel;
+}
+
+function closePanel() {
+  openPanel.value = '';
+}
+
+function outsideClick(event) {
+  if (!controls.value?.contains(event.target)) closePanel();
+}
+
+function escape(event) {
+  if (event.key !== 'Escape' || !openPanel.value) return;
+  const trigger = openPanel.value === 'notifications' ? bell.value : profile.value;
+  closePanel();
+  trigger?.focus();
+}
+
+onMounted(() => {
+  document.addEventListener('click', outsideClick);
+  document.addEventListener('keydown', escape);
+  window.addEventListener('hashchange', closePanel);
+});
+onUnmounted(() => {
+  document.removeEventListener('click', outsideClick);
+  document.removeEventListener('keydown', escape);
+  window.removeEventListener('hashchange', closePanel);
+});
+</script>
+
+<template>
+  <header class="trip-header">
+    <div class="trip-header-row">
+      <a href="#/" class="trip-brand" aria-label="Trip:It 홈" @click="closePanel">
+        <img :src="logo" alt="Trip:It" width="132" />
+      </a>
+      <nav class="trip-nav" aria-label="주 메뉴">
+        <a v-for="tab in tabs" :key="tab.path" :href="tab.path"
+           :aria-current="((currentHash === '#/courses/saved' ? '#/courses' : currentHash) || '#/') === tab.path ? 'page' : undefined"
+           @click="closePanel">{{ tab.label }}</a>
+      </nav>
+      <div ref="controls" class="trip-controls">
+        <button ref="bell" type="button" class="trip-trigger trip-bell"
+                aria-label="알림" :aria-expanded="openPanel === 'notifications'"
+                aria-controls="trip-notifications" @click="toggle('notifications')">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor"
+               stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
+          </svg>
+        </button>
+        <button ref="profile" type="button" class="trip-trigger trip-profile"
+                :aria-expanded="openPanel === 'profile'" aria-controls="trip-profile"
+                @click="toggle('profile')">
+          <span class="trip-avatar" aria-hidden="true">{{ displayName.slice(0, 1) }}</span>
+          <span class="trip-profile-name">{{ displayName }}</span>
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
+               stroke-width="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+        </button>
+
+        <section v-show="openPanel === 'notifications'" id="trip-notifications"
+                 class="trip-panel" aria-labelledby="trip-notification-title">
+          <h2 id="trip-notification-title">알림</h2>
+          <p v-if="checkingSession">로그인 상태를 확인 중이에요.</p>
+          <p v-else-if="!signedInAs">로그인 후 알림을 확인할 수 있어요.</p>
+          <p v-else>알림 기능을 준비 중이에요.</p>
+        </section>
+
+        <section v-show="openPanel === 'profile'" id="trip-profile"
+                 class="trip-panel" aria-labelledby="trip-profile-title">
+          <h2 id="trip-profile-title">프로필</h2>
+          <p v-if="checkingSession">로그인 상태를 확인 중이에요.</p>
+          <template v-else-if="signedInAs">
+            <div class="trip-identity">
+              <span class="trip-avatar" aria-hidden="true">{{ displayName.slice(0, 1) }}</span>
+              <div><b>{{ displayName }}</b><small>{{ signedInAs }}</small></div>
+              <span class="trip-selected">선택됨</span>
+            </div>
+            <a href="#/my/profile" class="trip-panel-action" @click="closePanel">내 정보</a>
+            <a href="#/my/sales" class="trip-panel-action" @click="closePanel">내 판매 내역</a>
+            <button type="button" class="trip-panel-action" :disabled="loggingOut"
+                    @click="$emit('logout')">로그아웃</button>
+          </template>
+          <template v-else>
+            <a href="#/login" class="trip-panel-action" @click="closePanel">로그인</a>
+            <a href="#/signup" class="trip-panel-action" @click="closePanel">회원가입</a>
+          </template>
+        </section>
+      </div>
+    </div>
+  </header>
+</template>
