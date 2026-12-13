@@ -30,49 +30,52 @@ public class ListingService {
         return new ListingPageResponse(items, page, size, total, totalPages);
     }
 
-    // 새로운 정보를 만들때 검증해서 맞게 넣기
-    private void validateCreateRequest(ListingCreateRequest request) {
-        String title = request.getTitle();
+    // 등록과 수정에 공통으로 필요한 입력값을 검증한다.
+    private void validateListingDetails(
+            String title,
+            Integer price,
+            Integer capacity,
+            OffsetDateTime usageStartAt,
+            OffsetDateTime usageEndAt,
+            OffsetDateTime saleEndsAt
+    ) {
         if (title == null || title.isBlank() || title.strip().length() > 150) {
             throw new IllegalArgumentException("상품명은 1~150자로 입력해 주세요.");
         }
 
-        if (request.getPrice() == null || request.getPrice() <= 0) {
+        if (price == null || price <= 0) {
             throw new IllegalArgumentException("판매가는 1원 이상이어야 합니다.");
         }
 
-        if (request.getCapacity() == null || request.getCapacity() <= 0) {
+        if (capacity == null || capacity <= 0) {
             throw new IllegalArgumentException("이용 인원은 1명 이상이어야 합니다.");
         }
 
-        if (request.getUsageStartAt() == null || request.getUsageEndAt() == null) {
+        if (usageStartAt == null || usageEndAt == null) {
             throw new IllegalArgumentException("이용 시작과 종료 시각을 입력해 주세요.");
         }
 
-        if (!request.getUsageEndAt().isAfter(request.getUsageStartAt())) {
+        if (!usageEndAt.isAfter(usageStartAt)) {
             throw new IllegalArgumentException("이용 종료 시각은 시작 시각보다 늦어야 합니다.");
         }
-    }
 
-    // 판매 마감을 확인하고 만들게 검증
-    @Transactional
-    public void createListing(ListingCreateRequest request, String loginId) {
-        validateCreateRequest(request);
-
-        OffsetDateTime saleEndsAt = request.getSaleEndsAt();
-        if (saleEndsAt == null
-                || !saleEndsAt.isAfter(OffsetDateTime.now())
-                || saleEndsAt.isAfter(request.getUsageStartAt())) {
+        if (saleEndsAt == null || !saleEndsAt.isAfter(OffsetDateTime.now())
+                || saleEndsAt.isAfter(usageStartAt)) {
             throw new IllegalArgumentException(
                     "판매 마감은 현재 이후이며 이용 시작 시각을 넘을 수 없습니다."
             );
         }
+    }
 
-        // 탈퇴 처리와 같은 회원 행을 잠근 뒤 매물을 저장한다.
-        Long sellerId = memberMapper.lockActiveMemberId(loginId);
-        if (sellerId == null) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "판매 가능한 회원 계정을 확인해 주세요.");
-        }
+    @Transactional
+    public void createListing(ListingCreateRequest request, String loginId) {
+        OffsetDateTime saleEndsAt = request.getSaleEndsAt();
+        validateListingDetails(
+                request.getTitle(), request.getPrice(), request.getCapacity(),
+                request.getUsageStartAt(), request.getUsageEndAt(), saleEndsAt
+        );
+
+        long sellerId = lockActiveSellerId(loginId);
 
         listingMapper.insertListing(
                 request,
@@ -81,6 +84,38 @@ public class ListingService {
                 toUtc(saleEndsAt),
                 sellerId
         );
+    }
+
+    // 검증한 수정 값을 UTC로 변환해 본인의 판매 가능 매물에 저장한다.
+    @Transactional
+    public void updateMyListing(long listingId, String loginId, ListingUpdateRequest request) {
+        String title = request.getTitle();
+        OffsetDateTime usageStartAt = request.getUsageStartAt();
+        OffsetDateTime usageEndAt = request.getUsageEndAt();
+        OffsetDateTime saleEndsAt = request.getSaleEndsAt();
+        validateListingDetails(
+                title, request.getPrice(), request.getCapacity(),
+                usageStartAt, usageEndAt, saleEndsAt
+        );
+
+        long sellerId = lockActiveSellerId(loginId);
+        ListingUpdateData data = new ListingUpdateData(
+                title.strip(), request.getPrice(), request.getOriginalPrice(), request.getCapacity(),
+                toUtc(usageStartAt), toUtc(usageEndAt), toUtc(saleEndsAt)
+        );
+
+        if (listingMapper.updateActiveListing(listingId, sellerId, data) == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "수정할 수 있는 매물을 찾을 수 없습니다.");
+        }
+    }
+
+    // 탈퇴 처리와 같은 회원 행을 잠근 뒤 매물을 등록하거나 수정한다.
+    private long lockActiveSellerId(String loginId) {
+        Long sellerId = memberMapper.lockActiveMemberId(loginId);
+        if (sellerId == null) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "판매 가능한 회원 계정을 확인해 주세요.");
+        }
+        return sellerId;
     }
 
     // 로그인한 회원이 등록한 매물 목록을 조회

@@ -64,4 +64,19 @@ public class ListingController {
     ) {
         return listingService.getMyListingDetail(listingId, principal.getName());
     }
+    @PatchMapping("/api/me/listings/{listingId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void updateMyListing(
+            @PathVariable("listingId") long listingId,
+            @RequestBody ListingUpdateRequest request,
+            Principal principal
+    ) {
+        try {
+            listingService.updateMyListing(listingId, principal.getName(), request);
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, exception.getMessage(), exception
+            );
+        }
+    }
 }

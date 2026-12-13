@@ -34,4 +34,10 @@ public interface ListingMapper {
             @Param("listingId") long listingId,
             @Param("sellerId") long sellerId
     );
+    // 판매중인 매물을 수정한다.
+    int updateActiveListing(
+            @Param("listingId") long listingId,
+            @Param("sellerId") long sellerId,
+            @Param("data") ListingUpdateData data
+    );
 }
