@@ -1,11 +1,11 @@
-package com.tripit.listing;
+package com.tripit.product;
 
 import java.util.List;
 import lombok.Value;
 
 @Value
-public class ListingPageResponse {
-    List<ListingSummaryResponse> items;
+public class ProductPageResponse {
+    List<ProductSummaryResponse> items;
     int page;
     int size;
     long totalElements;

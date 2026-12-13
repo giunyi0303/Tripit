@@ -1,4 +1,4 @@
-package com.tripit.listing;
+package com.tripit.product;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -8,7 +8,7 @@ import lombok.Setter;
 
 @Getter
 @Setter
-public class ListingSummaryResponse {
+public class ProductSummaryResponse {
     private String title;               // 양도글 제목
     private String type;                // 상품 유형 코드 (STAY, EXPERIENCE, TICKET)
     private String region;              // 지역 코드 (GANGNEUNG, BUSAN)

@@ -1,11 +1,11 @@
-package com.tripit.listing;
+package com.tripit.product;
 
 import lombok.Getter;
 import lombok.Setter;
 
 @Getter
 @Setter
-public class MyListingSummaryResponse {
+public class MyProductSummaryResponse {
 
     private long id;           // 상세 화면을 열 때 사용할 매물 번호
     private String title;      // 상품명

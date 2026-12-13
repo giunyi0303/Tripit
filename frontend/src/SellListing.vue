@@ -1,8 +1,11 @@
 <script setup>
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
+import { discountPercent } from './productPrice.js';
 import { sessionPost } from './security.js';
 
 const form = ref({ type: '', scheduleMode: 'fixed' });
+const discount = computed(() => discountPercent(form.value.originalPrice, form.value.price));
+
 const saving = ref(false);
 const registered = ref(false);
 const feedback = ref('');
@@ -98,8 +101,9 @@ async function submitListing() {
               <option value="TICKET">입장권·이용권</option>
             </select>
           </label>
-          <label>판매가 (원)<input v-model="form.price" type="number" required min="1" max="2147483647"></label>
-          <label>원가 (원, 선택)<input v-model="form.originalPrice" type="number" min="1" max="2147483647"></label>
+          <label>양도 판매가 (원)<input v-model="form.price" type="number" required min="1" max="2147483647"></label>
+          <label>기존 구매가 (선택, 원)<input v-model="form.originalPrice" type="number" min="1" max="2147483647"></label>
+          <output v-if="discount !== null" class="sell-wide sell-discount">{{ discount }}% 할인</output>
           <label>이용 가능 인원<input v-model="form.capacity" type="number" required min="1" max="2147483647"></label>
         </div>
       </fieldset>

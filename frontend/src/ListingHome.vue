@@ -1,5 +1,6 @@
 <script setup>
 import {computed, onMounted, onUnmounted, ref} from 'vue';
+import { discountPercent } from './productPrice.js';
 import './Market.css';
 import banner from './assets/coast-banner.png';
 
@@ -32,7 +33,7 @@ function filterType(type) {
 }
 
 function discount(listing) {
-  return Math.round((1 - listing.price / listing.originalPrice) * 100);
+  return discountPercent(listing.originalPrice, listing.price);
 }
 let request;
 
@@ -104,9 +105,9 @@ onUnmounted(() => request?.abort());
             <h3>{{ listing.title }}</h3>
             <p v-if="listing.regionName">{{ listing.regionName }}</p>
             <div class="market-price">
-              <span v-if="listing.originalPrice > listing.price">{{ discount(listing) }}%</span>
+              <span v-if="discount(listing) !== null">{{ discount(listing) }}%</span>
               <strong>{{ won.format(listing.price) }}</strong>
-              <del v-if="listing.originalPrice > listing.price">{{ won.format(listing.originalPrice) }}</del>
+              <del v-if="discount(listing) !== null">{{ won.format(listing.originalPrice) }}</del>
             </div>
           </div>
         </li>

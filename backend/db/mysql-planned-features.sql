@@ -1,0 +1,124 @@
+USE tripit;
+
+CREATE TABLE IF NOT EXISTS courses (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    member_id BIGINT NOT NULL,
+    title VARCHAR(150) NOT NULL,
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    people INT NOT NULL,
+    budget INT NOT NULL,
+    total_price INT NOT NULL,
+    score DECIMAL(8, 4),
+    reason TEXT,
+    fallback BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at DATETIME(6) NOT NULL,
+    FOREIGN KEY (member_id) REFERENCES members(id)
+);
+
+CREATE TABLE IF NOT EXISTS course_items (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    course_id BIGINT NOT NULL,
+    product_id BIGINT NOT NULL,
+    day_no INT NOT NULL,
+    seq INT NOT NULL,
+    price_snapshot INT NOT NULL,
+    product_version INT NOT NULL,
+    UNIQUE (course_id, day_no, seq),
+    FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,
+    FOREIGN KEY (product_id) REFERENCES products(id)
+);
+
+CREATE TABLE IF NOT EXISTS course_fillers (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    course_id BIGINT NOT NULL,
+    content_id VARCHAR(64) NOT NULL,
+    content_type VARCHAR(32) NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    lat DECIMAL(9, 6),
+    lng DECIMAL(9, 6),
+    day_no INT NOT NULL,
+    seq INT NOT NULL,
+    UNIQUE (course_id, day_no, seq),
+    FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS ai_call_logs (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    request_id VARCHAR(64) NOT NULL,
+    member_id BIGINT NOT NULL,
+    call_type VARCHAR(20) NOT NULL,
+    prompt_version VARCHAR(64) NOT NULL,
+    model VARCHAR(100) NOT NULL,
+    input_tokens INT,
+    output_tokens INT,
+    latency_ms INT NOT NULL,
+    success BOOLEAN NOT NULL,
+    validation_error VARCHAR(500),
+    fallback BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at DATETIME(6) NOT NULL,
+    INDEX idx_ai_call_logs_request (request_id),
+    FOREIGN KEY (member_id) REFERENCES members(id)
+);
+
+CREATE TABLE IF NOT EXISTS eval_cases (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    sentence TEXT NOT NULL,
+    expected_json JSON NOT NULL,
+    ambiguous BOOLEAN NOT NULL DEFAULT FALSE,
+    source VARCHAR(100) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS eval_results (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    eval_case_id BIGINT NOT NULL,
+    prompt_version VARCHAR(64) NOT NULL,
+    actual_json JSON NOT NULL,
+    correct_fields INT NOT NULL,
+    total_fields INT NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    FOREIGN KEY (eval_case_id) REFERENCES eval_cases(id)
+);
+
+CREATE TABLE IF NOT EXISTS chat_rooms (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    product_id BIGINT NOT NULL,
+    buyer_id BIGINT NOT NULL,
+    seller_id BIGINT NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    UNIQUE (product_id, buyer_id),
+    CHECK (buyer_id <> seller_id),
+    FOREIGN KEY (product_id) REFERENCES products(id),
+    FOREIGN KEY (buyer_id) REFERENCES members(id),
+    FOREIGN KEY (seller_id) REFERENCES members(id)
+);
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    room_id BIGINT NOT NULL,
+    sender_id BIGINT NOT NULL,
+    body VARCHAR(1000) NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    read_at DATETIME(6),
+    INDEX idx_chat_messages_room (room_id, id),
+    FOREIGN KEY (room_id) REFERENCES chat_rooms(id),
+    FOREIGN KEY (sender_id) REFERENCES members(id)
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    member_id BIGINT NOT NULL,
+    type VARCHAR(30) NOT NULL,
+    title VARCHAR(150) NOT NULL,
+    body VARCHAR(500),
+    product_id BIGINT,
+    chat_room_id BIGINT,
+    course_id BIGINT,
+    created_at DATETIME(6) NOT NULL,
+    read_at DATETIME(6),
+    INDEX idx_notifications_inbox (member_id, read_at, created_at, id),
+    FOREIGN KEY (member_id) REFERENCES members(id),
+    FOREIGN KEY (product_id) REFERENCES products(id),
+    FOREIGN KEY (chat_room_id) REFERENCES chat_rooms(id),
+    FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE SET NULL
+);

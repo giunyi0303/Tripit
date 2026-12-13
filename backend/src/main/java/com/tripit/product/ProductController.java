@@ -1,4 +1,4 @@
-package com.tripit.listing;
+package com.tripit.product;
 
 import java.security.Principal;
 import java.util.List;
@@ -12,12 +12,12 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequiredArgsConstructor
-public class ListingController {
+public class ProductController {
     private static final Set<String> TYPES = Set.of("STAY", "EXPERIENCE", "TICKET");
-    private final ListingService listingService;
+    private final ProductService productService;
 
     @GetMapping("/api/listings")
-    public ListingPageResponse getListings(
+    public ProductPageResponse getProducts(
             @RequestParam(required = false) String region,
             @RequestParam(required = false) String type,
             @RequestParam(defaultValue = "0") int page,
@@ -29,17 +29,17 @@ public class ListingController {
         if (type != null && !TYPES.contains(type)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "지원하지 않는 매물 유형입니다.");
         }
-        return listingService.getListings(region, type, page, size);
+        return productService.getProducts(region, type, page, size);
     }
 
     @PostMapping("/api/listings")
     @ResponseStatus(HttpStatus.CREATED)
-    public void createListing(
-            @RequestBody ListingCreateRequest request,
+    public void createProduct(
+            @RequestBody ProductCreateRequest request,
             Principal principal
     ) {
         try {
-            listingService.createListing(request, principal.getName());
+            productService.createProduct(request, principal.getName());
         } catch (IllegalArgumentException exception) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST, exception.getMessage(), exception
@@ -48,31 +48,31 @@ public class ListingController {
     }
 
     @GetMapping("/api/me/listings")
-    public List<MyListingSummaryResponse> getMyListings(Principal principal) {
-        return listingService.getMyListings(principal.getName());
+    public List<MyProductSummaryResponse> getMyProducts(Principal principal) {
+        return productService.getMyProducts(principal.getName());
     }
 
     @GetMapping("/api/me/listings/active-count")
-    public Map<String, Long> countMyActiveListings(Principal principal) {
-        return Map.of("activeListingCount", listingService.countMyActiveListings(principal.getName()));
+    public Map<String, Long> countMyActiveProducts(Principal principal) {
+        return Map.of("activeListingCount", productService.countMyActiveProducts(principal.getName()));
     }
 
     @GetMapping("/api/me/listings/{listingId}")
-    public MyListingDetailResponse getMyListingDetail(
-            @PathVariable("listingId") long listingId,
+    public MyProductDetailResponse getMyProductDetail(
+            @PathVariable("listingId") long productId,
             Principal principal
     ) {
-        return listingService.getMyListingDetail(listingId, principal.getName());
+        return productService.getMyProductDetail(productId, principal.getName());
     }
     @PatchMapping("/api/me/listings/{listingId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void updateMyListing(
-            @PathVariable("listingId") long listingId,
-            @RequestBody ListingUpdateRequest request,
+    public void updateMyProduct(
+            @PathVariable("listingId") long productId,
+            @RequestBody ProductUpdateRequest request,
             Principal principal
     ) {
         try {
-            listingService.updateMyListing(listingId, principal.getName(), request);
+            productService.updateMyProduct(productId, principal.getName(), request);
         } catch (IllegalArgumentException exception) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST, exception.getMessage(), exception

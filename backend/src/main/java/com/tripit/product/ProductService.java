@@ -1,4 +1,4 @@
-package com.tripit.listing;
+package com.tripit.product;
 
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -15,23 +15,23 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 @RequiredArgsConstructor
-public class ListingService {
+public class ProductService {
     // 매물 조회와 저장
-    private final ListingMapper listingMapper;
+    private final ProductMapper productMapper;
     // 로그인 아이디로 회원 조회
     private final MemberMapper memberMapper;
 
     // 홈에 보여줄 판매 가능 매물과 페이지 정보를 조회
     @Transactional(readOnly = true)
-    public ListingPageResponse getListings(String region, String type, int page, int size) {
-        List<ListingSummaryResponse> items = listingMapper.findAvailable(region, type, size, (long) page * size);
-        long total = listingMapper.countAvailable(region, type);
+    public ProductPageResponse getProducts(String region, String type, int page, int size) {
+        List<ProductSummaryResponse> items = productMapper.findAvailable(region, type, size, (long) page * size);
+        long total = productMapper.countAvailable(region, type);
         long totalPages = total / size + (total % size == 0 ? 0 : 1);
-        return new ListingPageResponse(items, page, size, total, totalPages);
+        return new ProductPageResponse(items, page, size, total, totalPages);
     }
 
     // 등록과 수정에 공통으로 필요한 입력값을 검증한다.
-    private void validateListingDetails(
+    private void validateProductDetails(
             String title,
             Integer price,
             Integer capacity,
@@ -68,16 +68,16 @@ public class ListingService {
     }
 
     @Transactional
-    public void createListing(ListingCreateRequest request, String loginId) {
+    public void createProduct(ProductCreateRequest request, String loginId) {
         OffsetDateTime saleEndsAt = request.getSaleEndsAt();
-        validateListingDetails(
+        validateProductDetails(
                 request.getTitle(), request.getPrice(), request.getCapacity(),
                 request.getUsageStartAt(), request.getUsageEndAt(), saleEndsAt
         );
 
         long sellerId = lockActiveSellerId(loginId);
 
-        listingMapper.insertListing(
+        productMapper.insertProduct(
                 request,
                 toUtc(request.getUsageStartAt()),
                 toUtc(request.getUsageEndAt()),
@@ -88,23 +88,23 @@ public class ListingService {
 
     // 검증한 수정 값을 UTC로 변환해 본인의 판매 가능 매물에 저장한다.
     @Transactional
-    public void updateMyListing(long listingId, String loginId, ListingUpdateRequest request) {
+    public void updateMyProduct(long productId, String loginId, ProductUpdateRequest request) {
         String title = request.getTitle();
         OffsetDateTime usageStartAt = request.getUsageStartAt();
         OffsetDateTime usageEndAt = request.getUsageEndAt();
         OffsetDateTime saleEndsAt = request.getSaleEndsAt();
-        validateListingDetails(
+        validateProductDetails(
                 title, request.getPrice(), request.getCapacity(),
                 usageStartAt, usageEndAt, saleEndsAt
         );
 
         long sellerId = lockActiveSellerId(loginId);
-        ListingUpdateData data = new ListingUpdateData(
+        ProductUpdateData data = new ProductUpdateData(
                 title.strip(), request.getPrice(), request.getOriginalPrice(), request.getCapacity(),
                 toUtc(usageStartAt), toUtc(usageEndAt), toUtc(saleEndsAt)
         );
 
-        if (listingMapper.updateActiveListing(listingId, sellerId, data) == 0) {
+        if (productMapper.updateActiveProduct(productId, sellerId, data) == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "수정할 수 있는 매물을 찾을 수 없습니다.");
         }
     }
@@ -120,14 +120,14 @@ public class ListingService {
 
     // 로그인한 회원이 등록한 매물 목록을 조회
     @Transactional(readOnly = true)
-    public List<MyListingSummaryResponse> getMyListings(String loginId) {
+    public List<MyProductSummaryResponse> getMyProducts(String loginId) {
         long sellerId = requireActiveSellerId(loginId);
-        return listingMapper.findBySellerId(sellerId);
+        return productMapper.findBySellerId(sellerId);
     }
 
     @Transactional(readOnly = true)
-    public long countMyActiveListings(String loginId) {
-        return listingMapper.countActiveBySellerId(requireActiveSellerId(loginId));
+    public long countMyActiveProducts(String loginId) {
+        return productMapper.countActiveBySellerId(requireActiveSellerId(loginId));
     }
 
     // 활동하는 회원인 경우만 가능하도록 탈퇴한 경우 접근 불가
@@ -146,11 +146,11 @@ public class ListingService {
     }
     // 내 정보에서 올린 티켓을 상세 보기 하는 역할
     @Transactional(readOnly = true)
-    public MyListingDetailResponse getMyListingDetail(long listingId, String loginId) {
+    public MyProductDetailResponse getMyProductDetail(long productId, String loginId) {
         long sellerId = requireActiveSellerId(loginId);
 
-        MyListingDetailResponse listing =
-                listingMapper.findDetailByIdAndSellerId(listingId, sellerId);
+        MyProductDetailResponse listing =
+                productMapper.findDetailByIdAndSellerId(productId, sellerId);
 
         if (listing == null) {
             throw new ResponseStatusException(
