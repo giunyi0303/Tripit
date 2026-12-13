@@ -82,4 +82,18 @@
         WHERE id = #{listingId}
         AND seller_id = #{sellerId}
     </select>
+    <update id="updateActiveListing">
+        UPDATE listings
+        SET title = #{data.title},
+        price = #{data.price},
+        original_price = #{data.originalPrice,jdbcType=INTEGER},
+        capacity = #{data.capacity},
+        usage_start_at = #{data.usageStartUtc},
+        usage_end_at = #{data.usageEndUtc},
+        sale_ends_at = #{data.saleEndsUtc}
+        WHERE id = #{listingId}
+        AND seller_id = #{sellerId}
+        AND
+        <include refid="activeSaleCondition"/>
+    </update>
 </mapper>

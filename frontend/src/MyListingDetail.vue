@@ -1,9 +1,19 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue';
+import MyListingEdit from './MyListingEdit.vue';
 
 const props = defineProps({ listingId: { type: String, required: true } });
 const listing = ref(null);
 const state = ref('loading');
+const editing = ref(false);
+const saved = ref(false);
+const canEdit = computed(() => listing.value?.status === 'ON_SALE');
+
+function finishEdit() {
+  editing.value = false;
+  saved.value = true;
+  void load();
+}
 const productTypes = { STAY: '숙박권', EXPERIENCE: '체험권', TICKET: '이용권' };
 const statusLabels = { ON_SALE: '판매 중', EXPIRED: '마감', STOPPED: '판매 중지' };
 const dateFormat = new Intl.DateTimeFormat('ko-KR', {
@@ -79,14 +89,21 @@ onUnmounted(() => request?.abort());
       <p>매물 정보를 불러오지 못했어요.</p>
       <button type="button" @click="load">다시 시도</button>
     </div>
+    <MyListingEdit v-else-if="editing" :listing="listing" :listing-id="listingId"
+                   @saved="finishEdit" @cancel="editing = false" />
     <article v-else class="profile-card">
+      <p v-if="saved" class="listing-saved" role="status">매물을 수정했어요.</p>
       <div class="listing-detail-meta">
         <span>{{ productTypes[listing.type] ?? listing.type }}</span>
         <span class="sales-status" :class="{ 'sales-active': listing.status === 'ON_SALE' }">
           {{ statusLabels[listing.status] ?? listing.status }}
         </span>
       </div>
-      <h2>{{ listing.title }}</h2>
+      <div class="listing-detail-heading">
+        <h2>{{ listing.title }}</h2>
+        <button v-if="canEdit" type="button" class="profile-secondary"
+                @click="saved = false; editing = true">매물 수정</button>
+      </div>
       <dl class="profile-fields">
         <div v-for="field in fields" :key="field.label">
           <dt>{{ field.label }}</dt>

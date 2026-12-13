@@ -242,3 +242,8 @@ button {
 .detail-back { display: inline-block; margin-bottom: 16px; }
 .listing-detail-meta { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; color: #526071; font-size: 14px; }
 .listing-detail h2 { overflow-wrap: anywhere; }
+
+.listing-detail-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.listing-detail-heading h2, .listing-detail-heading button { margin: 0; }
+.listing-edit-form { padding: 0; border: 0; }
+.listing-saved { color: #1f5c39; margin: 0 0 12px; }
