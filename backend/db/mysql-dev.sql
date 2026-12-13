@@ -40,21 +40,3 @@ CREATE TABLE IF NOT EXISTS products (
     CONSTRAINT fk_products_seller FOREIGN KEY (seller_id) REFERENCES members(id),
     INDEX idx_products_home (status, created_at, id)
 );
-
--- 모든 시각은 UTC로 저장한다. 샘플 ID가 이미 있으면 기존 값을 유지한다.
-INSERT INTO products (
-    id, title, type, region, region_name, price, original_price, thumbnail_url,
-    usage_start_at, usage_end_at, capacity, latitude, longitude,
-    status, sale_ends_at, created_at
-)
-VALUES
-    (101, '강릉 오션뷰 숙소 1박', 'STAY', 'GANGNEUNG', '강릉', 85000, 180000, NULL,
-     '2026-12-19 06:00:00', '2026-12-20 02:00:00', 2, 37.898700, 128.829500,
-     'ON_SALE', '2026-12-19 03:00:00', '2026-12-10 02:00:00'),
-    (102, '강릉 바다 체험 2인', 'EXPERIENCE', 'GANGNEUNG', '강릉', 28000, 40000, NULL,
-     '2026-12-20 04:00:00', '2026-12-20 05:00:00', 2, 37.805000, 128.909000,
-     'ON_SALE', '2026-12-20 01:00:00', '2026-12-10 03:00:00'),
-    (103, '부산 해운대 호텔 1박', 'STAY', 'BUSAN', '부산', 110000, 200000, NULL,
-     '2026-12-21 06:00:00', '2026-12-22 02:00:00', 2, 35.158700, 129.160400,
-     'ON_SALE', '2026-12-21 03:00:00', '2026-12-10 04:00:00')
-ON DUPLICATE KEY UPDATE id = products.id;

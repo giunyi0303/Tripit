@@ -1,7 +1,7 @@
 # TripIt ERD
 
 Spring의 매물 기능은 `com.tripit.product` 패키지에서 관리한다.
-Vue는 기존 `/api/listings`, `/api/me/listings` 경로와 응답 필드를 사용한다.
+Vue는 `/api/products`, `/api/me/products` 경로와 응답 필드를 사용한다.
 
 ## 전체 관계
 

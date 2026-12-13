@@ -28,7 +28,7 @@
 
 ## 공개 매물 목록과 등록
 
-### `GET /api/listings`
+### `GET /api/products`
 
 판매 상태가 `ON_SALE`이고 판매 마감 전인 매물을 최신 등록순으로 반환한다. 등록 시각이 같으면 매물 ID 내림차순이다. 비로그인 사용자도 조회할 수 있다.
 
@@ -39,9 +39,9 @@
 | `page` | 0부터 시작. 기본 0 |
 | `size` | 1~50. 기본 10 |
 
-응답 구조는 `{ "items": [], "page": 0, "size": 10, "totalElements": 0, "totalPages": 0 }`이다. 현재 공개 목록 DTO와 프론트가 기대하는 `id`, `regionName`, `thumbnailUrl`을 맞추는 작업 및 이용 일시 매핑 검증은 남아 있다.
+응답 구조는 `{ "items": [], "page": 0, "size": 10, "totalElements": 0, "totalPages": 0 }`이다. 각 항목에는 `id`, `title`, `type`, `region`, `regionName`, `price`, `originalPrice`, `thumbnailUrl`, `capacity`, `usageStartAt`, `usageEndAt`, `saleEndsAt`, `latitude`, `longitude`가 들어간다.
 
-### `POST /api/listings`
+### `POST /api/products`
 
 로그인한 회원이 양도 매물을 등록한다. 서버가 세션 사용자에게 해당하는 회원 번호를 `seller_id`로 저장한다. 판매 마감은 현재 시각 이후이며 이용 시작을 넘길 수 없다. 등록 성공 시 `201`을 반환한다.
 
@@ -62,13 +62,14 @@
 
 ## 마이페이지 판매 내역
 
-세 API 모두 세션의 회원 번호로 조회 대상을 제한한다.
+조회와 수정은 세션의 회원 번호로 대상을 제한한다.
 
 | 메서드와 경로 | 성공 응답 |
 | --- | --- |
-| `GET /api/me/listings` | `200`, 매물 배열. 각 항목은 `id`, `title`, `price`, `status`, `saleEndsAt` |
-| `GET /api/me/listings/{listingId}` | `200`, 목록 항목에 `type`, `originalPrice`, `capacity`, `usageStartAt`, `usageEndAt`을 더한 객체 |
-| `GET /api/me/listings/active-count` | `200`, `{ "activeListingCount": 1 }`. 현재 판매 중이면서 마감 전인 매물 수 |
+| `GET /api/me/products` | `200`, 매물 배열. 각 항목은 `id`, `title`, `price`, `status`, `saleEndsAt` |
+| `GET /api/me/products/{productId}` | `200`, 목록 항목에 `type`, `originalPrice`, `capacity`, `usageStartAt`, `usageEndAt`을 더한 객체 |
+| `PATCH /api/me/products/{productId}` | `204`, 판매 중인 본인 매물의 제목·가격·인원·일정 수정 |
+| `GET /api/me/products/active-count` | `200`, `{ "activeListingCount": 1 }`. 현재 판매 중이면서 마감 전인 매물 수 |
 
 마감된 매물도 내 목록과 상세에서 조회할 수 있다. DB 상태가 `ON_SALE`이어도 마감 시각이 지나면 응답 상태는 `EXPIRED`다. 상세에서 매물이 없거나 다른 판매자의 매물이면 `404`를 반환한다.
 

@@ -46,7 +46,7 @@ async function loadListings() {
   try {
     const params = new URLSearchParams({ page: 0, size: 5 });
     if (typeFilter.value) params.set('type', typeFilter.value);
-    const response = await fetch(`/api/listings?${params}`, {signal: controller.signal});
+    const response = await fetch(`/api/products?${params}`, {signal: controller.signal});
     if (!response.ok) throw new Error('Listing request failed');
 
     const data = await response.json();

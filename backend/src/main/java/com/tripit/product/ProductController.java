@@ -16,7 +16,7 @@ public class ProductController {
     private static final Set<String> TYPES = Set.of("STAY", "EXPERIENCE", "TICKET");
     private final ProductService productService;
 
-    @GetMapping("/api/listings")
+    @GetMapping("/api/products")
     public ProductPageResponse getProducts(
             @RequestParam(required = false) String region,
             @RequestParam(required = false) String type,
@@ -32,7 +32,7 @@ public class ProductController {
         return productService.getProducts(region, type, page, size);
     }
 
-    @PostMapping("/api/listings")
+    @PostMapping("/api/products")
     @ResponseStatus(HttpStatus.CREATED)
     public void createProduct(
             @RequestBody ProductCreateRequest request,
@@ -47,27 +47,27 @@ public class ProductController {
         }
     }
 
-    @GetMapping("/api/me/listings")
+    @GetMapping("/api/me/products")
     public List<MyProductSummaryResponse> getMyProducts(Principal principal) {
         return productService.getMyProducts(principal.getName());
     }
 
-    @GetMapping("/api/me/listings/active-count")
+    @GetMapping("/api/me/products/active-count")
     public Map<String, Long> countMyActiveProducts(Principal principal) {
         return Map.of("activeListingCount", productService.countMyActiveProducts(principal.getName()));
     }
 
-    @GetMapping("/api/me/listings/{listingId}")
+    @GetMapping("/api/me/products/{productId}")
     public MyProductDetailResponse getMyProductDetail(
-            @PathVariable("listingId") long productId,
+            @PathVariable("productId") long productId,
             Principal principal
     ) {
         return productService.getMyProductDetail(productId, principal.getName());
     }
-    @PatchMapping("/api/me/listings/{listingId}")
+    @PatchMapping("/api/me/products/{productId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void updateMyProduct(
-            @PathVariable("listingId") long productId,
+            @PathVariable("productId") long productId,
             @RequestBody ProductUpdateRequest request,
             Principal principal
     ) {

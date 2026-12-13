@@ -16,6 +16,7 @@
         SELECT id, title, type, region, region_name, price, original_price, thumbnail_url,
         DATE_FORMAT(usage_start_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS usage_start_at,
         DATE_FORMAT(usage_end_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS usage_end_at,
+        DATE_FORMAT(sale_ends_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS sale_ends_at,
         capacity, latitude, longitude
         FROM products
         <include refid="availableConditions"/>
