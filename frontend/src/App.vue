@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import ListingHome from './ListingHome.vue';
+import ProductDetail from './ProductDetail.vue';
 import SellListing from './SellListing.vue';
 import PostBoard from './PostBoard.vue';
 import MemberSignup from './MemberSignup.vue';
@@ -25,6 +26,7 @@ const profileHash = '#/my/profile';
 const passwordHash = '#/my/profile/password';
 const withdrawalHash = '#/my/profile/withdrawal';
 const accountNotice = ref('');
+const openedRoom = ref(null);
 let accountNoticeTimeout;
 
 function showAccountNotice(message, destination) {
@@ -44,6 +46,7 @@ function accountWithdrawn() {
   signedInAs.value = '';
   nickname.value = '';
   authFeedback.value = '';
+  openedRoom.value = null;
   showAccountNotice('회원탈퇴가 완료됐어요.', '#/');
 }
 const signedInAs = ref('');
@@ -92,7 +95,7 @@ function signedIn(loginId) {
   signedInAs.value = loginId;
   nickname.value = '';
   authFeedback.value = '';
-  window.location.hash = '#/';
+  window.location.hash = loginProductId.value ? `#/products/${loginProductId.value}` : '#/';
   void loadSession();
 }
 
@@ -106,6 +109,7 @@ async function logout() {
     sessionRequest?.abort();
     signedInAs.value = '';
     nickname.value = '';
+    openedRoom.value = null;
     window.location.hash = loginHash;
   } catch {
     authFeedback.value = '로그아웃하지 못했어요. 다시 시도해 주세요.';
@@ -114,11 +118,25 @@ async function logout() {
   }
 }
 const currentHash = ref(window.location.hash);
+const publicProductId = computed(() => currentHash.value.match(/^#\/products\/([1-9][0-9]*)$/)?.[1]);
+const loginProductId = computed(() => currentHash.value.match(/^#\/login\?product=([1-9][0-9]*)$/)?.[1]);
+const chatRoomId = computed(() => currentHash.value.match(/^#\/chat\/([1-9][0-9]*)$/)?.[1]);
+const currentRoom = computed(() => {
+  const room = openedRoom.value;
+  return room && room.id === chatRoomId.value && room.loginId === signedInAs.value ? room : null;
+});
+
+function openChatRoom(room) {
+  openedRoom.value = { ...room, loginId: signedInAs.value };
+  window.location.hash = `#/chat/${room.id}`;
+}
+
 const detailId = computed(() => currentHash.value.match(/^#\/my\/sales\/([1-9][0-9]*)$/)?.[1]);
 const salesPage = computed(() => currentHash.value === salesHash || Boolean(detailId.value));
 
 function syncLocation() {
   currentHash.value = window.location.hash;
+  if (publicProductId.value || chatRoomId.value) window.scrollTo(0, 0);
 }
 
 onMounted(() => {
@@ -140,7 +158,7 @@ onUnmounted(() => {
   <SellListing v-if="currentHash === sellHash" />
   <PostBoard v-else-if="currentHash === boardHash" />
   <MemberSignup v-else-if="currentHash === signupHash" />
-  <MemberLogin v-else-if="currentHash === loginHash" @signed-in="signedIn" />
+  <MemberLogin v-else-if="currentHash === loginHash || loginProductId" @signed-in="signedIn" />
   <main v-else-if="salesPage || currentHash === profileHash || currentHash === passwordHash || currentHash === withdrawalHash" class="container account-page">
     <h1>마이페이지</h1>
     <p v-if="checkingSession" role="status">로그인 상태를 확인 중이에요.</p>
@@ -162,7 +180,10 @@ onUnmounted(() => {
     </template>
   </main>
   <CourseRecommend v-else-if="currentHash === '#/courses'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
-  <PreviewTab v-else-if="['#/courses/saved', '#/chat', '#/trades'].includes(currentHash)"
-              :key="currentHash" :route="currentHash" />
+  <PreviewTab v-else-if="chatRoomId || ['#/courses', '#/courses/saved', '#/chat', '#/trades'].includes(currentHash)"
+              :key="currentHash" :route="chatRoomId ? '#/chat' : currentHash" :room="currentRoom" />
+  <ProductDetail v-else-if="publicProductId" :key="publicProductId" :product-id="publicProductId"
+                 :signed-in="Boolean(signedInAs)" :checking-session="checkingSession"
+                 @chat-opened="openChatRoom" />
   <ListingHome v-else />
 </template>

@@ -23,6 +23,12 @@ const openPanel = ref('');
 const controls = ref();
 const bell = ref();
 const profile = ref();
+const activeTab = computed(() => {
+  const hash = props.currentHash || '#/';
+  if (hash.startsWith('#/products/')) return '#/';
+  if (hash.startsWith('#/chat/')) return '#/chat';
+  return hash === '#/courses/saved' ? '#/courses' : hash;
+});
 const displayName = computed(() => props.nickname || props.signedInAs || '프로필');
 
 function toggle(panel) {
@@ -64,7 +70,7 @@ onUnmounted(() => {
       </a>
       <nav class="trip-nav" aria-label="주 메뉴">
         <a v-for="tab in tabs" :key="tab.path" :href="tab.path"
-           :aria-current="((currentHash === '#/courses/saved' ? '#/courses' : currentHash) || '#/') === tab.path ? 'page' : undefined"
+           :aria-current="activeTab === tab.path ? 'page' : undefined"
            @click="closePanel">{{ tab.label }}</a>
       </nav>
       <div ref="controls" class="trip-controls">

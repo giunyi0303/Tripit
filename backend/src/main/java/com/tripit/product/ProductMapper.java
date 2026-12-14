@@ -42,4 +42,6 @@ public interface ProductMapper {
             @Param("sellerId") long sellerId,
             @Param("data") ProductUpdateData data
     );
+    // 구매자용 공개 상품 상세를 조회한다.
+    ProductDetailResponse findPublicDetailById(@Param("productId") long productId);
 }

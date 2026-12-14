@@ -65,6 +65,9 @@
   background: white;
   overflow: hidden;
 }
+.market-listing-link { display: block; height: 100%; color: inherit; text-decoration: none; }
+.market-listing-link:hover h3 { color: #ad471e; }
+.market-listing-link:focus-visible { outline: 2px solid #ad471e; outline-offset: -3px; border-radius: inherit; }
 .market-listing-card h3 { overflow-wrap: anywhere; }
 .market-card-image { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
 .market-card-placeholder { display: grid; place-items: center; background: #faeee4; color: #795748; }
@@ -86,6 +89,14 @@
 .market-empty h2 { margin: 0; }
 .market-chat { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(0, 3fr); margin-top: 24px; min-height: 440px; }
 .market-chat-list { padding: 20px; border-right: 1px solid #eee3da; background: #fffaf6; }
+.market-current-chat { padding: 12px; border-radius: 10px; background: #fff0e5; overflow-wrap: anywhere; }
+.market-current-chat strong { margin: 0; }
+.market-current-chat p { font-size: 14px; }
+.market-room-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px; border-bottom: 1px solid #eee3da; background: white; }
+.market-room-heading h2, .market-room-heading p { margin: 0; }
+.market-room-heading p { font-size: 13px; }
+.market-room-heading a { color: #a53f1a; white-space: nowrap; }
+.market-chat-room.market-chat-room-active { grid-template-rows: auto 1fr auto; }
 .market-chat-room { display: grid; grid-template-rows: 1fr auto; background: #faf8f5; }
 .market-composer { display: flex; gap: 10px; background: white; border-top: 1px solid #eee3da; padding: 14px; }
 .market-composer button { margin: 0; white-space: nowrap; }

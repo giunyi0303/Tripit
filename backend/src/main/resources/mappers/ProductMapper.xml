@@ -106,4 +106,25 @@
         AND
         <include refid="activeSaleCondition"/>
     </update>
+    <select id="findPublicDetailById"
+            resultType="com.tripit.product.ProductDetailResponse">
+        SELECT p.id,
+        p.title,
+        p.type,
+        p.price,
+        p.original_price,
+        p.capacity,
+        DATE_FORMAT(p.usage_start_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS usage_start_at,
+        DATE_FORMAT(p.usage_end_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS usage_end_at,
+        DATE_FORMAT(p.sale_ends_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS sale_ends_at,
+        p.status,
+        p.region_name,
+        p.thumbnail_url,
+        m.nickname AS seller_nickname
+        FROM products p
+        LEFT JOIN members m ON m.id = p.seller_id
+        WHERE p.id = #{productId}
+        AND p.status = 'ON_SALE'
+        AND p.sale_ends_at &gt; UTC_TIMESTAMP(6)
+    </select>
 </mapper>
