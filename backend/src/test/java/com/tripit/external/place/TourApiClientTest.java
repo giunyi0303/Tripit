@@ -52,6 +52,12 @@ class TourApiClientTest {
     }
 
     @Test
+    void Encoding_키를_넣어도_두_번_인코딩하지_않는다() {
+        assertThat(new ExternalApiProperties.TourApi(BASE, "a%2Bb%2Fc%3D%3D", null, 10, null).serviceKey())
+                .isEqualTo("a+b/c==");
+    }
+
+    @Test
     void 결과가_1건이면_item이_객체로_온다() {
         List<Place> places = client.parse("""
                 {"response": {"header": {"resultCode": "0000"}, "body": {"items": {"item":

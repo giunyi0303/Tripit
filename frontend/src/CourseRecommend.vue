@@ -22,6 +22,8 @@ const result = ref(null);
 const reasons = ref({});
 const reasonStatus = ref('idle');
 const resultHeading = ref();
+// 코스 순위 → 'saving' | 'saved' | 실패 안내 문구
+const saveStatus = ref({});
 // 한국 시간 기준 오늘 날짜 (YYYY-MM-DD)
 const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date());
 const relaxed = computed(() => (result.value?.relaxed ?? []).map(key => relaxedLabels[key] ?? key));
@@ -82,6 +84,7 @@ async function recommend() {
   result.value = null;
   reasons.value = {};
   reasonStatus.value = 'idle';
+  saveStatus.value = {};
   try {
     const response = await postJson('/api/courses/recommend', {
       ...form.value,
@@ -117,6 +120,24 @@ async function loadReasons(requestId, signal) {
   } catch {
     if (!signal.aborted) reasonStatus.value = 'error';
   }
+}
+
+async function saveCourse(rank) {
+  if (['saving', 'saved'].includes(saveStatus.value[rank])) return;
+  const { requestId } = result.value;
+  const { signal } = controller;
+  saveStatus.value[rank] = 'saving';
+  let next;
+  try {
+    const response = await postJson('/api/courses', { requestId, rank });
+    if (response.ok) next = 'saved';
+    else if (response.status === 404) next = '추천받은 지 오래됐어요. 다시 추천받은 뒤 저장해 주세요.';
+    else next = failureMessage(response.status);
+  } catch {
+    next = '코스를 저장하지 못했어요. 다시 시도해 주세요.';
+  }
+  // 저장하는 사이 새로 추천받았으면 이전 결과의 상태를 덮어쓰지 않는다.
+  if (!signal.aborted) saveStatus.value[rank] = next;
 }
 
 // 양도 매물과 주변 장소는 날짜별로 같은 순번(seq)을 나눠 쓴다.
@@ -238,6 +259,18 @@ onUnmounted(() => controller.abort());
               </ol>
             </section>
             <small v-if="course.travelEstimated" class="course-estimate">이동시간은 직선거리로 추정한 값이에요.</small>
+            <div class="course-actions" role="status">
+              <template v-if="saveStatus[course.rank] === 'saved'">
+                <span>코스를 저장했어요.</span>
+                <a href="#/courses/saved">저장한 코스 보기</a>
+              </template>
+              <template v-else>
+                <button type="button" :aria-label="`추천 ${course.rank} 코스 저장`"
+                        :disabled="saveStatus[course.rank] === 'saving' || reasonStatus === 'loading'"
+                        @click="saveCourse(course.rank)">{{ saveStatus[course.rank] === 'saving' ? '저장 중…' : '코스 저장' }}</button>
+                <span v-if="saveStatus[course.rank] && saveStatus[course.rank] !== 'saving'" class="signup-error">{{ saveStatus[course.rank] }}</span>
+              </template>
+            </div>
           </article>
         </template>
       </section>

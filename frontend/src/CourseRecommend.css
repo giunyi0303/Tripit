@@ -22,3 +22,11 @@
 .course-schedule li > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; overflow-wrap: anywhere; }
 .course-schedule time { font-variant-numeric: tabular-nums; color: #526071; }
 .course-estimate { display: block; margin-top: 10px; }
+.course-card header h2, .course-card header p { margin: 0; }
+.course-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 16px; }
+.course-actions button, .course-actions span { margin: 0; }
+.course-actions a, .course-schedule a { color: #a53f1a; font-weight: 650; }
+.course-actions .course-secondary { border: 1px solid #ba7a60; background: white; color: #a53f1a; }
+.course-card .course-changed { color: #a53f1a; font-weight: 650; }
+.course-ended b, .course-ended > span { color: #526071; text-decoration: line-through; }
+.course-actions + .course-reason { margin-top: 16px; }

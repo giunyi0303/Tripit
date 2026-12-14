@@ -1,4 +1,4 @@
--- backend/db의 members, products, ai_call_logs와 같은 컬럼 정의 (H2용)
+-- backend/db의 members, products, ai_call_logs, courses와 같은 컬럼 정의 (H2용)
 CREATE TABLE IF NOT EXISTS members (
     id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
     login_id VARCHAR(50) NOT NULL UNIQUE,
@@ -45,4 +45,47 @@ CREATE TABLE IF NOT EXISTS ai_call_logs (
     fallback BOOLEAN NOT NULL DEFAULT FALSE,
     created_at DATETIME(6) NOT NULL,
     FOREIGN KEY (member_id) REFERENCES members(id)
+);
+
+CREATE TABLE IF NOT EXISTS courses (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    member_id BIGINT NOT NULL,
+    title VARCHAR(150) NOT NULL,
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    people INT NOT NULL,
+    budget INT NOT NULL,
+    total_price INT NOT NULL,
+    score DECIMAL(8, 4),
+    reason TEXT,
+    fallback BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at DATETIME(6) NOT NULL,
+    FOREIGN KEY (member_id) REFERENCES members(id)
+);
+
+CREATE TABLE IF NOT EXISTS course_items (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    course_id BIGINT NOT NULL,
+    product_id BIGINT NOT NULL,
+    day_no INT NOT NULL,
+    seq INT NOT NULL,
+    price_snapshot INT NOT NULL,
+    product_version INT NOT NULL,
+    UNIQUE (course_id, day_no, seq),
+    FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,
+    FOREIGN KEY (product_id) REFERENCES products(id)
+);
+
+CREATE TABLE IF NOT EXISTS course_fillers (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    course_id BIGINT NOT NULL,
+    content_id VARCHAR(64) NOT NULL,
+    content_type VARCHAR(32) NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    lat DECIMAL(9, 6),
+    lng DECIMAL(9, 6),
+    day_no INT NOT NULL,
+    seq INT NOT NULL,
+    UNIQUE (course_id, day_no, seq),
+    FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
 );

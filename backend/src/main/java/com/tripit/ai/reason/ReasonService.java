@@ -45,7 +45,7 @@ import org.springframework.stereotype.Service;
  *   <li>문장 속 가격·날짜·상품명을 코스 데이터와 대조한다. 불일치, 형식 위반, 호출 실패면 템플릿 문장으로 바꾼다.</li>
  *   <li>코스마다 ai_call_log에 한 행씩 남긴다 (call_type=REASON, request_id=requestId#rank).</li>
  * </ol>
- * 모든 코스가 LLM 문장이면 결과를 캐시한다. 템플릿이 섞이면 다시 요청했을 때 LLM을 다시 부른다.
+ * 결과는 코스 저장에 쓰려고 항상 보관하지만, 템플릿이 섞였으면 다시 요청했을 때 LLM을 다시 부른다.
  */
 @Slf4j
 @Service
@@ -82,7 +82,7 @@ public class ReasonService {
     }
 
     public ReasonsResponse reasons(String requestId, Long memberId) {
-        Optional<ReasonsResponse> cached = cache.get(requestId);
+        Optional<ReasonsResponse> cached = cache.get(requestId).filter(ReasonService::allFromLlm);
         if (cached.isPresent()) {
             return cached.get();
         }
@@ -116,10 +116,23 @@ public class ReasonService {
             }
         }
         ReasonsResponse response = new ReasonsResponse(requestId, version, reasons);
-        if (!reasons.isEmpty() && reasons.stream().allMatch(r -> r.reasonSource() == ReasonSource.LLM)) {
-            cache.put(requestId, response);
-        }
+        cache.put(requestId, response);
         return response;
+    }
+
+    /** 화면에 보여준 추천 이유. 아직 만들지 않았으면 템플릿 문장을 돌려준다 (코스 저장용). */
+    public String reasonOf(RecommendSession session, CourseDto course) {
+        return cache.get(session.requestId()).stream()
+                .flatMap(response -> response.reasons().stream())
+                .filter(reason -> reason.rank() == course.rank())
+                .map(CourseReason::text)
+                .findFirst()
+                .orElseGet(() -> ReasonTemplate.render(CourseFacts.of(session.conditions(), course, regions)));
+    }
+
+    private static boolean allFromLlm(ReasonsResponse response) {
+        return !response.reasons().isEmpty()
+                && response.reasons().stream().allMatch(r -> r.reasonSource() == ReasonSource.LLM);
     }
 
     private CourseReason generate(String requestId, Long memberId, CourseFacts facts, String systemPrompt, String version) {

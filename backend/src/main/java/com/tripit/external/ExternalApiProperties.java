@@ -1,5 +1,7 @@
 package com.tripit.external;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
@@ -34,11 +36,15 @@ public record ExternalApiProperties(KakaoMobility kakaoMobility, TourApi tourApi
     }
 
     /**
-     * @param serviceKey 공공데이터포털 일반 인증키 중 Decoding 키 (요청할 때 URL 인코딩한다)
+     * @param serviceKey 공공데이터포털 일반 인증키. Encoding 키와 Decoding 키 모두 된다 (요청할 때 다시 URL 인코딩한다)
      */
     public record TourApi(String baseUrl, String serviceKey, Duration timeout, int numOfRows, CacheSpec cache) {
 
         public TourApi {
+            // Decoding 키에는 %가 없으므로 %가 있으면 Encoding 키다. 그대로 쓰면 두 번 인코딩된다
+            if (serviceKey != null && serviceKey.contains("%")) {
+                serviceKey = URLDecoder.decode(serviceKey, StandardCharsets.UTF_8);
+            }
             baseUrl = baseUrl == null || baseUrl.isBlank() ? "https://apis.data.go.kr/B551011/KorService2" : baseUrl;
             timeout = timeout == null ? Duration.ofSeconds(1) : timeout;
             numOfRows = numOfRows <= 0 ? 20 : numOfRows;

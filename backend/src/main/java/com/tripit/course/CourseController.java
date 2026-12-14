@@ -8,14 +8,24 @@ import com.tripit.ai.reason.ReasonsResponse;
 import com.tripit.course.dto.ParseRequest;
 import com.tripit.course.dto.RecommendRequest;
 import com.tripit.course.dto.RecommendResponse;
+import com.tripit.course.saved.SaveCourseRequest;
+import com.tripit.course.saved.SavedCourseDetail;
+import com.tripit.course.saved.SavedCourseIdResponse;
+import com.tripit.course.saved.SavedCourseService;
+import com.tripit.course.saved.SavedCourseSummary;
 import com.tripit.member.MemberLoginInfo;
 import com.tripit.member.MemberMapper;
 import jakarta.validation.Valid;
 import java.security.Principal;
+import java.util.List;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -31,13 +41,16 @@ public class CourseController {
     private final ConditionParseService parseService;
     private final CourseRecommendService recommendService;
     private final ReasonService reasonService;
+    private final SavedCourseService savedCourseService;
     private final MemberMapper memberMapper;
 
     public CourseController(ConditionParseService parseService, CourseRecommendService recommendService,
-                            ReasonService reasonService, MemberMapper memberMapper) {
+                            ReasonService reasonService, SavedCourseService savedCourseService,
+                            MemberMapper memberMapper) {
         this.parseService = parseService;
         this.recommendService = recommendService;
         this.reasonService = reasonService;
+        this.savedCourseService = savedCourseService;
         this.memberMapper = memberMapper;
     }
 
@@ -57,6 +70,30 @@ public class CourseController {
     @PostMapping("/reasons")
     public ReasonsResponse reasons(@Valid @RequestBody ReasonsRequest request, Principal principal) {
         return reasonService.reasons(request.requestId(), activeMemberId(principal));
+    }
+
+    /** 추천받은 코스를 저장한다. 추천 결과가 만료됐으면 404. */
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public SavedCourseIdResponse save(@Valid @RequestBody SaveCourseRequest request, Principal principal) {
+        return new SavedCourseIdResponse(savedCourseService.save(request, activeMemberId(principal)));
+    }
+
+    @GetMapping("/me")
+    public List<SavedCourseSummary> myCourses(Principal principal) {
+        return savedCourseService.findMine(activeMemberId(principal));
+    }
+
+    /** 본인이 저장한 코스만 조회하고 삭제할 수 있다. 아니면 404. */
+    @GetMapping("/{id}")
+    public SavedCourseDetail myCourse(@PathVariable("id") long id, Principal principal) {
+        return savedCourseService.findDetail(id, activeMemberId(principal));
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteMyCourse(@PathVariable("id") long id, Principal principal) {
+        savedCourseService.delete(id, activeMemberId(principal));
     }
 
     private long activeMemberId(Principal principal) {

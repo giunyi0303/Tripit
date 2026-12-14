@@ -13,9 +13,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.tripit.condition.ProductType;
 import com.tripit.course.cache.RecommendResultStore;
+import com.tripit.course.dto.FillerDto;
+import com.tripit.course.saved.SavedCourseMapper;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,6 +51,8 @@ class CourseApiIntegrationTest {
 
     @Autowired
     RecommendResultStore recommendStore;
+    @Autowired
+    SavedCourseMapper savedCourseMapper;
 
     private int inserted;
 
@@ -63,6 +69,12 @@ class CourseApiIntegrationTest {
         insert(ProductType.STAY, "강릉 오션뷰 호텔", day1.atTime(15, 0), day1.plusDays(1).atTime(11, 0), 120_000, 180_000);
         insert(ProductType.EXPERIENCE, "서핑 체험", day1.plusDays(1).atTime(13, 0), day1.plusDays(1).atTime(15, 0), 60_000, 90_000);
         insert(ProductType.TICKET, "아쿠아리움", day1.plusDays(1).atTime(16, 0), day1.plusDays(1).atTime(18, 0), 20_000, 30_000);
+    }
+
+    /** course_items가 products를 참조하므로 같은 DB를 쓰는 다른 테스트가 매물을 지울 수 있게 비운다. */
+    @AfterEach
+    void clearCourses() {
+        jdbc.update("DELETE FROM courses");
     }
 
     private void insert(ProductType type, String title, java.time.LocalDateTime start, java.time.LocalDateTime end,
@@ -187,6 +199,120 @@ class CourseApiIntegrationTest {
         mvc.perform(post("/api/courses/recommend").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(jsonPath("$.courses[0].totalPrice").value(180000))
                 .andExpect(jsonPath("$.courses[*].items[?(@.title == '아쿠아리움')]").isEmpty());
+    }
+
+    /** 추천받은 뒤 1등 코스를 저장하고 저장한 코스 번호를 돌려준다. */
+    private int recommendAndSave() throws Exception {
+        String body = """
+                {"startDate": "%s", "endDate": "%s", "people": 2, "budget": 300000, "region": "GANGNEUNG"}
+                """.formatted(day1, day1.plusDays(1));
+        String recommended = mvc.perform(post("/api/courses/recommend").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andReturn().getResponse().getContentAsString();
+        String saved = mvc.perform(post("/api/courses").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"requestId\": \"%s\", \"rank\": 1}"
+                                .formatted((String) com.jayway.jsonpath.JsonPath.read(recommended, "$.requestId"))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return com.jayway.jsonpath.JsonPath.read(saved, "$.id");
+    }
+
+    private static MockHttpServletRequestBuilder get(String path, String loginId) {
+        return MockMvcRequestBuilders.get(path).with(user(loginId));
+    }
+
+    @Test
+    void 코스를_저장하면_목록과_상세에서_다시_볼_수_있다() throws Exception {
+        int id = recommendAndSave();
+
+        mvc.perform(get("/api/courses/me", "buyer"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(id))
+                .andExpect(jsonPath("$[0].title").value("강릉 1박 2일"))
+                .andExpect(jsonPath("$[0].totalPrice").value(200000))
+                .andExpect(jsonPath("$[0].itemCount").value(3))
+                .andExpect(jsonPath("$[0].changedItemCount").value(0));
+        mvc.perform(get("/api/courses/" + id, "buyer"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.people").value(2))
+                .andExpect(jsonPath("$.budget").value(300000))
+                .andExpect(jsonPath("$.reason").isNotEmpty())
+                .andExpect(jsonPath("$.items.length()").value(3))
+                .andExpect(jsonPath("$.items[0].title").value("강릉 오션뷰 호텔"))
+                .andExpect(jsonPath("$.items[0].startAt").value(day1 + "T15:00")) // DB는 UTC, 응답은 한국 시간
+                .andExpect(jsonPath("$.items[*].availability", everyItem(org.hamcrest.Matchers.is("ON_SALE"))))
+                .andExpect(jsonPath("$.fillers.length()").value(0));
+    }
+
+    @Test
+    void 주변_장소도_함께_저장한다() throws Exception {
+        int id = recommendAndSave();
+        savedCourseMapper.insertFillers(id, List.of(new FillerDto("126508", "RESTAURANT", "초당 순두부", 37.79, 128.91,
+                "강릉시", null, day1.atTime(17, 30), 1, 2)));
+
+        mvc.perform(get("/api/courses/" + id, "buyer"))
+                .andExpect(jsonPath("$.fillers.length()").value(1))
+                .andExpect(jsonPath("$.fillers[0].title").value("초당 순두부"))
+                .andExpect(jsonPath("$.fillers[0].lat").value(37.79))
+                .andExpect(jsonPath("$.fillers[0].seq").value(2));
+    }
+
+    @Test
+    void 저장한_뒤_바뀐_매물을_알려준다() throws Exception {
+        int id = recommendAndSave();
+        jdbc.update("UPDATE products SET price = 50000, version = version + 1 WHERE title = '서핑 체험'");
+        jdbc.update("UPDATE products SET status = 'STOPPED', version = version + 1 WHERE title = '아쿠아리움'");
+
+        mvc.perform(get("/api/courses/me", "buyer")).andExpect(jsonPath("$[0].changedItemCount").value(2));
+        mvc.perform(get("/api/courses/" + id, "buyer"))
+                .andExpect(jsonPath("$.totalPrice").value(200000)) // 저장할 때 가격 그대로
+                .andExpect(jsonPath("$.items[0].availability").value("ON_SALE"))
+                .andExpect(jsonPath("$.items[1].availability").value("CHANGED"))
+                .andExpect(jsonPath("$.items[1].price").value(60000))
+                .andExpect(jsonPath("$.items[1].currentPrice").value(50000))
+                .andExpect(jsonPath("$.items[2].availability").value("ENDED"));
+    }
+
+    @Test
+    void 다른_회원의_코스는_조회도_삭제도_할_수_없다() throws Exception {
+        int id = recommendAndSave();
+        if (jdbc.queryForObject("SELECT COUNT(*) FROM members WHERE login_id = 'other'", Integer.class) == 0) {
+            jdbc.update("INSERT INTO members (login_id, password_hash, email, nickname, created_at) "
+                    + "VALUES ('other', '{noop}x', 'other@tripit.example', '다른 회원', CURRENT_TIMESTAMP)");
+        }
+
+        mvc.perform(get("/api/courses/me", "other")).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get("/api/courses/" + id, "other"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("COURSE_NOT_FOUND"));
+        mvc.perform(MockMvcRequestBuilders.delete("/api/courses/" + id).with(user("other")).with(csrf()))
+                .andExpect(status().isNotFound());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM courses", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void 코스를_삭제하면_일정도_함께_지워진다() throws Exception {
+        int id = recommendAndSave();
+
+        mvc.perform(MockMvcRequestBuilders.delete("/api/courses/" + id).with(user("buyer")).with(csrf()))
+                .andExpect(status().isNoContent());
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM courses", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM course_items", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM products", Integer.class)).isEqualTo(3);
+        mvc.perform(get("/api/courses/" + id, "buyer")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void 추천_결과에_없는_코스는_저장할_수_없다() throws Exception {
+        mvc.perform(post("/api/courses").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"requestId\": \"rec-unknown\", \"rank\": 1}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RECOMMEND_RESULT_NOT_FOUND"));
+        mvc.perform(post("/api/courses").contentType(MediaType.APPLICATION_JSON).content("{\"rank\": 0}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.length()").value(2));
+        mvc.perform(MockMvcRequestBuilders.get("/api/courses/me")).andExpect(status().isUnauthorized());
     }
 
     @Test
