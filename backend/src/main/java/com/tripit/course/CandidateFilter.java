@@ -1,0 +1,84 @@
+package com.tripit.course;
+
+import com.tripit.course.product.CandidateQuery;
+import com.tripit.course.product.Product;
+import com.tripit.course.product.CourseProductMapper;
+import com.tripit.course.product.ProductStatus;
+import com.tripit.course.product.RegionCandidateStat;
+import com.tripit.region.RegionRegistry;
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.stereotype.Component;
+
+/**
+ * 후보 필터 (노션 3장). SQL로 먼저 줄이고 지역당 최대 candidate-limit개로 자른다.
+ */
+@Component
+public class CandidateFilter {
+
+    private final CourseProductMapper productMapper;
+    private final RegionRegistry regionRegistry;
+    private final CourseProperties props;
+    private final Clock clock;
+
+    public CandidateFilter(CourseProductMapper productMapper, RegionRegistry regionRegistry, CourseProperties props,
+                           Clock clock) {
+        this.productMapper = productMapper;
+        this.regionRegistry = regionRegistry;
+        this.props = props;
+        this.clock = clock;
+    }
+
+    /**
+     * 탐색할 지역 목록. 코스 하나는 한 지역 안에서만 만든다.
+     * 지역이 "어디든"(null)이면 후보 수와 평균 할인율 상위 N개 지역만 탐색한다 (노션 10장).
+     */
+    public List<String> searchRegions(SearchSpec spec) {
+        if (spec.region() != null) {
+            List<String> regions = new ArrayList<>();
+            regions.add(spec.region());
+            if (spec.includeNeighbors()) {
+                regions.addAll(regionRegistry.neighbors(spec.region()));
+            }
+            return regions;
+        }
+        return productMapper.findTopRegions(query(spec, null, props.anyRegionTopN())).stream()
+                .map(RegionCandidateStat::getRegionCode)
+                .toList();
+    }
+
+    public List<Product> findCandidates(SearchSpec spec, String regionCode) {
+        List<Product> candidates = productMapper.findCandidates(query(spec, regionCode, props.candidateLimit()));
+        // DB는 UTC, 조합 엔진은 여행지 현지(한국) 시간으로 계산한다
+        for (Product p : candidates) {
+            p.setStartAt(toLocal(p.getStartAt()));
+            p.setEndAt(toLocal(p.getEndAt()));
+        }
+        return candidates;
+    }
+
+    private CandidateQuery query(SearchSpec spec, String regionCode, int limit) {
+        return CandidateQuery.builder()
+                .status(ProductStatus.ON_SALE)
+                .regionCode(regionCode)
+                .from(toUtc(spec.windowFrom()))
+                .to(toUtc(spec.windowTo()))
+                .now(LocalDateTime.now(clock.withZone(ZoneOffset.UTC)))
+                .people(spec.people())
+                .maxPrice(spec.budget())
+                .types(spec.productTypes())
+                .limit(limit)
+                .build();
+    }
+
+    private LocalDateTime toUtc(LocalDateTime local) {
+        return local.atZone(clock.getZone()).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
+    }
+
+    private LocalDateTime toLocal(LocalDateTime utc) {
+        return utc.atOffset(ZoneOffset.UTC).atZoneSameInstant(clock.getZone()).toLocalDateTime();
+    }
+}
