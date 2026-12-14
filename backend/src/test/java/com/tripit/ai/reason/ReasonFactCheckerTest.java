@@ -64,6 +64,17 @@ class ReasonFactCheckerTest {
     }
 
     @Test
+    void 할인이_없으면_할인을_말하지_않는다() {
+        CourseFacts facts = new CourseFacts(1, "GANGNEUNG", "강릉", DAY1, DAY1, 0, 1, 2, 300_000, 31_000, 31_000, 0, 0, List.of(),
+                List.of(new CourseFacts.Item("강릉 도자기 공방", "체험", DAY1, "15:30", 31_000, 31_000, 0)), List.of());
+
+        assertThat(ReasonTemplate.render(facts)).doesNotContain("%").doesNotContain("저렴");
+        assertThat(checker.check(ReasonTemplate.render(facts), facts).passed()).isTrue();
+        assertThat(checker.check("원가 대비 0% 할인된 코스예요.", facts).mismatches()).containsExactly("할인율 0%");
+        assertThat(checker.check("원가보다 0원 저렴해요.", facts).mismatches()).containsExactly("금액 0원");
+    }
+
+    @Test
     void 너무_큰_숫자도_예외가_아니라_불일치다() {
         for (String text : List.of("99999999999999999999원이에요.", "99999999999999999999만 원이에요.", "99999999999999999999천 원이에요.",
                 "99999999999명이 가요.", "99999999999박 코스예요.", "1박 99999999999일 코스예요.", "99999999999999999999%예요.")) {

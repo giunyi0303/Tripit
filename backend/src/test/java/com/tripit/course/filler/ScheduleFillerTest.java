@@ -115,6 +115,20 @@ class ScheduleFillerTest {
     }
 
     @Test
+    void 오늘_출발하면_이미_지난_시간은_채우지_않는다() {
+        CourseCandidate c = course(DAY1, DAY2, stay(DAY1.atTime(18, 0), DAY2.atTime(11, 0), 100_000, 150_000));
+
+        List<ScheduleFiller.Fill> afternoon = TestFixtures.filler(places(new AtomicInteger()), engine, DAY1.atTime(14, 20))
+                .fillAll(List.of(c), List.of()).fillOf(c).fills();
+        List<ScheduleFiller.Fill> night = TestFixtures.filler(places(new AtomicInteger()), engine, DAY1.atTime(22, 0))
+                .fillAll(List.of(c), List.of()).fillOf(c).fills();
+
+        assertThat(afternoon).filteredOn(f -> f.dayIndex() == 0).isNotEmpty()
+                .allSatisfy(f -> assertThat(f.suggestedAt()).isAfterOrEqualTo(DAY1.atTime(15, 0)));
+        assertThat(night).isNotEmpty().allSatisfy(f -> assertThat(f.dayIndex()).isEqualTo(1));
+    }
+
+    @Test
     void 선호_태그와_맞는_장소를_먼저_고른다() {
         CourseCandidate c = course(DAY1, DAY1,
                 activity(DAY1.atTime(9, 0), DAY1.atTime(10, 0)),

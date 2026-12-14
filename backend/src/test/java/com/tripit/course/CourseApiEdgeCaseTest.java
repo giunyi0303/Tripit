@@ -195,6 +195,40 @@ class CourseApiEdgeCaseTest {
         send("edge", "/api/courses/recommend", valid.replace("}", ", \"flexibleDays\": 7}")).andExpect(status().isOk());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"\"preferences\": [null]", "\"productTypes\": [null]"})
+    void 목록에_null이_있으면_400이다(String field) throws Exception {
+        send("edge", "/api/courses/recommend", conditions(day1, day1, 2, 100_000).trim().replace("}", ", " + field + "}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    @Test
+    void 모르는_취향은_무시하고_추천한다() throws Exception {
+        send("edge", "/api/courses/recommend",
+                conditions(day1, day1, 2, 100_000).trim().replace("}", ", \"preferences\": [\"우주\", \"\"]}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.courses").isNotEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"9999-12-31", "+999999999-12-31", "-999999999-01-01"})
+    void 아주_먼_날짜도_서버_오류가_나지_않는다(String date) throws Exception {
+        int recommended = send("edge", "/api/courses/recommend",
+                conditions(day1, day1, 2, 100_000).replace(day1.toString(), date)).andReturn().getResponse().getStatus();
+        int parsed = send("edge", "/api/courses/parse",
+                "{\"sentence\": \"하루 미뤄줘\", \"previousConditions\": {\"startDate\": \"%s\", \"endDate\": \"%s\"}}"
+                        .formatted(date, date)).andReturn().getResponse().getStatus();
+        assertThat(List.of(recommended, parsed)).allMatch(status -> status == 200 || status == 400);
+    }
+
+    @Test
+    void 원가가_없는_매물만_있으면_할인을_말하지_않는다() throws Exception {
+        jdbc.update("UPDATE products SET original_price = NULL");
+        String requestId = read(send("edge", "/api/courses/recommend", conditions(day1, day1, 2, 100_000)), "$.requestId");
+        String text = read(send("edge", "/api/courses/reasons", "{\"requestId\": \"%s\"}".formatted(requestId)), "$.reasons[0].text");
+        assertThat(text).contains("강릉 당일").doesNotContain("%").doesNotContain("원가");
+    }
+
     @Test
     void 조건의_최댓값에서도_추천하고_예산을_넘지_않는다() throws Exception {
         jdbc.update("UPDATE products SET price = 1500000000, original_price = 1600000000");
@@ -221,7 +255,8 @@ class CourseApiEdgeCaseTest {
 
     @Test
     void 숫자가_아닌_코스_번호는_400이고_없는_순위는_404다() throws Exception {
-        mvc.perform(get("/api/courses/abc").with(user("edge"))).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/courses/abc").with(user("edge"))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
         String requestId = read(send("edge", "/api/courses/recommend", conditions(day1, day1, 2, 100_000)), "$.requestId");
         send("edge", "/api/courses", "{\"requestId\": \"%s\", \"rank\": 4}".formatted(requestId)).andExpect(status().isNotFound());
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM courses", Integer.class)).isZero();

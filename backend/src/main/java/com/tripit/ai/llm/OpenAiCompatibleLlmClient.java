@@ -14,6 +14,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 /**
@@ -25,7 +26,7 @@ public class OpenAiCompatibleLlmClient implements LlmClient {
     private final LlmProperties.OpenAi props;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
-    /** 타임아웃이 요청 종류마다 달라서(parse 3초, reason 5초) 타임아웃별로 RestClient를 만들어 둔다. */
+    /** 타임아웃이 요청 종류마다 달라서(조건 변환 6초, 추천 이유 5초) 타임아웃별로 RestClient를 만들어 둔다. */
     private final Map<Duration, RestClient> clientsByTimeout = new ConcurrentHashMap<>();
 
     public OpenAiCompatibleLlmClient(LlmProperties.OpenAi props, ObjectMapper objectMapper) {
@@ -61,6 +62,11 @@ public class OpenAiCompatibleLlmClient implements LlmClient {
             LlmException.Kind kind = hasCause(e, HttpTimeoutException.class)
                     ? LlmException.Kind.TIMEOUT : LlmException.Kind.NETWORK_ERROR;
             throw new LlmException(kind, e.getMessage(), elapsedMs(started), e);
+        } catch (RestClientException e) {
+            // 200으로 왔지만 JSON이 아니거나, 본문을 받다가 제한 시간이 지난 경우
+            long latency = elapsedMs(started);
+            throw new LlmException(latency >= request.timeout().toMillis()
+                    ? LlmException.Kind.TIMEOUT : LlmException.Kind.INVALID_RESPONSE, e.getMessage(), latency, e);
         }
     }
 

@@ -18,6 +18,8 @@ import org.springframework.stereotype.Component;
 public class ConditionValidator {
 
     private static final List<String> DATES = List.of("startDate", "endDate");
+    /** 양도 매물이 있을 수 없는 먼 날짜. 막지 않으면 DB가 담을 수 없는 날짜까지 조회하게 된다. */
+    private static final int MAX_YEARS_AHEAD = 3;
 
     private final RegionRegistry regionRegistry;
     private final int maxTripNights;
@@ -46,7 +48,9 @@ public class ConditionValidator {
         if (c.startDate() != null && c.startDate().isBefore(today)) {
             errors.add(new Violation("startDate가 기준일(" + today + ")보다 과거", DATES));
         }
-        if (c.startDate() != null && c.endDate() != null) {
+        if (isTooFar(c.startDate(), today) || isTooFar(c.endDate(), today)) {
+            errors.add(new Violation("여행 날짜가 " + MAX_YEARS_AHEAD + "년보다 먼 미래", DATES));
+        } else if (c.startDate() != null && c.endDate() != null) {
             if (c.endDate().isBefore(c.startDate())) {
                 errors.add(new Violation("endDate가 startDate보다 앞섬", DATES));
             } else if (c.nights() > maxTripNights) {
@@ -66,5 +70,9 @@ public class ConditionValidator {
             errors.add(new Violation("flexibleDays는 0~7", List.of("flexibleDays")));
         }
         return errors;
+    }
+
+    private static boolean isTooFar(LocalDate date, LocalDate today) {
+        return date != null && date.isAfter(today.plusYears(MAX_YEARS_AHEAD));
     }
 }

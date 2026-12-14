@@ -20,7 +20,9 @@ public class RuleCertainty {
     /** 정정, 제외, 선택, 범위처럼 앞뒤를 함께 읽어야 하는 말. */
     private static final Pattern NEEDS_CONTEXT = Pattern.compile(
             "아니|말고|빼고|제외|없이|대신|또는|혹은|이나 |거나|이상|넘게|초과|미만|정도|쯤|포함|까지 해서|저까지|나까지|출발"
-                    + "|가능하면|상관\\s*없|아무");
+                    + "|가능하면|상관\\s*없|아무"
+                    // 혼자 쓰는 돈인지 한 사람당 쓰는 돈인지 알 수 없다
+                    + "|1\\s*인\\s*\\d");
     private static final Pattern MONEY = Pattern.compile("(?:\\d[\\d,.]*|[일이삼사오육칠팔구십백]+)\\s*(?:만|천\\s*원|원)");
     private static final Pattern PEOPLE = Pattern.compile(
             "(\\d+)\\s*(?:명|인)(?!\\s*당)|(한|두|세|네|다섯|여섯)\\s*명(?!\\s*당)|(혼자|둘|셋|넷|다섯|커플|연인|부부)");

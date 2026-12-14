@@ -12,6 +12,7 @@ import com.tripit.external.ExternalApiException;
 import com.tripit.external.place.Place;
 import com.tripit.external.place.PlaceClient;
 import com.tripit.external.place.PlaceType;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
@@ -40,7 +41,7 @@ import org.springframework.stereotype.Component;
  * 빈 일정 채우기 (노션 14장). 양도 상품 사이 빈 시간에 TourAPI 관광지·음식점을 넣는다.
  *
  * <ul>
- *   <li>하루(09:00~21:00) 중 2시간 이상 빈 시간대만 채운다.</li>
+ *   <li>하루(09:00~21:00) 중 2시간 이상 빈 시간대만 채운다. 오늘이면 이미 지난 시간은 뺀다.</li>
  *   <li>빈 시간이 11:30~13:30, 17:30~19:30에 걸치면 음식점을 먼저, 나머지는 관광지.</li>
  *   <li>직전 일정 장소(없으면 직후 장소)에서 반경 5km 이내, 하루 최대 3곳, 선호 태그와 맞는 장소 우선.</li>
  *   <li>채운 장소는 직선거리로만 검사하고 경로 API는 다시 부르지 않는다.</li>
@@ -60,16 +61,19 @@ public class ScheduleFiller {
     private final CombinationEngine engine;
     private final PreferenceTagRegistry preferenceTags;
     private final FillerProperties props;
+    private final Clock clock;
 
     public ScheduleFiller(PlaceClient placeClient, CacheStore<PlaceQuery, List<Place>> placeCache,
                           @Qualifier(ExternalApiConfig.EXTERNAL_CALL_EXECUTOR) ExecutorService executor,
-                          CombinationEngine engine, PreferenceTagRegistry preferenceTags, FillerProperties props) {
+                          CombinationEngine engine, PreferenceTagRegistry preferenceTags, FillerProperties props,
+                          Clock clock) {
         this.placeClient = placeClient;
         this.cache = placeCache;
         this.executor = executor;
         this.engine = engine;
         this.preferenceTags = preferenceTags;
         this.props = props;
+        this.clock = clock;
     }
 
     /**
@@ -195,7 +199,7 @@ public class ScheduleFiller {
         LocalDateTime windowStart = day.date().atTime(props.dayStart());
         LocalDateTime windowEnd = day.date().atTime(props.dayEnd());
         List<LocalDateTime[]> gaps = new ArrayList<>();
-        LocalDateTime cursor = windowStart;
+        LocalDateTime cursor = max(windowStart, LocalDateTime.now(clock).truncatedTo(ChronoUnit.HOURS).plusHours(1));
         for (Product activity : day.activities()) {
             LocalDateTime start = plan.start(activity);
             LocalDateTime end = plan.end(activity);

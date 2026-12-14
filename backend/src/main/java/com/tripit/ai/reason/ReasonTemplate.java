@@ -14,7 +14,9 @@ public final class ReasonTemplate {
 
     public static String render(CourseFacts f) {
         String length = f.nights() == 0 ? "당일" : f.nights() + "박 " + f.days() + "일";
-        String first = "원가 대비 " + f.discountPercent() + "% 저렴한 " + f.region() + " " + length + " 코스예요.";
+        // 원가를 적지 않은 매물만 있으면 할인율이 0이다
+        String discount = f.discountPercent() > 0 ? "원가 대비 " + f.discountPercent() + "% 저렴한 " : "";
+        String first = discount + f.region() + " " + length + " 코스예요.";
         StringBuilder names = new StringBuilder();
         int shown = Math.min(2, f.items().size());
         for (int i = 0; i < shown; i++) {

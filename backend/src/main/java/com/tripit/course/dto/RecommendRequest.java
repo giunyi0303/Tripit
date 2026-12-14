@@ -18,8 +18,8 @@ public record RecommendRequest(
         @NotNull @Min(1) @Max(10) Integer people,
         @NotNull @Positive Integer budget,
         String region,
-        List<ProductType> productTypes,
-        List<String> preferences,
+        List<@NotNull ProductType> productTypes,
+        List<@NotNull String> preferences,
         @Min(0) @Max(7) Integer flexibleDays
 ) {
 

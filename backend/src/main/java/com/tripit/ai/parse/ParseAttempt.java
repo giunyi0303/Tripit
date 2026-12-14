@@ -18,6 +18,7 @@ public record ParseAttempt(CourseConditions conditions, ErrorType errorType, Str
         HTTP_ERROR,
         NETWORK_ERROR,
         EMPTY_RESPONSE,
+        INVALID_RESPONSE,
         INJECTED_FAILURE,
         INVALID_JSON,
         SCHEMA_INVALID,

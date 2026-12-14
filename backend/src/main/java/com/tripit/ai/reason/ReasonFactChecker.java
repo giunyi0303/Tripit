@@ -118,7 +118,8 @@ public class ReasonFactChecker {
             }
         }
         for (long amount : amounts) {
-            if (allowed.stream().noneMatch(fact -> sameAmount(amount, fact))) {
+            // 할인이 없는 코스에서 "0원 저렴"은 값이 맞아도 추천 이유가 되지 않는다
+            if (amount == 0 || allowed.stream().noneMatch(fact -> sameAmount(amount, fact))) {
                 mismatches.add("금액 " + ReasonTemplate.won((int) Math.min(amount, Integer.MAX_VALUE)));
             }
         }
@@ -172,7 +173,7 @@ public class ReasonFactChecker {
         Matcher m = PERCENT.matcher(text);
         while (m.find()) {
             double written = Double.parseDouble(m.group(1));
-            if (allowed.stream().noneMatch(p -> Math.abs(p - written) <= 1.0)) {
+            if (written == 0 || allowed.stream().noneMatch(p -> Math.abs(p - written) <= 1.0)) {
                 mismatches.add("할인율 " + m.group(1) + "%");
             }
         }

@@ -28,8 +28,10 @@ import com.tripit.external.place.PlaceClient;
 import com.tripit.external.place.PlaceType;
 import com.tripit.external.route.RouteClient;
 import com.tripit.region.RegionRegistry;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -94,8 +96,14 @@ public final class TestFixtures {
     }
 
     public static ScheduleFiller filler(PlaceClient client, CombinationEngine engine) {
+        return filler(client, engine, LocalDateTime.of(2026, 12, 14, 9, 0));
+    }
+
+    public static ScheduleFiller filler(PlaceClient client, CombinationEngine engine, LocalDateTime now) {
+        ZoneId seoul = ZoneId.of("Asia/Seoul");
+        Clock clock = Clock.fixed(now.atZone(seoul).toInstant(), seoul);
         return new ScheduleFiller(client, new CaffeineCacheStore<>(Duration.ofHours(1), 1000), EXECUTOR, engine,
-                PREFERENCE_TAGS, FillerProperties.defaults());
+                PREFERENCE_TAGS, FillerProperties.defaults(), clock);
     }
 
     public static RecommendResultStore store() {

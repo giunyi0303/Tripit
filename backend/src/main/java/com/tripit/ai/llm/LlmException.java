@@ -7,6 +7,8 @@ public class LlmException extends RuntimeException {
         HTTP_ERROR,
         NETWORK_ERROR,
         EMPTY_RESPONSE,
+        /** 응답 본문을 JSON으로 읽을 수 없음 */
+        INVALID_RESPONSE,
         INJECTED_FAILURE
     }
 

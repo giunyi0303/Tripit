@@ -86,7 +86,7 @@
 }
 ```
 
-- 날짜, 인원(1~10), 예산은 필수다. `region`이 `null`이면 모든 지역, `productTypes`가 비어 있으면 모든 유형에서 찾는다. `flexibleDays`는 0~7이다.
+- 날짜, 인원(1~10), 예산은 필수다. `region`이 `null`이면 모든 지역, `productTypes`가 비어 있으면 모든 유형에서 찾는다. `flexibleDays`는 0~7이다. 여행은 14박까지, 날짜는 3년 뒤까지 받는다.
 - 후보는 `ON_SALE`이고 마감 전이며 지역과 좌표가 있는 매물이다. 코스는 최대 3개이고 코스 하나는 한 지역 안에서 만든다.
 - 각 코스에는 `rank`, `startDate`, `endDate`, `region`, `items`, `fillers`, `totalPrice`, `totalOriginPrice`, `score`, `travelEstimated`가 들어간다. `items`와 `fillers`는 `dayNo`별로 `seq` 순번을 나눠 쓴다. 코스의 시각은 한국 시간이며 시차 표기가 없다.
 - 조건에 맞는 코스가 없으면 날짜 ±1일, 가까운 지역, 예산 +10% 순으로 넓히고 적용한 항목을 `relaxed`에 담는다. 그래도 없으면 `courses`가 비고 `nextAction`은 `WRITE_WANTED_POST`다.
@@ -146,7 +146,7 @@ DELETE p FROM products p JOIN members m ON m.id = p.seller_id WHERE m.login_id I
 1. 같은 날 같은 문장의 결과가 캐시에 있으면 바로 반환한다.
 2. 기준일, 지역 목록, 선호 태그, JSON 스키마를 프롬프트에 넣어 LLM을 호출한다.
 3. JSON 스키마로 형식을 검증한다.
-4. 과거 날짜, 14박 초과, 인원 범위, 없는 지역 코드 같은 업무 규칙을 검증한다.
+4. 과거 날짜, 3년보다 먼 날짜, 14박 초과, 인원 범위, 없는 지역 코드 같은 업무 규칙을 검증한다.
 5. 3, 4번에 걸리면 걸린 이유(`endDate가 startDate보다 앞섬`)와 이전 답을 보내 한 번만 다시 요청한다.
 6. 그래도 실패하거나, 시간이 1.5초도 남지 않았거나, 호출 자체가 실패하면 규칙 파서(`RuleConditionParser`)를 쓰고 `fallback=true`로 알린다.
 
@@ -178,7 +178,7 @@ DELETE p FROM products p JOIN members m ON m.id = p.seller_id WHERE m.login_id I
 | `field-merge` | 검증에 걸린 필드만 규칙 파서 값으로 바꾸고 나머지는 LLM 값을 쓴다. 시작일과 종료일은 함께 바꾼다. 답을 받지 못했으면 통째로 쓴다 |
 | `rule-first` | 규칙 파서가 확실하게 읽은 문장은 LLM을 부르지 않는다. 그 밖에는 `full-fallback`과 같다 |
 
-`rule-first`는 필수 값과 지역이 모두 있고, 인원과 금액이 하나씩만 나오고, `말고`·`빼고`·`정도`·`출발`처럼 앞뒤를 함께 읽어야 하는 말이 없을 때만 확실하다고 본다(`RuleCertainty`).
+`rule-first`는 필수 값과 지역이 모두 있고, 인원과 금액이 하나씩만 나오고, `말고`·`빼고`·`정도`·`출발`·`1인 20만 원`처럼 앞뒤를 함께 읽어야 하는 말이 없을 때만 확실하다고 본다(`RuleCertainty`).
 
 ### 이어서 말해 조건 고치기
 
@@ -248,7 +248,7 @@ DB의 UTC 시각은 조회할 때 한국 시간으로 바꿔 계산한다.
 
 ### 주변 장소
 
-매물 사이에 2시간 이상 비면 반경 5km 안의 관광지·음식점을 하루 3곳까지 채운다. 결제 대상이 아니므로 `fillers`에 따로 담는다. TourAPI가 관광지로 주는 화장실·주차장·안내소·휴게소는 뺀다.
+매물 사이에 2시간 이상 비면 반경 5km 안의 관광지·음식점을 하루 3곳까지 채운다. 결제 대상이 아니므로 `fillers`에 따로 담는다. TourAPI가 관광지로 주는 화장실·주차장·안내소·휴게소는 뺀다. 오늘 출발하면 이미 지난 시간은 채우지 않는다.
 
 이동시간 검증과 주변 장소는 각각 2초까지 기다린다(`tripit.course.verify.deadline`, `tripit.course.filler.deadline`). 처음에 1초였지만 서버 시작 후 첫 호출이 시간을 넘긴 적이 있어 늘렸다. 이후 서버를 4번 새로 켜서 확인한 첫 추천은 0.9~1.1초였고 실패는 없었다(2026-12-14).
 
@@ -294,7 +294,7 @@ DB의 UTC 시각은 조회할 때 한국 시간으로 바꿔 계산한다.
 | 상황 | 동작 |
 | --- | --- |
 | 문장 변환 답이 검증에 걸림 | 한 번 다시 요청, 그래도 실패하면 규칙 파서 결과 사용 |
-| 문장 변환 LLM 실패·시간 초과 | 규칙 파서 결과 사용 |
+| 문장 변환 LLM 실패·시간 초과·읽을 수 없는 응답 | 규칙 파서 결과 사용 |
 | 추천 이유 LLM 실패·사실 불일치 | 템플릿 문장 사용 |
 | 카카오모빌리티 실패 | 직선거리로 추정 (`travelEstimated=true`) |
 | TourAPI 실패 | 해당 코스의 주변 장소를 비움 |
@@ -516,6 +516,7 @@ H2와 모의 LLM을 사용하므로 키와 MySQL 없이 실행되고 외부 API�
 | 테스트 | 확인하는 것 |
 | --- | --- |
 | `RuleConditionParserRobustnessTest` | 무작위로 섞은 문장 2만 개와 너무 큰 숫자에도 예외가 나지 않음 |
+| `OpenAiCompatibleLlmClientTest` | HTTP 오류, HTML이나 깨진 JSON 응답, 본문을 받다가 멈춘 경우에도 제한 시간 안에 실패로 처리함 |
 | `RuleConditionEditorTest` | 무작위로 섞은 후속 문장 2만 개로 고쳐도 예외가 없고 결과가 허용 범위 안임 |
 | `CombinationEngineRandomTest` | 무작위 매물 500세트에서 예산·시간·숙박 규칙을 지키고, 1등이 모든 조합 중 최고점임 |
 | `CourseApiEdgeCaseTest` | LLM이 모두 실패할 때의 전체 흐름, 잘못된 요청, 권한, 20명 동시 요청 |
