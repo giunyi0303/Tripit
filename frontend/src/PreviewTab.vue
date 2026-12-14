@@ -2,7 +2,10 @@
 import { computed } from 'vue';
 import './Market.css';
 
-const props = defineProps({ route: { type: String, required: true } });
+const props = defineProps({
+  route: { type: String, required: true },
+  room: { type: Object, default: null },
+});
 const courses = computed(() => props.route.startsWith('#/courses'));
 const saved = computed(() => props.route === '#/courses/saved');
 </script>
@@ -42,12 +45,23 @@ const saved = computed(() => props.route === '#/courses/saved');
     <div class="market-chat">
       <aside class="market-chat-list">
         <h2>대화 목록</h2>
-        <p>표시할 대화가 없어요.</p>
+        <div v-if="room" class="market-current-chat">
+          <strong>{{ room.sellerNickname || '판매자' }}</strong>
+          <p>{{ room.title }}</p>
+        </div>
+        <p v-else>상품 상세에서 판매자와 대화를 시작할 수 있어요.</p>
       </aside>
-      <section class="market-chat-room">
+      <section class="market-chat-room" :class="{ 'market-chat-room-active': room }">
+        <header v-if="room" class="market-room-heading">
+          <div>
+            <h2>{{ room.sellerNickname || '판매자' }}</h2>
+            <p>채팅방 #{{ room.id }}</p>
+          </div>
+          <a :href="`#/products/${room.productId}`">상품 상세</a>
+        </header>
         <div class="market-empty">
-          <h2>메시지</h2>
-          <p>채팅 기능을 준비 중이에요.</p>
+          <h2>{{ room ? '메시지 기능을 준비 중이에요' : '대화를 선택해 주세요' }}</h2>
+          <p v-if="room">{{ room.title }}</p>
         </div>
         <div class="market-composer">
           <input type="text" aria-label="메시지" placeholder="메시지를 입력하세요" disabled>

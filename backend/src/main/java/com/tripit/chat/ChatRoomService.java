@@ -1,0 +1,55 @@
+package com.tripit.chat;
+
+import com.tripit.member.MemberLoginInfo;
+import com.tripit.member.MemberMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+@RequiredArgsConstructor
+public class ChatRoomService {
+
+    private final MemberMapper memberMapper;
+    private final ChatRoomMapper chatRoomMapper;
+
+    @Transactional
+    public ChatRoomResponse openRoom(long productId, String loginId) {
+        MemberLoginInfo buyer = memberMapper.findByLoginId(loginId);
+        if (buyer == null || !"ACTIVE".equals(buyer.getStatus())) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN, "채팅을 시작할 수 있는 회원 계정인지 확인해 주세요."
+            );
+        }
+
+        Long sellerId = chatRoomMapper.findAvailableSellerIdByProductId(productId);
+        if (sellerId == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND, "채팅할 수 있는 판매 상품을 찾을 수 없습니다."
+            );
+        }
+
+        long buyerId = buyer.getId();
+        if (buyerId == sellerId.longValue()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "본인이 등록한 상품에서는 채팅을 시작할 수 없습니다."
+            );
+        }
+
+        Long existingRoomId = chatRoomMapper.findRoomIdByProductAndBuyer(productId, buyerId);
+        if (existingRoomId != null) {
+            return new ChatRoomResponse(existingRoomId);
+        }
+
+        chatRoomMapper.insertRoomIfAbsent(productId, buyerId, sellerId);
+
+        Long roomId = chatRoomMapper.findRoomIdAfterInsert(productId, buyerId);
+        if (roomId == null) {
+            throw new IllegalStateException("생성한 채팅방을 조회할 수 없습니다.");
+        }
+
+        return new ChatRoomResponse(roomId);
+    }
+}
