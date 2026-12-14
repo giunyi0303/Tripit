@@ -13,6 +13,8 @@
 - [캐시](#캐시)
 - [호출 기록](#호출-기록)
 - [코드 위치](#코드-위치)
+- [추가한 라이브러리](#추가한-라이브러리)
+- [기존 파일에서 바꾼 부분](#기존-파일에서-바꾼-부분)
 - [테스트](#테스트)
 - [다른 기능과 맞출 점](#다른-기능과-맞출-점)
 - [남은 작업](#남은-작업)
@@ -211,10 +213,38 @@ LIMIT 10;
 | `course/travel`, `course/filler`, `course/cache` | 이동시간 검증, 주변 장소, 추천 캐시 |
 | `external` | 카카오모빌리티, TourAPI 호출 |
 | `region`, `condition` | 지역 목록, 여행 조건, 선호 태그 |
+| `common/cache`, `common/config` | 캐시 구현과 설정, 호출 기록용 비동기 스레드, 기준 시각(한국 시간) |
+| `common/error` | 코스 API 전용 오류 응답. 회원·매물 API에는 적용되지 않는다 |
 
-프롬프트·스키마·지역 데이터는 `src/main/resources`의 `prompts`, `schema`, `data`에 있다. 화면은 `frontend/src/CourseRecommend.vue`와 `courseOptions.js`다.
+프롬프트·스키마·지역 데이터는 `src/main/resources`의 `prompts`, `schema`, `data`에 있고, SQL은 `mappers/CourseProductMapper.xml`(후보 조회)과 `mappers/AiCallLogMapper.xml`(호출 기록)에 있다. 화면은 `frontend/src/CourseRecommend.vue`와 `courseOptions.js`다.
 
 프롬프트를 고칠 때는 기존 파일을 덮어쓰지 않고 `parse_v3.txt`처럼 새 버전을 만든 뒤 `prompt-version`을 바꾼다. 버전이 호출 기록에 남아 결과를 비교할 수 있다.
+
+## 추가한 라이브러리
+
+Java, Spring Boot, MyBatis, Vue 버전과 DB 테이블 구조는 바꾸지 않았고 프론트엔드 패키지도 추가하지 않았다. `build.gradle`에 다음을 추가했다.
+
+| 라이브러리 | 용도 |
+| --- | --- |
+| `spring-boot-starter-validation` | 코스 API 입력 검증 |
+| `caffeine` | 추천·변환 결과 메모리 캐시 |
+| `json-schema-validator` | LLM 응답 형식 검증 |
+| `h2`, `spring-security-test` | 테스트 전용 |
+
+## 기존 파일에서 바꾼 부분
+
+기존 API의 주소와 요청·응답 형식은 그대로다. 병합할 때 충돌하면 아래 내용이 남아 있는지 확인한다.
+
+| 파일 | 바꾼 내용 |
+| --- | --- |
+| `TripItApplication.java` | 설정 클래스를 읽는 `@ConfigurationPropertiesScan` 추가 |
+| `product/ProductService.java` | 매물 수정 후 `ProductStatusChangedEvent` 발행 |
+| `member/MemberService.java` | 탈퇴로 판매가 중지된 매물마다 이벤트 발행, 로그인 회원 번호를 찾는 `requireActiveMemberId` 추가 |
+| `product/ProductMapper.java`, `mappers/ProductMapper.xml` | 판매 중인 매물 번호 조회 `findActiveIdsBySellerId` 추가 |
+| `application.properties`, `.env.example` | 추천 설정과 키 항목 추가 |
+| `frontend/src/App.vue` | `#/courses`를 `CourseRecommend.vue`에 연결 |
+| `frontend/src/PreviewTab.vue` | 코스 추천 준비 화면 제거. 저장한 코스·채팅·거래 화면은 유지 |
+| `frontend/src/Market.css` | 추천 화면 스타일 추가 |
 
 ## 테스트
 
