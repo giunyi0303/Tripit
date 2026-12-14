@@ -1,12 +1,19 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { discountPercent } from './productPrice.js';
+import { sessionPost } from './security.js';
 
 const props = defineProps({
   productId: { type: String, required: true },
+  signedIn: Boolean,
+  checkingSession: Boolean,
 });
 
+const emit = defineEmits(['chat-opened']);
 const product = ref(null);
+const openingChat = ref(false);
+const chatError = ref('');
+let chatRequest;
 const status = ref('loading');
 const imageFailed = ref(false);
 let request;
@@ -53,8 +60,65 @@ async function loadProduct() {
   }
 }
 
+function goToLogin() {
+  window.location.hash = `#/login?product=${props.productId}`;
+}
+
+async function openChat() {
+  if (openingChat.value) return;
+  if (!props.signedIn) {
+    goToLogin();
+    return;
+  }
+
+  openingChat.value = true;
+  chatError.value = '';
+  const controller = new AbortController();
+  chatRequest = controller;
+  try {
+    const response = await sessionPost(`/api/products/${props.productId}/chat-room`, {
+      signal: controller.signal,
+    });
+    if (controller.signal.aborted) return;
+    if (response.status === 401) {
+      goToLogin();
+      return;
+    }
+    if (response.status === 400) {
+      chatError.value = '본인이 등록한 상품에서는 채팅을 시작할 수 없어요.';
+      return;
+    }
+    if (response.status === 404) {
+      chatError.value = '지금은 이 상품의 판매자와 채팅을 시작할 수 없어요.';
+      return;
+    }
+    if (!response.ok) throw new Error('Chat room request failed');
+
+    const { roomId } = await response.json();
+    if (!Number.isSafeInteger(roomId) || roomId < 1) throw new Error('Invalid room ID');
+    if (!controller.signal.aborted) {
+      emit('chat-opened', {
+        id: String(roomId),
+        productId: props.productId,
+        title: product.value.title,
+        sellerNickname: product.value.sellerNickname,
+      });
+    }
+  } catch {
+    if (!controller.signal.aborted) chatError.value = '채팅방을 열지 못했어요. 다시 시도해 주세요.';
+  } finally {
+    if (chatRequest === controller) {
+      openingChat.value = false;
+      chatRequest = undefined;
+    }
+  }
+}
+
 onMounted(loadProduct);
-onUnmounted(() => request?.abort());
+onUnmounted(() => {
+  request?.abort();
+  chatRequest?.abort();
+});
 </script>
 
 <template>
@@ -104,11 +168,14 @@ onUnmounted(() => request?.abort());
             <dd>{{ formatTime(product.saleEndsAt) }}</dd>
           </dl>
 
-          <div class="detail-actions" aria-describedby="purchase-actions-status">
-            <button type="button" class="detail-buy" disabled>구매하기</button>
-            <button type="button" class="detail-chat" disabled>판매자와 채팅하기</button>
+          <div class="detail-actions">
+            <button type="button" class="detail-buy" aria-describedby="purchase-actions-status" disabled>구매하기</button>
+            <button type="button" class="detail-chat" :disabled="openingChat || checkingSession" @click="openChat">
+              {{ openingChat ? '채팅방 여는 중…' : '판매자와 채팅하기' }}
+            </button>
           </div>
-          <p id="purchase-actions-status" class="detail-actions-status">구매와 채팅 기능은 준비 중이에요.</p>
+          <p v-if="chatError" class="signup-error" role="alert">{{ chatError }}</p>
+          <p id="purchase-actions-status" class="detail-actions-status">구매 기능은 준비 중이에요.</p>
         </section>
       </aside>
 

@@ -1,0 +1,29 @@
+package com.tripit.chat;
+
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+
+@Mapper
+public interface ChatRoomMapper {
+
+    // 채팅방이 있는지 확인
+    Long findRoomIdByProductAndBuyer(
+            @Param("productId") long productId,
+            @Param("buyerId") long buyerId
+    );
+
+    // 채팅방을 새로 생성 하던가 있으면 유지
+    void insertRoomIfAbsent(
+            @Param("productId") long productId,
+            @Param("buyerId") long buyerId,
+            @Param("sellerId") long sellerId
+    );
+
+    // 만든 패팅방 이이디와 연결 상태를 가져옴
+    Long findRoomIdAfterInsert(
+            @Param("productId") long productId,
+            @Param("buyerId") long buyerId
+    );
+    // 파냄 중인 상품의 판매자 ID를 먼저 조화
+    Long findAvailableSellerIdByProductId(@Param("productId") long productId);
+}
