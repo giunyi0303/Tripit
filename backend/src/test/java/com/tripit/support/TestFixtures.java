@@ -89,7 +89,7 @@ public final class TestFixtures {
     public static RecommendResultStore store() {
         RecommendCacheProperties props = RecommendCacheProperties.defaults();
         return new RecommendResultStore(new CaffeineCacheStore<>(props.ttl(), props.maxSize()),
-                new CaffeineCacheStore<>(Duration.ofHours(1), 1000), props);
+                new CaffeineCacheStore<>(Duration.ofHours(1), 1000));
     }
 
     private TestFixtures() {

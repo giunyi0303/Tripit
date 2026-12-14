@@ -36,7 +36,7 @@ public class CacheConfig {
         return new CaffeineCacheStore<>(props.resultCache().ttl(), props.resultCache().maxSize());
     }
 
-    /** 조건 → 추천 결과. 상품 상태가 바뀌면 이벤트로 지운다. */
+    /** 조건 → 추천 결과. 꺼내 쓸 때 매물이 그대로인지 확인한다. */
     @Bean
     public CacheStore<String, CachedRecommendation> recommendConditionCache(RecommendCacheProperties props) {
         return new CaffeineCacheStore<>(props.ttl(), props.maxSize());
@@ -44,9 +44,8 @@ public class CacheConfig {
 
     @Bean
     public RecommendResultStore recommendResultStore(CacheStore<String, CachedRecommendation> recommendConditionCache,
-                                                     CacheStore<String, RecommendSession> recommendSessionCache,
-                                                     RecommendCacheProperties props) {
-        return new RecommendResultStore(recommendConditionCache, recommendSessionCache, props);
+                                                     CacheStore<String, RecommendSession> recommendSessionCache) {
+        return new RecommendResultStore(recommendConditionCache, recommendSessionCache);
     }
 
     /** requestId → 추천 이유. 추천 결과와 같이 만료된다. */

@@ -11,6 +11,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.springframework.stereotype.Component;
 
 /**
@@ -60,13 +61,27 @@ public class CandidateFilter {
         return candidates;
     }
 
+    /** 추천할 때의 매물이 모두 판매 중이고 version도 그대로인지 확인한다. */
+    public boolean isCurrent(Map<Long, Integer> versions) {
+        if (versions.isEmpty()) {
+            return true;
+        }
+        List<Product> sellable = productMapper.findSellableVersions(versions.keySet(), ProductStatus.ON_SALE, nowUtc());
+        return sellable.size() == versions.size()
+                && sellable.stream().allMatch(p -> versions.get(p.getId()) == p.getVersion());
+    }
+
+    private LocalDateTime nowUtc() {
+        return LocalDateTime.now(clock.withZone(ZoneOffset.UTC));
+    }
+
     private CandidateQuery query(SearchSpec spec, String regionCode, int limit) {
         return CandidateQuery.builder()
                 .status(ProductStatus.ON_SALE)
                 .regionCode(regionCode)
                 .from(toUtc(spec.windowFrom()))
                 .to(toUtc(spec.windowTo()))
-                .now(LocalDateTime.now(clock.withZone(ZoneOffset.UTC)))
+                .now(nowUtc())
                 .people(spec.people())
                 .maxPrice(spec.budget())
                 .types(spec.productTypes())

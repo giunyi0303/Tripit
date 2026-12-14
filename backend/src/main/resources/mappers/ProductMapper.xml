@@ -61,14 +61,6 @@
         <include refid="activeSaleCondition"/>
     </select>
 
-    <select id="findActiveIdsBySellerId" resultType="long">
-        SELECT id
-        FROM products
-        WHERE seller_id = #{sellerId}
-        AND
-        <include refid="activeSaleCondition"/>
-    </select>
-
     <update id="stopActiveBySellerId">
         UPDATE products
         SET status = 'STOPPED', version = version + 1

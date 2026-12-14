@@ -63,6 +63,7 @@ class CourseRecommendServiceTest {
 
     /** 탐색 조건(SearchSpec)에 따라 후보를 돌려주는 가짜 필터. */
     private void stubFilter(Map<String, List<Product>> productsByRegion, List<String> anywhereRegions) {
+        when(filter.isCurrent(any())).thenReturn(true);
         when(filter.searchRegions(any())).thenAnswer(inv -> {
             SearchSpec spec = inv.getArgument(0);
             if (spec.region() == null) {
@@ -190,7 +191,7 @@ class CourseRecommendServiceTest {
     }
 
     @Test
-    void 상품이_팔리면_그_상품이_든_조건_캐시를_지우고_다시_탐색한다() {
+    void 추천한_상품이_팔리면_캐시를_쓰지_않고_다시_탐색한다() {
         Product hotel = stay(DAY1.atTime(15, 0), DAY2.atTime(11, 0), 100_000, 150_000);
         Product other = stay(DAY1.atTime(15, 0), DAY2.atTime(11, 0), 120_000, 150_000);
         List<Product> onSale = new java.util.ArrayList<>(List.of(hotel, other));
@@ -198,7 +199,7 @@ class CourseRecommendServiceTest {
         service.recommend(conditions("GANGNEUNG", 300_000));
 
         onSale.remove(hotel); // 판매 완료
-        store.invalidateProduct(hotel.getId()); // ProductStatusChangedEvent로 호출되는 것과 같음
+        when(filter.isCurrent(any())).thenReturn(false);
         RecommendResponse after = service.recommend(conditions("GANGNEUNG", 300_000));
 
         assertThat(after.courses()).flatExtracting(CourseDto::items).extracting(CourseItemDto::productId)

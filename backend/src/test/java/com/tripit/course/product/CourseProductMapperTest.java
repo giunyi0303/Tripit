@@ -128,4 +128,17 @@ class CourseProductMapperTest {
         assertThat(mapper.findCandidates(query().types(List.of(ProductType.STAY)).build())).isEmpty();
         assertThat(mapper.findCandidates(query().types(List.of(ProductType.EXPERIENCE, ProductType.TICKET)).build())).hasSize(1);
     }
+
+    @Test
+    void 지금도_살_수_있는_매물의_version만_조회한다() {
+        LocalDateTime at = DAY1.atTime(10, 0);
+        insert("판매 중", "GANGNEUNG", "ON_SALE", at, 2, 50_000, 100_000);
+        insert("판매 중지", "GANGNEUNG", "STOPPED", at, 2, 50_000, 100_000);
+        insert("마감", "GANGNEUNG", "ON_SALE", at, 2, 50_000, 100_000, NOW.minusMinutes(1), 37.7);
+        List<Long> ids = jdbc.queryForList("SELECT id FROM products ORDER BY id", Long.class);
+
+        List<Product> sellable = mapper.findSellableVersions(ids, ProductStatus.ON_SALE, NOW);
+
+        assertThat(sellable).extracting(Product::getId).containsExactly(ids.get(0));
+    }
 }

@@ -172,6 +172,24 @@ class CourseApiIntegrationTest {
     }
 
     @Test
+    void 추천한_매물이_수정되거나_판매_중지되면_같은_조건도_다시_추천한다() throws Exception {
+        String body = """
+                {"startDate": "%s", "endDate": "%s", "people": 2, "budget": 300000, "region": "GANGNEUNG"}
+                """.formatted(day1, day1.plusDays(1));
+        mvc.perform(post("/api/courses/recommend").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(jsonPath("$.courses[0].totalPrice").value(200000));
+
+        jdbc.update("UPDATE products SET price = 10000, version = version + 1 WHERE title = '아쿠아리움'");
+        mvc.perform(post("/api/courses/recommend").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(jsonPath("$.courses[0].totalPrice").value(190000));
+
+        jdbc.update("UPDATE products SET status = 'STOPPED', version = version + 1 WHERE title = '아쿠아리움'");
+        mvc.perform(post("/api/courses/recommend").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(jsonPath("$.courses[0].totalPrice").value(180000))
+                .andExpect(jsonPath("$.courses[*].items[?(@.title == '아쿠아리움')]").isEmpty());
+    }
+
+    @Test
     void reasons_없는_requestId는_404() throws Exception {
         mvc.perform(post("/api/courses/reasons").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"requestId\": \"rec-unknown\"}"))

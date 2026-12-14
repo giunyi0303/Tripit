@@ -43,4 +43,13 @@
         ORDER BY candidate_count DESC, avg_discount DESC
         LIMIT #{limit}
     </select>
+
+    <select id="findSellableVersions" resultType="com.tripit.course.product.Product">
+        SELECT id, version
+        FROM products
+        WHERE status = #{status}
+        AND sale_ends_at &gt; #{now}
+        AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
 </mapper>

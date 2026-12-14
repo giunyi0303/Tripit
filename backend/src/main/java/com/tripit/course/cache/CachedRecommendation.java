@@ -3,7 +3,7 @@ package com.tripit.course.cache;
 import com.tripit.course.dto.CourseDto;
 import com.tripit.course.dto.CourseItemDto;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
@@ -11,10 +11,10 @@ import java.util.stream.Collectors;
  */
 public record CachedRecommendation(List<CourseDto> courses, List<String> relaxed, String nextAction) {
 
-    public Set<Long> productIds() {
+    /** 매물 id → 추천할 때의 version. 다시 꺼낼 때 매물이 그대로인지 비교한다. */
+    public Map<Long, Integer> productVersions() {
         return courses.stream()
                 .flatMap(c -> c.items().stream())
-                .map(CourseItemDto::productId)
-                .collect(Collectors.toUnmodifiableSet());
+                .collect(Collectors.toUnmodifiableMap(CourseItemDto::productId, CourseItemDto::version, (a, b) -> a));
     }
 }

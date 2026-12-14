@@ -88,7 +88,9 @@ public class CourseRecommendService {
         String requestId = "rec-" + today.format(REQUEST_DATE) + "-" + UUID.randomUUID().toString().substring(0, 8);
 
         String cacheKey = conditionKey(today, conditions);
-        Optional<CachedRecommendation> cached = store.findByConditions(cacheKey);
+        // 그사이 팔리거나 수정된 매물이 있으면 캐시를 쓰지 않고 다시 탐색한다
+        Optional<CachedRecommendation> cached = store.findByConditions(cacheKey)
+                .filter(hit -> candidateFilter.isCurrent(hit.productVersions()));
         if (cached.isPresent()) {
             CachedRecommendation hit = cached.get();
             RecommendResponse response = new RecommendResponse(requestId, hit.courses(), false, hit.relaxed(), hit.nextAction());
@@ -96,7 +98,6 @@ public class CourseRecommendService {
             log.info("recommend requestId={} cacheHit=true courses={} totalMs={}", requestId, hit.courses().size(), elapsedMs(started));
             return response;
         }
-        long token = store.token();
 
         SearchSpec spec = SearchSpec.from(conditions);
         SearchOutcome outcome = search(spec, today);
@@ -133,8 +134,10 @@ public class CourseRecommendService {
         String nextAction = courses.isEmpty() ? NEXT_ACTION_WANTED_POST : null;
 
         // 대체 동작을 쓴 결과와 빈 결과는 캐시하지 않는다 (외부 API가 회복되거나 새 상품이 올라오면 바로 반영되게)
-        boolean cachedNow = !fallback && !courses.isEmpty()
-                && store.putByConditions(cacheKey, new CachedRecommendation(courses, relaxedOrNull, nextAction), token);
+        boolean cachedNow = !fallback && !courses.isEmpty();
+        if (cachedNow) {
+            store.putByConditions(cacheKey, new CachedRecommendation(courses, relaxedOrNull, nextAction));
+        }
         RecommendResponse response = new RecommendResponse(requestId, courses, fallback, relaxedOrNull, nextAction);
         store.saveSession(new RecommendSession(requestId, conditions, response));
 
