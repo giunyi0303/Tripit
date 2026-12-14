@@ -98,18 +98,20 @@ onUnmounted(() => request?.abort());
       </p>
       <ul v-else class="market-listings">
         <li v-for="listing in filteredListings" :key="listing.id" class="market-listing-card">
-          <img v-if="listing.thumbnailUrl" class="market-card-image" :src="listing.thumbnailUrl" alt="">
-          <div v-else class="market-card-image market-card-placeholder" aria-hidden="true">{{ typeLabels[listing.type] ?? listing.type }}</div>
-          <div class="listing-body">
-            <span class="type">{{ typeLabels[listing.type] ?? listing.type }}</span>
-            <h3>{{ listing.title }}</h3>
-            <p v-if="listing.regionName">{{ listing.regionName }}</p>
-            <div class="market-price">
-              <span v-if="discount(listing) !== null">{{ discount(listing) }}%</span>
-              <strong>{{ won.format(listing.price) }}</strong>
-              <del v-if="discount(listing) !== null">{{ won.format(listing.originalPrice) }}</del>
+          <a class="market-listing-link" :href="`#/products/${listing.id}`">
+            <img v-if="listing.thumbnailUrl" class="market-card-image" :src="listing.thumbnailUrl" alt="">
+            <div v-else class="market-card-image market-card-placeholder" aria-hidden="true">{{ typeLabels[listing.type] ?? listing.type }}</div>
+            <div class="listing-body">
+              <span class="type">{{ typeLabels[listing.type] ?? listing.type }}</span>
+              <h3>{{ listing.title }}</h3>
+              <p v-if="listing.regionName">{{ listing.regionName }}</p>
+              <div class="market-price">
+                <span v-if="discount(listing) !== null">{{ discount(listing) }}%</span>
+                <strong>{{ won.format(listing.price) }}</strong>
+                <del v-if="discount(listing) !== null">{{ won.format(listing.originalPrice) }}</del>
+              </div>
             </div>
-          </div>
+          </a>
         </li>
       </ul>
     </section>

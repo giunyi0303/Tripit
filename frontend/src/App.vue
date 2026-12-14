@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import ListingHome from './ListingHome.vue';
+import ProductDetail from './ProductDetail.vue';
 import SellListing from './SellListing.vue';
 import PostBoard from './PostBoard.vue';
 import MemberSignup from './MemberSignup.vue';
@@ -113,11 +114,13 @@ async function logout() {
   }
 }
 const currentHash = ref(window.location.hash);
+const publicProductId = computed(() => currentHash.value.match(/^#\/products\/([1-9][0-9]*)$/)?.[1]);
 const detailId = computed(() => currentHash.value.match(/^#\/my\/sales\/([1-9][0-9]*)$/)?.[1]);
 const salesPage = computed(() => currentHash.value === salesHash || Boolean(detailId.value));
 
 function syncLocation() {
   currentHash.value = window.location.hash;
+  if (publicProductId.value) window.scrollTo(0, 0);
 }
 
 onMounted(() => {
@@ -162,5 +165,6 @@ onUnmounted(() => {
   </main>
   <PreviewTab v-else-if="['#/courses', '#/courses/saved', '#/chat', '#/trades'].includes(currentHash)"
               :key="currentHash" :route="currentHash" />
+  <ProductDetail v-else-if="publicProductId" :key="publicProductId" :product-id="publicProductId" />
   <ListingHome v-else />
 </template>

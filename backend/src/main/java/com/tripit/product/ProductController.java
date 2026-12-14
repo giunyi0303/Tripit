@@ -24,12 +24,26 @@ public class ProductController {
             @RequestParam(defaultValue = "10") int size
     ) {
         if (page < 0 || size < 1 || size > 50) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "페이지 범위가 올바르지 않습니다.");
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "페이지 범위가 올바르지 않습니다."
+            );
         }
+
         if (type != null && !TYPES.contains(type)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "지원하지 않는 매물 유형입니다.");
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "지원하지 않는 매물 유형입니다."
+            );
         }
+
         return productService.getProducts(region, type, page, size);
+    }
+
+    // 구매자용 공개 상품 상세
+    @GetMapping("/api/products/{productId}")
+    public ProductDetailResponse getPublicProductDetail(
+            @PathVariable("productId") long productId
+    ) {
+        return productService.getPublicProductDetail(productId);
     }
 
     @PostMapping("/api/products")
@@ -64,6 +78,7 @@ public class ProductController {
     ) {
         return productService.getMyProductDetail(productId, principal.getName());
     }
+
     @PatchMapping("/api/me/products/{productId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void updateMyProduct(
