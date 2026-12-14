@@ -34,19 +34,21 @@ public class RuleConditionParser implements ConditionParser {
     private static final Pattern MONTH_DAY = Pattern.compile("(\\d{1,2})\\s*월\\s*(\\d{1,2})\\s*일");
     private static final Pattern SLASH_DATE = Pattern.compile("(?<![\\d/])(\\d{1,2})\\s*/\\s*(\\d{1,2})(?![\\d/])");
     /** "26일까지"처럼 월 없이 일만 쓴 경우. 앞에 나온 날짜의 월을 이어받는다. */
-    private static final Pattern DAY_ONLY = Pattern.compile("(?<![\\d월박])(\\d{1,2})\\s*일(?!\\s*(?:동안|간|정도|이내|전|후))");
+    private static final Pattern DAY_ONLY = Pattern.compile(
+            "(?<![\\d월박])(?<!(?:앞뒤로?|전후로?|±)\\s?)(\\d{1,2})\\s*일(?!\\s*(?:동안|간|정도|이내|전|후))");
     /** "20일 둘이서"처럼 앞에 날짜가 없는 일자. "3일 여행", "앞뒤 2일"처럼 기간일 수 있는 표현은 뺀다. */
     private static final Pattern FIRST_DAY_ONLY = Pattern.compile(
-            "(?<![\\d월박])(?<!(?:앞뒤|전후|±)\\s?)(\\d{1,2})\\s*일(?!\\s*(?:동안|간|정도|이내|전|후|뒤|여행|일정|코스|짜리))");
+            "(?<![\\d월박])(?<!(?:앞뒤로?|전후로?|±)\\s?)(\\d{1,2})\\s*일(?!\\s*(?:동안|간|정도|이내|전|후|뒤|여행|일정|코스|짜리))");
     private static final Pattern DAY_RANGE = Pattern.compile("(?<!\\d)(\\d{1,2})\\s*[~\\-]\\s*(\\d{1,2})\\s*일(?!\\s*(?:동안|간|정도|이내|전|후|뒤|여행|일정|코스|짜리))");
-    private static final Pattern RELATIVE_DAY = Pattern.compile("오늘|내일|모레|글피");
-    private static final Pattern WEEKDAY = Pattern.compile("(다다음\\s*주|다음\\s*주|이번\\s*주|담주|차주)?\\s*(주말|[월화수목금토일]요일)");
+    private static final Pattern RELATIVE_DAY = Pattern.compile("오늘|내일\\s*모레|내일|모레|글피");
+    private static final Pattern WEEKDAY = Pattern.compile("(다다음\\s*주|다음\\s*주|이번\\s*주|지난\\s*주|저번\\s*주|담주|차주)?\\s*(주말|[월화수목금토일]요일)");
     private static final Map<String, Integer> RELATIVE_OFFSETS = Map.of("오늘", 0, "내일", 1, "모레", 2, "글피", 3);
     private static final String WEEKDAY_CHARS = "월화수목금토일";
 
     // ---------- 숙박 일수 ----------
-    private static final Pattern NIGHTS_DIGIT = Pattern.compile("(\\d+)\\s*박");
+    private static final Pattern NIGHTS_DIGIT = Pattern.compile("(\\d+)\\s*박(?!\\s*(?:당|에\\s*\\d))");
     private static final Pattern NIGHTS_KOREAN = Pattern.compile("(?<![가-힣])([일이삼사오육])\\s*박\\s*[이삼사오육칠]\\s*일");
+    private static final Pattern NIGHTS_BEFORE = Pattern.compile("(\\d+)?\\s*박\\s*$");
     private static final Pattern DAY_TRIP = Pattern.compile("당일\\s*치기|당일\\s*여행|당일로|당일에");
 
     // ---------- 인원 ----------
@@ -85,9 +87,9 @@ public class RuleConditionParser implements ConditionParser {
     private static final Pattern ONLY_STAY = Pattern.compile("(숙소|숙박|호텔|펜션|리조트)\\s*만");
     private static final Pattern ONLY_ACTIVITY = Pattern.compile("(체험|액티비티)\\s*만");
     private static final Pattern ONLY_TICKET = Pattern.compile("(입장권|티켓)\\s*만");
-    private static final Pattern NO_STAY = Pattern.compile("(숙소|숙박)\\s*(은|는)?\\s*(빼고|없이|제외|필요\\s*없)");
-    private static final Pattern FLEX_DIGIT = Pattern.compile("(?:앞뒤|전후|±)\\s*(\\d+)\\s*일");
-    private static final Pattern FLEX_WORD = Pattern.compile("(?:앞뒤|전후)\\s*(하루|이틀|사흘)");
+    private static final Pattern NO_STAY = Pattern.compile("(숙소|숙박)\\s*(은|는)?\\s*(빼고|말고|없이|제외|필요\\s*없)");
+    private static final Pattern FLEX_DIGIT = Pattern.compile("(?:앞뒤로?|전후로?|±)\\s*(\\d+)\\s*일");
+    private static final Pattern FLEX_WORD = Pattern.compile("(?:앞뒤|전후)(?:로)?\\s*(하루|이틀|사흘)");
     private static final Pattern FLEX_LOOSE = Pattern.compile("날짜\\s*(?:는|가)?\\s*(?:조정|변경|유연|바꿔도)");
 
     private final RegionRegistry regionRegistry;
@@ -125,7 +127,7 @@ public class RuleConditionParser implements ConditionParser {
         return new CourseConditions(start, end, people, budget, region, productTypes, preferences, flexibleDays);
     }
 
-    private static String normalize(String sentence) {
+    static String normalize(String sentence) {
         return Normalizer.normalize(sentence == null ? "" : sentence, Normalizer.Form.NFC)
                 .replace('～', '~')
                 .replace('〜', '~')
@@ -142,7 +144,7 @@ public class RuleConditionParser implements ConditionParser {
     private record DateMention(int start, int end, LocalDate date) {
     }
 
-    private LocalDate[] parseDates(String text, LocalDate today, Integer nights) {
+    static LocalDate[] parseDates(String text, LocalDate today, Integer nights) {
         List<DateMention> mentions = new ArrayList<>();
         boolean[] used = new boolean[text.length()];
 
@@ -165,7 +167,7 @@ public class RuleConditionParser implements ConditionParser {
         }
         m = RELATIVE_DAY.matcher(text);
         while (m.find()) {
-            addMention(mentions, used, m, today.plusDays(RELATIVE_OFFSETS.get(m.group())));
+            addMention(mentions, used, m, today.plusDays(m.group().endsWith("모레") ? 2 : RELATIVE_OFFSETS.get(m.group())));
         }
         addFirstDayOnly(mentions, used, text, today);
         m = WEEKDAY.matcher(text);
@@ -183,7 +185,7 @@ public class RuleConditionParser implements ConditionParser {
             m = DAY_ONLY.matcher(text);
             while (m.find()) {
                 // "1박 2일"의 "2일"은 날짜가 아니라 기간
-                if (isUsed(used, m.start(), m.end()) || text.substring(0, m.start()).stripTrailing().endsWith("박")) {
+                if (isUsed(used, m.start(), m.end()) || isDuration(text, m)) {
                     continue;
                 }
                 DateMention previous = lastBefore(mentions, m.start());
@@ -224,7 +226,7 @@ public class RuleConditionParser implements ConditionParser {
         Matcher m = FIRST_DAY_ONLY.matcher(text);
         while (m.find()) {
             // "1박 2일"의 "2일"은 기간이다
-            if (isUsed(used, m.start(), m.end()) || text.substring(0, m.start()).stripTrailing().endsWith("박")) {
+            if (isUsed(used, m.start(), m.end()) || isDuration(text, m)) {
                 continue;
             }
             if (lastBefore(mentions, m.start()) == null) {
@@ -234,6 +236,13 @@ public class RuleConditionParser implements ConditionParser {
             }
             return;
         }
+    }
+
+    /** "1박 2일"의 "2일"은 기간이지만 "1박 26일"의 "26일"은 날짜다. */
+    private static boolean isDuration(String text, Matcher day) {
+        Matcher nights = NIGHTS_BEFORE.matcher(text.substring(0, day.start()));
+        return nights.find() && (nights.group(1) == null
+                || Integer.parseInt(day.group(1)) <= Long.parseLong(nights.group(1)) + 2);
     }
 
     private static void addMention(List<DateMention> mentions, boolean[] used, Matcher m, LocalDate date) {
@@ -287,6 +296,8 @@ public class RuleConditionParser implements ConditionParser {
         int weeks = switch (prefix) {
             case "다음주", "담주", "차주" -> 1;
             case "다다음주" -> 2;
+            // 지난 날짜가 되어 아래에서 걸러진다. 다가오는 요일로 바꿔 읽지 않는다
+            case "지난주", "저번주" -> -1;
             default -> 0;
         };
         LocalDate monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
@@ -301,7 +312,7 @@ public class RuleConditionParser implements ConditionParser {
         }
     }
 
-    private static Integer parseNights(String text) {
+    static Integer parseNights(String text) {
         if (DAY_TRIP.matcher(text).find()) {
             return 0;
         }
@@ -323,7 +334,7 @@ public class RuleConditionParser implements ConditionParser {
     // 인원
     // =====================================================================
 
-    private static Integer parsePeople(String text) {
+    static Integer parsePeople(String text) {
         if (PEOPLE_AMBIGUOUS.matcher(text).find()) {
             return null;
         }
@@ -394,7 +405,7 @@ public class RuleConditionParser implements ConditionParser {
     private record MoneyMention(int start, int end, long amount) {
     }
 
-    private static Integer parseBudget(String text, Integer people, Integer nights) {
+    static Integer parseBudget(String text, Integer people, Integer nights) {
         List<MoneyMention> mentions = new ArrayList<>();
         boolean[] used = new boolean[text.length()];
 
@@ -498,7 +509,7 @@ public class RuleConditionParser implements ConditionParser {
     // 지역, 상품 유형, 선호, 유연성
     // =====================================================================
 
-    private static String parseRegion(String text, List<RegionMention> mentions) {
+    static String parseRegion(String text, List<RegionMention> mentions) {
         List<String> destinations = new ArrayList<>();
         for (int i = 0; i < mentions.size(); i++) {
             RegionMention mention = mentions.get(i);
@@ -517,7 +528,7 @@ public class RuleConditionParser implements ConditionParser {
         return null;
     }
 
-    private static List<ProductType> parseProductTypes(String text) {
+    static List<ProductType> parseProductTypes(String text) {
         Set<ProductType> types = EnumSet.noneOf(ProductType.class);
         if (NO_STAY.matcher(text).find()) {
             return List.of(ProductType.EXPERIENCE, ProductType.TICKET);
@@ -534,7 +545,7 @@ public class RuleConditionParser implements ConditionParser {
         return List.copyOf(types);
     }
 
-    private static int parseFlexibleDays(String text) {
+    static int parseFlexibleDays(String text) {
         Matcher m = FLEX_DIGIT.matcher(text);
         if (m.find()) {
             return Math.min(7, Integer.parseInt(m.group(1)));
@@ -551,7 +562,7 @@ public class RuleConditionParser implements ConditionParser {
     }
 
     /** 지역명 안의 글자가 선호 키워드로 잡히지 않게 지운다 ("부산에"의 "산에"). */
-    private static String blankOut(String text, List<RegionMention> mentions) {
+    static String blankOut(String text, List<RegionMention> mentions) {
         StringBuilder sb = new StringBuilder(text);
         for (RegionMention m : mentions) {
             for (int i = m.start(); i < m.end(); i++) {

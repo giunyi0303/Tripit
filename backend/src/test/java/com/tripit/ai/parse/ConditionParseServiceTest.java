@@ -37,6 +37,8 @@ class ConditionParseServiceTest {
     private final AiCallLogger callLogger = mock(AiCallLogger.class);
     private final AtomicInteger llmCalls = new AtomicInteger();
     private final List<LlmRequest> requests = new ArrayList<>();
+    private Duration timeout = Duration.ofSeconds(3);
+    private ParseStrategy strategy = null;
 
     private ConditionParseService service(Function<LlmRequest, LlmResponse> llm) {
         LlmClient client = request -> {
@@ -44,12 +46,14 @@ class ConditionParseServiceTest {
             requests.add(request);
             return llm.apply(request);
         };
-        ParseProperties props = new ParseProperties("parse_v2", Duration.ofSeconds(3), 1000, null);
+        ParseProperties props = new ParseProperties("parse_v2", timeout, 1000, null, null, null, strategy);
         ConditionValidator validator = new ConditionValidator(TestFixtures.REGIONS, 14);
         LlmConditionParser llmParser = new LlmConditionParser(client, new PromptRegistry(), TestFixtures.REGIONS,
                 TestFixtures.PREFERENCE_TAGS, new ConditionSchemaValidator(), validator, TestFixtures.OBJECT_MAPPER, props);
         RuleConditionParser ruleParser = new RuleConditionParser(TestFixtures.REGIONS, TestFixtures.PREFERENCE_TAGS);
-        return new ConditionParseService(llmParser, ruleParser, new SentenceNormalizer(),
+        return new ConditionParseService(llmParser,
+                new ConditionResolver(ruleParser, new RuleCertainty(TestFixtures.REGIONS, validator), validator,
+                        TestFixtures.OBJECT_MAPPER), new SentenceNormalizer(),
                 new CaffeineCacheStore<>(Duration.ofHours(1), 100), callLogger, props, clock);
     }
 
@@ -155,6 +159,206 @@ class ConditionParseServiceTest {
         assertThat(service(r -> ok(pastDate)).parse(SENTENCE, null).fallback()).isTrue();
         assertThat(lastLog().getValidationError()).startsWith("BUSINESS_INVALID").contains("과거");
         assertThat(service(r -> ok(unknownRegion)).parse(SENTENCE, null).fallback()).isTrue();
+    }
+
+    private ConditionParseService answersInOrder(String... contents) {
+        return service(r -> ok(contents[Math.min(llmCalls.get(), contents.length) - 1]));
+    }
+
+    private List<AiCallLog> logs() {
+        ArgumentCaptor<AiCallLog> captor = ArgumentCaptor.forClass(AiCallLog.class);
+        verify(callLogger, atLeastOnce()).record(captor.capture());
+        return captor.getAllValues();
+    }
+
+    @Test
+    void 검증에_걸리면_이유를_알려주고_다시_요청한_결과를_쓴다() {
+        String reversed = VALID_JSON.replace("\"endDate\":\"2026-12-27\"", "\"endDate\":\"2026-12-25\"");
+        ConditionParseService service = answersInOrder(reversed, VALID_JSON);
+
+        ParseResult result = service.parse(SENTENCE, 1L);
+
+        assertThat(result.fallback()).isFalse();
+        assertThat(result.promptVersion()).isEqualTo("parse_v2");
+        assertThat(result.conditions().endDate()).isEqualTo("2026-12-27");
+        LlmRequest retry = requests.get(1);
+        assertThat(requests.get(0).correction()).isNull();
+        assertThat(retry.systemPrompt()).isEqualTo(requests.get(0).systemPrompt());
+        assertThat(retry.userMessage()).isEqualTo(SENTENCE);
+        assertThat(retry.correction().previousOutput()).isEqualTo(reversed);
+        assertThat(retry.correction().feedback()).contains("endDate가 startDate보다 앞섬").doesNotContain("{errors}");
+        assertThat(retry.timeout()).isBetween(Duration.ofMillis(1500), Duration.ofSeconds(3));
+
+        // 고친 결과도 캐시해서 같은 문장에 다시 호출하지 않는다
+        assertThat(service.parse(SENTENCE, 1L).conditions()).isEqualTo(result.conditions());
+        assertThat(llmCalls).hasValue(2);
+    }
+
+    @Test
+    void 다시_요청하면_같은_requestId로_두_행을_남긴다() {
+        answersInOrder(VALID_JSON.replace("\"people\":2", "\"people\":\"두 명\""), VALID_JSON).parse(SENTENCE, 1L);
+
+        assertThat(logs()).hasSize(2).extracting(AiCallLog::getRequestId).containsOnly(logs().get(0).getRequestId());
+        AiCallLog first = logs().get(0);
+        assertThat(first.isSuccess()).isFalse();
+        assertThat(first.isFallback()).isFalse();
+        assertThat(first.getPromptVersion()).isEqualTo("parse_v2");
+        assertThat(first.getValidationError()).startsWith("SCHEMA_INVALID").contains("people");
+        assertThat(first.getLatencyMs()).isEqualTo(500);
+        AiCallLog second = logs().get(1);
+        assertThat(second.isSuccess()).isTrue();
+        assertThat(second.isFallback()).isFalse();
+        assertThat(second.getPromptVersion()).isEqualTo("parse_v2+parse_retry_v1");
+        assertThat(second.getValidationError()).isNull();
+    }
+
+    @Test
+    void 다시_요청해도_틀리면_더_요청하지_않고_규칙_파서로_대체한다() {
+        ParseResult result = answersInOrder("모르겠어요").parse(SENTENCE, 1L);
+
+        assertThat(result.fallback()).isTrue();
+        assertThat(result.conditions().people()).isEqualTo(2);
+        assertThat(llmCalls).hasValue(2);
+        assertThat(logs()).extracting(AiCallLog::isFallback).containsExactly(false, true);
+    }
+
+    @Test
+    void 다시_요청한_호출이_시간_초과면_규칙_파서로_대체한다() {
+        ParseResult result = service(r -> {
+            if (r.correction() != null) {
+                throw new LlmException(LlmException.Kind.TIMEOUT, "timeout", 2000);
+            }
+            return ok("{}");
+        }).parse(SENTENCE, 1L);
+
+        assertThat(result.fallback()).isTrue();
+        assertThat(lastLog().getValidationError()).startsWith("TIMEOUT");
+    }
+
+    @Test
+    void 남은_시간이_부족하면_다시_요청하지_않는다() {
+        timeout = Duration.ofSeconds(1);
+
+        assertThat(service(r -> ok("{}")).parse(SENTENCE, 1L).fallback()).isTrue();
+        assertThat(llmCalls).hasValue(1);
+        assertThat(logs()).singleElement().satisfies(l -> assertThat(l.isFallback()).isTrue());
+    }
+
+    @Test
+    void 호출_자체가_실패하면_다시_요청하지_않는다() {
+        service(r -> {
+            throw new LlmException(LlmException.Kind.HTTP_ERROR, "500", 10);
+        }).parse(SENTENCE, 1L);
+
+        assertThat(llmCalls).hasValue(1);
+    }
+
+    @Test
+    void 필드_병합은_틀린_필드만_규칙_파서_값으로_바꾼다() {
+        strategy = ParseStrategy.FIELD_MERGE;
+        // 규칙 파서는 바다만 찾지만 LLM은 힐링도 찾았다. 인원만 검증에 걸린다
+        String wrongPeople = VALID_JSON.replace("\"people\":2", "\"people\":20").replace("[\"바다\"]", "[\"바다\",\"힐링\"]");
+
+        ParseResult result = answersInOrder(wrongPeople).parse(SENTENCE, 1L);
+
+        assertThat(result.conditions().people()).isEqualTo(2);
+        assertThat(result.conditions().preferences()).containsExactly("바다", "힐링");
+        assertThat(result.fallback()).isTrue();
+        assertThat(lastLog().isFallback()).isTrue();
+        assertThat(lastLog().getPromptVersion()).isEqualTo("parse_v2+parse_retry_v1+merge");
+    }
+
+    @Test
+    void 필드_병합은_날짜가_어긋나면_시작일과_종료일을_함께_바꾼다() {
+        strategy = ParseStrategy.FIELD_MERGE;
+        String reversed = VALID_JSON.replace("2026-12-26", "2026-12-30").replace("300000", "290000");
+        ParseResult result = answersInOrder(reversed).parse(SENTENCE, 1L);
+
+        assertThat(result.conditions().startDate()).isEqualTo("2026-12-26");
+        assertThat(result.conditions().endDate()).isEqualTo("2026-12-27");
+        assertThat(result.conditions().budget()).isEqualTo(290_000);
+
+        // 한쪽만 형식이 틀려도 LLM의 시작일과 규칙 파서의 종료일을 섞지 않는다
+        String badEnd = VALID_JSON.replace("2026-12-26", "2026-12-20").replace("2026-12-27", "2026-02-30");
+        result = answersAgain(badEnd).parse(SENTENCE, 1L);
+        assertThat(result.conditions().startDate()).isEqualTo("2026-12-26");
+        assertThat(result.conditions().endDate()).isEqualTo("2026-12-27");
+    }
+
+    private ConditionParseService answersAgain(String content) {
+        llmCalls.set(0);
+        return answersInOrder(content);
+    }
+
+    @Test
+    void 필드_병합은_스키마에_가려진_업무_규칙_위반도_바꾼다() {
+        strategy = ParseStrategy.FIELD_MERGE;
+        // 인원은 스키마, 지역은 업무 규칙, 예산은 int 범위를 넘는다
+        String manyErrors = VALID_JSON.replace("\"people\":2", "\"people\":\"둘\"")
+                .replace("\"region\":null", "\"region\":\"KOREA\"").replace("300000", "99999999999");
+        ParseResult result = answersInOrder(manyErrors).parse(SENTENCE, 1L);
+
+        assertThat(result.conditions().people()).isEqualTo(2);
+        assertThat(result.conditions().region()).isNull();
+        assertThat(result.conditions().budget()).isEqualTo(300_000);
+        assertThat(result.conditions().preferences()).containsExactly("바다");
+    }
+
+    @Test
+    void 필드_병합도_읽을_수_있는_답이_없으면_규칙_파서를_통째로_쓴다() {
+        strategy = ParseStrategy.FIELD_MERGE;
+        for (String content : new String[]{"모르겠어요", "{}", "[]"}) {
+            ParseResult result = answersAgain(content).parse(SENTENCE, 1L);
+            assertThat(result.fallback()).as(content).isTrue();
+            assertThat(result.conditions().startDate()).as(content).isEqualTo("2026-12-26");
+            assertThat(lastLog().getPromptVersion()).as(content).doesNotContain("merge");
+        }
+    }
+
+    @Test
+    void 다시_요청한_호출이_실패해도_첫_답의_통과한_필드를_쓴다() {
+        strategy = ParseStrategy.FIELD_MERGE;
+        ParseResult result = service(r -> {
+            if (r.correction() != null) {
+                throw new LlmException(LlmException.Kind.TIMEOUT, "timeout", 2000);
+            }
+            return ok(VALID_JSON.replace("\"people\":2", "\"people\":20").replace("300000", "290000"));
+        }).parse(SENTENCE, 1L);
+
+        assertThat(result.conditions().people()).isEqualTo(2);
+        assertThat(result.conditions().budget()).isEqualTo(290_000);
+    }
+
+    @Test
+    void 규칙_우선은_확실한_문장에_LLM을_부르지_않고_기록은_남긴다() {
+        strategy = ParseStrategy.RULE_FIRST;
+        ParseResult result = service(r -> ok(VALID_JSON)).parse("12월 26일부터 1박 2일 강릉 둘이서 30만원", 1L);
+
+        assertThat(llmCalls).hasValue(0);
+        assertThat(result.fallback()).isFalse();
+        assertThat(result.conditions().region()).isEqualTo("GANGNEUNG");
+        AiCallLog log = lastLog();
+        assertThat(log.getModel()).isEqualTo("rule");
+        assertThat(log.isSuccess()).isTrue();
+        assertThat(log.getInputTokens()).isZero();
+    }
+
+    @Test
+    void 규칙_우선은_확실하지_않으면_LLM에_맡긴다() {
+        strategy = ParseStrategy.RULE_FIRST;
+        String[] uncertain = {
+                SENTENCE,                                             // 지역이 없음
+                "12월 26일부터 1박 2일 강릉 30만원",                     // 인원이 없음
+                "친구 셋이랑 넷이서 12월 26일부터 1박 2일 강릉 30만원",     // 인원이 둘
+                "친구 2명이랑 12월 26일부터 1박 2일 강릉 30만원",          // 나를 더해야 함
+                "부산 말고 강릉 12월 26일부터 1박 2일 2명 30만원",         // 제외한 지역
+                "12월 26일부터 1박 2일 강릉 2명 숙소 20만원 체험 10만원",   // 금액이 둘
+                "12월 26일부터 1박 2일 강릉 15명 30만원"};               // 허용 범위를 벗어남
+        for (String sentence : uncertain) {
+            llmCalls.set(0);
+            service(r -> ok(VALID_JSON)).parse(sentence, 1L);
+            assertThat(llmCalls).as(sentence).hasValue(1);
+        }
     }
 
     @Test

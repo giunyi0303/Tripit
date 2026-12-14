@@ -8,6 +8,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
@@ -15,25 +16,27 @@ import org.springframework.stereotype.Service;
 
 /**
  * POST /api/courses/parse 흐름 (노션 5장 시퀀스).
- * 캐시 조회 → LLM 호출 → 스키마·업무 검증 → 실패하면 규칙 파서로 대체 → ai_call_logs 기록.
+ * 캐시 조회 → LLM 호출 → 스키마·업무 검증 → 검증에 걸리면 한 번 다시 요청 → 그래도 실패하면 규칙 파서로 대체.
+ * 규칙 파서를 어떻게 함께 쓸지는 tripit.ai.parse.strategy로 바꾼다 ({@link ParseStrategy}).
+ * ai_call_logs에는 LLM 호출마다 한 행을 남긴다. 다시 요청한 문장은 같은 request_id로 두 행이 생긴다.
  */
 @Slf4j
 @Service
 public class ConditionParseService {
 
     private final LlmConditionParser llmParser;
-    private final RuleConditionParser ruleParser;
+    private final ConditionResolver resolver;
     private final SentenceNormalizer normalizer;
     private final CacheStore<String, ParseResult> cache;
     private final AiCallLogger callLogger;
     private final ParseProperties props;
     private final Clock clock;
 
-    public ConditionParseService(LlmConditionParser llmParser, RuleConditionParser ruleParser,
+    public ConditionParseService(LlmConditionParser llmParser, ConditionResolver resolver,
                                  SentenceNormalizer normalizer, CacheStore<String, ParseResult> parseCache,
                                  AiCallLogger callLogger, ParseProperties props, Clock clock) {
         this.llmParser = llmParser;
-        this.ruleParser = ruleParser;
+        this.resolver = resolver;
         this.normalizer = normalizer;
         this.cache = parseCache;
         this.callLogger = callLogger;
@@ -57,27 +60,43 @@ public class ConditionParseService {
             return cached.get();
         }
 
-        ParseAttempt attempt = llmParser.parse(sentence, today, version);
-        ParseAttempt.Usage usage = attempt.usage();
-        AiCallLog.AiCallLogBuilder logBuilder = AiCallLog.builder()
-                .requestId(requestId).memberId(memberId).promptVersion(version)
-                .model(usage == null ? null : usage.model())
-                .inputTokens(usage == null ? 0 : usage.inputTokens())
-                .outputTokens(usage == null ? 0 : usage.outputTokens())
-                .cacheHit(false);
+        ConditionResolver.Resolution resolution = resolver.resolve(sentence, today, props.strategy(),
+                () -> llmParser.parseWithRetry(sentence, today, version));
+        ParseResult result = ParseResult.of(resolution.conditions(), resolution.fallback(), version);
+        List<ParseAttempt> attempts = resolution.attempts();
+        if (attempts.isEmpty()) {
+            // LLM을 부르지 않은 문장도 남겨야 호출을 얼마나 줄였는지 셀 수 있다
+            record(callLog(requestId, memberId, version, new ParseAttempt.Usage("rule", 0, 0, 0))
+                    .success(true).fallback(false).latencyMs(elapsedMs(started)));
+            return result;
+        }
 
-        ParseResult result;
+        ParseAttempt attempt = attempts.get(attempts.size() - 1);
+        String loggedVersion = version;
+        int firstLatencyMs = 0;
+        if (attempts.size() > 1) {
+            ParseAttempt first = attempts.get(0);
+            firstLatencyMs = (int) first.usage().latencyMs();
+            log.info("LLM 답이 검증에 걸려 다시 요청 requestId={} error={} success={}",
+                    requestId, first.errorSummary(), attempt.success());
+            record(callLog(requestId, memberId, version, first.usage())
+                    .success(false).fallback(false).validationError(first.errorSummary()).latencyMs(firstLatencyMs));
+            loggedVersion += "+" + props.retryPromptVersion();
+        }
         if (attempt.success()) {
-            result = ParseResult.of(attempt.conditions(), false, version);
             // 검증을 통과한 LLM 결과만 캐시한다. 폴백 결과를 캐시하면 LLM이 회복돼도 계속 규칙 결과가 나간다.
             cache.put(cacheKey, result);
-            logBuilder.success(true).fallback(false);
         } else {
-            log.info("LLM 조건 변환 실패, 규칙 파서로 대체 requestId={} error={}", requestId, attempt.errorSummary());
-            result = ParseResult.of(ruleParser.parseConditions(sentence, today), true, version);
-            logBuilder.success(false).fallback(true).validationError(attempt.errorSummary());
+            log.info("LLM 조건 변환 실패 requestId={} source={} error={}",
+                    requestId, resolution.source(), attempt.errorSummary());
+            if (resolution.source() == ConditionResolver.Source.MERGED) {
+                loggedVersion += "+merge";
+            }
         }
-        record(logBuilder.latencyMs(elapsedMs(started)));
+        AiCallLog.AiCallLogBuilder logBuilder = callLog(requestId, memberId, loggedVersion, attempt.usage())
+                .success(attempt.success()).fallback(resolution.fallback()).validationError(attempt.errorSummary());
+        // 두 행의 지연을 더하면 사용자가 기다린 시간이다
+        record(logBuilder.latencyMs(Math.max(0, elapsedMs(started) - firstLatencyMs)));
         return result;
     }
 
@@ -87,6 +106,16 @@ public class ConditionParseService {
      */
     String cacheKey(String version, LocalDate today, String sentence) {
         return version + ":" + today + ":" + normalizer.hash(normalizer.normalize(sentence));
+    }
+
+    private static AiCallLog.AiCallLogBuilder callLog(String requestId, Long memberId, String promptVersion,
+                                                      ParseAttempt.Usage usage) {
+        return AiCallLog.builder()
+                .requestId(requestId).memberId(memberId).promptVersion(promptVersion)
+                .model(usage == null ? null : usage.model())
+                .inputTokens(usage == null ? 0 : usage.inputTokens())
+                .outputTokens(usage == null ? 0 : usage.outputTokens())
+                .cacheHit(false);
     }
 
     private void record(AiCallLog.AiCallLogBuilder builder) {

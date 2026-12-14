@@ -88,6 +88,29 @@ class RuleConditionParserTest {
     }
 
     @Test
+    void 내일모레는_모레고_1박_26일의_26일은_날짜다() {
+        LocalDate today = LocalDate.of(2026, 12, 14);
+        RuleConditionParser rule = new RuleConditionParser(TestFixtures.REGIONS, TestFixtures.PREFERENCE_TAGS);
+
+        assertThat(rule.parseConditions("내일모레 당일치기", today).startDate()).isEqualTo("2026-12-16");
+        assertThat(rule.parseConditions("내일모레 당일치기", today).endDate()).isEqualTo("2026-12-16");
+        assertThat(rule.parseConditions("가평 1박 26일 토요일", today).startDate()).isEqualTo("2026-12-26");
+        assertThat(rule.parseConditions("20일부터 1박 2일", today).endDate()).isEqualTo("2026-12-21");
+    }
+
+    @Test
+    void 지난주와_앞뒤_일수와_1박당을_날짜나_기간으로_잘못_읽지_않는다() {
+        LocalDate today = LocalDate.of(2026, 12, 14);
+        RuleConditionParser rule = new RuleConditionParser(TestFixtures.REGIONS, TestFixtures.PREFERENCE_TAGS);
+
+        assertThat(rule.parseConditions("지난주 토요일 당일치기", today).startDate()).isNull();
+        assertThat(rule.parseConditions("12월 28일부터 1박, 앞뒤로 10일까지 괜찮아요", today).endDate()).isEqualTo("2026-12-29");
+        assertThat(rule.parseConditions("12월 28일부터 1박, 앞뒤로 3일", today).flexibleDays()).isEqualTo(3);
+        assertThat(rule.parseConditions("1박당 10만원으로 20일부터 2박", today).budget()).isEqualTo(200_000);
+        assertThat(rule.parseConditions("20일 1박당 10만원", today).endDate()).isNull();
+    }
+
+    @Test
     void 기간을_뜻하는_일수는_날짜로_보지_않는다() {
         for (String sentence : new String[]{"1박 2일로 강릉", "3일 동안 제주", "3일 여행", "2~3일 정도 쉬고 싶어", "앞뒤 2일 조정 가능"}) {
             assertThat(parse(sentence).startDate()).as(sentence).isNull();

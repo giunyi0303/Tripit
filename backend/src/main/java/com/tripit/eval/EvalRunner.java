@@ -35,10 +35,13 @@ public class EvalRunner implements ApplicationRunner {
 
     private static final long SEED = 7;
     private static final double FAILURE_RATE = 0.3;
+    private static final int RETRY_REPEAT = 3;
 
     private final ParseEvaluator parseEvaluator;
     private final QualityEvaluator qualityEvaluator;
     private final FlowEvaluator flowEvaluator;
+    private final RetryEvaluator retryEvaluator;
+    private final StrategyEvaluator strategyEvaluator;
     private final EvalMapper mapper;
     private final ObjectMapper objectMapper;
     private final ApplicationContext context;
@@ -47,16 +50,22 @@ public class EvalRunner implements ApplicationRunner {
     private final List<String> versions;
     private final int scenarios;
     private final Resource casesFile;
+    private final Resource retryCasesFile;
+    private final Resource newCasesFile;
 
     public EvalRunner(ParseEvaluator parseEvaluator, QualityEvaluator qualityEvaluator, FlowEvaluator flowEvaluator,
-                      EvalMapper mapper, ObjectMapper objectMapper, ApplicationContext context, Clock clock,
-                      @Value("${tripit.eval.targets:parse,quality,flow}") List<String> targets,
+                      RetryEvaluator retryEvaluator, StrategyEvaluator strategyEvaluator, EvalMapper mapper, ObjectMapper objectMapper, ApplicationContext context, Clock clock,
+                      @Value("${tripit.eval.targets:parse,retry,quality,flow}") List<String> targets,
                       @Value("${tripit.eval.versions:rule,parse_v1,parse_v2}") List<String> versions,
                       @Value("${tripit.eval.scenarios:100}") int scenarios,
-                      @Value("${tripit.eval.cases:classpath:eval/parse_cases.jsonl}") Resource casesFile) {
+                      @Value("${tripit.eval.cases:classpath:eval/parse_cases.jsonl}") Resource casesFile,
+                      @Value("${tripit.eval.retry-cases:classpath:eval/retry_cases.jsonl}") Resource retryCasesFile,
+                      @Value("${tripit.eval.new-cases:classpath:eval/strategy_cases.jsonl}") Resource newCasesFile) {
         this.parseEvaluator = parseEvaluator;
         this.qualityEvaluator = qualityEvaluator;
         this.flowEvaluator = flowEvaluator;
+        this.retryEvaluator = retryEvaluator;
+        this.strategyEvaluator = strategyEvaluator;
         this.mapper = mapper;
         this.objectMapper = objectMapper;
         this.context = context;
@@ -65,6 +74,8 @@ public class EvalRunner implements ApplicationRunner {
         this.versions = versions;
         this.scenarios = scenarios;
         this.casesFile = casesFile;
+        this.retryCasesFile = retryCasesFile;
+        this.newCasesFile = newCasesFile;
     }
 
     @Override
@@ -81,6 +92,19 @@ public class EvalRunner implements ApplicationRunner {
                 ParseReport report = parseEvaluator.run(version, cases);
                 save(report, startedAt);
                 out.append(report.toTable()).append('\n');
+            }
+        }
+        if (targets.contains("retry")) {
+            List<EvalCase> outOfRange = EvalCase.load(retryCasesFile, objectMapper);
+            List<EvalCase> newCases = EvalCase.load(newCasesFile, objectMapper);
+            for (RetryEvaluator.Report report : List.of(
+                    retryEvaluator.run("평소 문장", cases, false, 1),
+                    retryEvaluator.run("규칙을 확정한 뒤 쓴 문장", newCases, false, 1),
+                    retryEvaluator.run("허용 범위를 벗어난 문장", outOfRange, false, RETRY_REPEAT),
+                    retryEvaluator.run("첫 답을 일부러 망가뜨림", cases, true, 1))) {
+                out.append(report.toTable());
+                strategyEvaluator.run(report.outcomes()).forEach(out::append);
+                out.append('\n');
             }
         }
         if (targets.contains("quality")) {

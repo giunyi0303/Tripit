@@ -9,7 +9,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
@@ -36,9 +38,28 @@ public class ConditionSchemaValidator {
 
     public List<String> validate(JsonNode node) {
         return schema.validate(node).stream()
-                .map(Error::getMessage)
+                .map(ConditionSchemaValidator::describe)
                 .sorted()
                 .toList();
+    }
+
+    /** 스키마에 걸린 최상위 필드. 빠진 필수 필드도 포함한다. */
+    public Set<String> invalidFields(JsonNode node) {
+        Set<String> fields = new HashSet<>();
+        for (Error error : schema.validate(node)) {
+            if (error.getInstanceLocation().getNameCount() > 0) {
+                fields.add(error.getInstanceLocation().getName(0));
+            } else if (error.getProperty() != null) {
+                fields.add(error.getProperty());
+            }
+        }
+        return fields;
+    }
+
+    /** 메시지에는 어느 필드인지가 없어 위치를 앞에 붙인다. LLM에 다시 요청할 때도 이 문구를 쓴다. */
+    private static String describe(Error error) {
+        String location = error.getInstanceLocation().toString();
+        return location.isEmpty() ? error.getMessage() : location + ": " + error.getMessage();
     }
 
     public String schemaText() {

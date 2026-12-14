@@ -5,12 +5,12 @@ import com.tripit.ai.llm.LlmClient;
 import com.tripit.ai.llm.LlmProperties;
 import com.tripit.ai.log.AiCallLog;
 import com.tripit.ai.log.AiCallLogger;
+import com.tripit.ai.parse.ConditionResolver;
 import com.tripit.ai.parse.ConditionSchemaValidator;
 import com.tripit.ai.parse.ConditionValidator;
 import com.tripit.ai.parse.LlmConditionParser;
 import com.tripit.ai.parse.ParseAttempt;
 import com.tripit.ai.parse.ParseProperties;
-import com.tripit.ai.parse.RuleConditionParser;
 import com.tripit.ai.prompt.PromptRegistry;
 import com.tripit.ai.reason.CourseReason;
 import com.tripit.ai.reason.ReasonFactChecker;
@@ -58,7 +58,7 @@ public class FlowEvaluator {
     private final ConditionValidator conditionValidator;
     private final ObjectMapper objectMapper;
     private final ParseProperties parseProps;
-    private final RuleConditionParser ruleParser;
+    private final ConditionResolver resolver;
     private final CourseRecommendService recommendService;
     private final RecommendResultStore recommendStore;
     private final ReasonFactChecker factChecker;
@@ -69,7 +69,7 @@ public class FlowEvaluator {
     public FlowEvaluator(LlmClient llmClient, PromptRegistry prompts, RegionRegistry regions,
                          PreferenceTagRegistry preferenceTags, ConditionSchemaValidator schemaValidator,
                          ConditionValidator conditionValidator, ObjectMapper objectMapper, ParseProperties parseProps,
-                         RuleConditionParser ruleParser, CourseRecommendService recommendService,
+                         ConditionResolver resolver, CourseRecommendService recommendService,
                          RecommendResultStore recommendStore, ReasonFactChecker factChecker, ReasonProperties reasonProps,
                          @Qualifier(ExternalApiConfig.EXTERNAL_CALL_EXECUTOR) ExecutorService executor, Clock clock) {
         this.llmClient = llmClient;
@@ -80,7 +80,7 @@ public class FlowEvaluator {
         this.conditionValidator = conditionValidator;
         this.objectMapper = objectMapper;
         this.parseProps = parseProps;
-        this.ruleParser = ruleParser;
+        this.resolver = resolver;
         this.recommendService = recommendService;
         this.recommendStore = recommendStore;
         this.factChecker = factChecker;
@@ -105,14 +105,16 @@ public class FlowEvaluator {
             if (recommend(c, c.expected()) == null) {
                 continue;
             }
-            ParseAttempt attempt = llmParser.parse(c.sentence(), c.baseDate());
-            CourseConditions parsed = attempt.success() ? attempt.conditions()
-                    : ruleParser.parseConditions(c.sentence(), c.baseDate());
+            ConditionResolver.Resolution resolution = resolver.resolve(c.sentence(), c.baseDate(), parseProps.strategy(),
+                    () -> llmParser.parseWithRetry(c.sentence(), c.baseDate(), parseProps.promptVersion()));
+            List<ParseAttempt> attempts = resolution.attempts();
+            String llmError = attempts.isEmpty() ? null : attempts.get(attempts.size() - 1).errorSummary();
+            CourseConditions parsed = resolution.conditions();
             boolean correct = ParseReport.wrongFields(c.expected(), parsed).isEmpty();
             RecommendResponse response = recommend(c, parsed);
             List<CourseReason> reasons = response == null ? List.of()
                     : reasonService.reasons(response.requestId(), null).reasons();
-            outcomes.add(new Outcome(c.sentence(), attempt.errorSummary(), correct,
+            outcomes.add(new Outcome(c.sentence(), llmError, attempts.size() > 1, correct,
                     response == null ? List.of() : response.courses(), reasons));
         }
         return new Report(failureRate, outcomes, List.copyOf(reasonLogs));
@@ -136,10 +138,12 @@ public class FlowEvaluator {
 
     /**
      * @param llmError 문장 변환 LLM이 실패한 이유. 성공했으면 null
+     * @param retried 검증에 걸려 다시 요청했는지
      * @param correct 규칙 파서로 대체한 결과까지 포함해 조건이 정답과 모두 같은지
      * @param courses 추천한 코스. 만들지 못했으면 비어 있다
      */
-    record Outcome(String sentence, String llmError, boolean correct, List<CourseDto> courses, List<CourseReason> reasons) {
+    record Outcome(String sentence, String llmError, boolean retried, boolean correct, List<CourseDto> courses,
+                   List<CourseReason> reasons) {
 
         boolean recommended() {
             return !courses.isEmpty();
@@ -160,8 +164,10 @@ public class FlowEvaluator {
             long format = reasonErrors("FORMAT_INVALID");
             StringBuilder sb = new StringBuilder(String.format("== 전체 흐름: LLM 실패 주입 %.0f%%, %d문장%n",
                     failureRate * 100, outcomes.size()));
-            sb.append(String.format("문장 변환 LLM 실패 %d건 (규칙 파서로 대체)%n",
-                    outcomes.stream().filter(o -> o.llmError() != null).count()));
+            sb.append(String.format("문장 변환 LLM 실패 %d건 (규칙 파서로 대체), 다시 요청 %d건 중 성공 %d건%n",
+                    outcomes.stream().filter(o -> o.llmError() != null).count(),
+                    outcomes.stream().filter(Outcome::retried).count(),
+                    outcomes.stream().filter(o -> o.retried() && o.llmError() == null).count()));
             sb.append(String.format("추천까지 성공 %d건 (%.1f%%), 대체가 없었다면 %d건, 조건까지 모두 맞은 것은 %d건%n",
                     recommended, 100.0 * recommended / outcomes.size(),
                     outcomes.stream().filter(o -> o.recommended() && o.llmError() == null).count(),

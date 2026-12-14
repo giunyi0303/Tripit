@@ -82,6 +82,10 @@ public class OpenAiCompatibleLlmClient implements LlmClient {
         ArrayNode messages = body.putArray("messages");
         messages.addObject().put("role", "system").put("content", request.systemPrompt());
         messages.addObject().put("role", "user").put("content", request.userMessage());
+        if (request.correction() != null) {
+            messages.addObject().put("role", "assistant").put("content", request.correction().previousOutput());
+            messages.addObject().put("role", "user").put("content", request.correction().feedback());
+        }
         body.put(props.maxTokensParam(), request.maxOutputTokens());
         if (request.jsonMode() && props.jsonMode()) {
             body.putObject("response_format").put("type", "json_object");

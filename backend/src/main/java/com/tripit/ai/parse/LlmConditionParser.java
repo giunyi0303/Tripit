@@ -14,9 +14,14 @@ import com.tripit.ai.prompt.PromptRegistry;
 import com.tripit.condition.CourseConditions;
 import com.tripit.condition.PreferenceTagRegistry;
 import com.tripit.region.RegionRegistry;
+import java.lang.reflect.RecordComponent;
+import java.time.Duration;
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.stereotype.Component;
 
 /**
@@ -25,6 +30,9 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class LlmConditionParser implements ConditionParser {
+
+    private static final List<String> CONDITION_FIELDS = Arrays.stream(CourseConditions.class.getRecordComponents())
+            .map(RecordComponent::getName).toList();
 
     private final LlmClient llmClient;
     private final PromptRegistry promptRegistry;
@@ -54,13 +62,45 @@ public class LlmConditionParser implements ConditionParser {
     }
 
     public ParseAttempt parse(String sentence, LocalDate today, String promptVersion) {
+        return call(request(sentence, today, promptVersion), today);
+    }
+
+    /**
+     * 답이 검증에 걸리면 걸린 이유를 알려 주고 한 번만 다시 요청한다. 두 번을 합쳐 제한 시간을 넘지 않는다.
+     *
+     * @return 시도한 순서대로 1개 또는 2개. 마지막이 최종 결과다
+     */
+    public List<ParseAttempt> parseWithRetry(String sentence, LocalDate today, String promptVersion) {
+        long started = System.nanoTime();
+        LlmRequest request = request(sentence, today, promptVersion);
+        ParseAttempt first = call(request, today);
+        Duration remaining = props.timeout().minusNanos(System.nanoTime() - started);
+        if (!first.rejected() || remaining.compareTo(props.retryMinTime()) < 0) {
+            return List.of(first);
+        }
+        // LLM 클라이언트가 제한 시간별로 연결 설정을 만들어 두므로 0.1초 단위로 맞춰 종류를 줄인다
+        Duration timeout = Duration.ofMillis(remaining.toMillis() / 100 * 100);
+        return List.of(first, call(correction(request, first, timeout), today));
+    }
+
+    private LlmRequest correction(LlmRequest request, ParseAttempt failed, Duration timeout) {
+        String errors = failed.errorType() == ParseAttempt.ErrorType.INVALID_JSON
+                ? "JSON 객체로 읽을 수 없음" : failed.errorDetail();
+        String feedback = promptRegistry.render(props.retryPromptVersion(), Map.of("errors", errors));
+        return new LlmRequest(request.task(), request.systemPrompt(), request.userMessage(), request.maxOutputTokens(),
+                timeout, request.jsonMode(), new LlmRequest.Correction(failed.rawOutput(), feedback));
+    }
+
+    private LlmRequest request(String sentence, LocalDate today, String promptVersion) {
         String systemPrompt = promptRegistry.render(promptVersion, Map.of(
                 "today", today.toString(),
                 "regionCodes", regionRegistry.toPromptText(),
                 "preferenceTags", preferenceTags.toPromptText(),
                 "jsonSchema", schemaValidator.schemaText()));
-        LlmRequest request = new LlmRequest(LlmTask.PARSE, systemPrompt, sentence, props.maxOutputTokens(), props.timeout(), true);
+        return new LlmRequest(LlmTask.PARSE, systemPrompt, sentence, props.maxOutputTokens(), props.timeout(), true);
+    }
 
+    private ParseAttempt call(LlmRequest request, LocalDate today) {
         LlmResponse response;
         try {
             response = llmClient.complete(request);
@@ -75,12 +115,14 @@ public class LlmConditionParser implements ConditionParser {
         try {
             node = objectMapper.readTree(extractJsonObject(response.content()));
         } catch (JacksonException | IllegalArgumentException e) {
-            return ParseAttempt.failure(ParseAttempt.ErrorType.INVALID_JSON, abbreviate(response.content()), usage);
+            return ParseAttempt.rejected(ParseAttempt.ErrorType.INVALID_JSON, abbreviate(response.content()), usage,
+                    response.content(), null);
         }
 
         List<String> schemaErrors = schemaValidator.validate(node);
         if (!schemaErrors.isEmpty()) {
-            return ParseAttempt.failure(ParseAttempt.ErrorType.SCHEMA_INVALID, String.join("; ", schemaErrors), usage);
+            return ParseAttempt.rejected(ParseAttempt.ErrorType.SCHEMA_INVALID, String.join("; ", schemaErrors), usage,
+                    response.content(), validFields(node, schemaValidator.invalidFields(node)));
         }
 
         CourseConditions conditions;
@@ -90,14 +132,45 @@ public class LlmConditionParser implements ConditionParser {
             conditions = objectMapper.treeToValue(copy, CourseConditions.class);
         } catch (JacksonException | IllegalArgumentException e) {
             // 스키마는 통과했지만 2026-02-30 같은 존재하지 않는 날짜
-            return ParseAttempt.failure(ParseAttempt.ErrorType.SCHEMA_INVALID, "값 변환 실패: " + abbreviate(e.getMessage()), usage);
+            return ParseAttempt.rejected(ParseAttempt.ErrorType.SCHEMA_INVALID, "값 변환 실패: " + abbreviate(e.getMessage()), usage,
+                    response.content(), validFields(node, Set.of()));
         }
 
         List<String> businessErrors = conditionValidator.validate(conditions, today);
         if (!businessErrors.isEmpty()) {
-            return ParseAttempt.failure(ParseAttempt.ErrorType.BUSINESS_INVALID, String.join("; ", businessErrors), usage);
+            return ParseAttempt.rejected(ParseAttempt.ErrorType.BUSINESS_INVALID, String.join("; ", businessErrors), usage,
+                    response.content(), validFields(node, conditionValidator.invalidFields(conditions, today)));
         }
         return ParseAttempt.success(conditions, usage);
+    }
+
+    /** 조건 필드 중 검증에 걸리지 않았고 값으로 바꿀 수 있는 것만 남긴다. */
+    private static ObjectNode validFields(JsonNode node, Set<String> invalid) {
+        if (!(node instanceof ObjectNode object)) {
+            return null;
+        }
+        ObjectNode valid = object.deepCopy();
+        valid.retain(CONDITION_FIELDS);
+        valid.remove(invalid);
+        for (String date : List.of("startDate", "endDate")) {
+            if (valid.path(date).isString() && !isDate(valid.path(date).asString())) {
+                valid.remove(date);
+            }
+        }
+        if (valid.path("budget").isNumber() && !valid.path("budget").canConvertToInt()) {
+            valid.remove("budget");
+        }
+        return valid;
+    }
+
+    /** 2026-02-30처럼 형식만 맞는 날짜를 거른다. */
+    private static boolean isDate(String text) {
+        try {
+            LocalDate.parse(text);
+            return true;
+        } catch (DateTimeParseException e) {
+            return false;
+        }
     }
 
     static String extractJsonObject(String content) {
