@@ -4,6 +4,7 @@ import { fieldLabels, preferenceTags, productTypes, regions, relaxedLabels } fro
 import { discountPercent } from './productPrice.js';
 import { sessionPost } from './security.js';
 import './Market.css';
+import './CourseRecommend.css';
 
 defineProps({ signedInAs: String, checkingSession: Boolean });
 

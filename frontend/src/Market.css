@@ -83,7 +83,7 @@
 .market-split { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(0, 2fr); gap: 18px; }
 .market-conditions { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 14px; }
 .market-conditions label { display: grid; gap: 5px; font-size: 14px; font-weight: 650; }
-.market-conditions input, .market-conditions select, .course-sentence textarea, .market-composer input { min-width: 0; width: 100%; border: 1px solid #ded6cf; border-radius: 8px; padding: 10px; font: inherit; }
+.market-conditions input, .market-composer input { min-width: 0; width: 100%; border: 1px solid #ded6cf; border-radius: 8px; padding: 10px; font: inherit; }
 .market-page button:disabled { opacity: .58; cursor: default; }
 .market-empty { display: grid; place-content: center; min-height: 220px; padding: 24px; text-align: center; }
 .market-empty h2 { margin: 0; }
@@ -100,29 +100,6 @@
 .market-chat-room { display: grid; grid-template-rows: 1fr auto; background: #faf8f5; }
 .market-composer { display: flex; gap: 10px; background: white; border-top: 1px solid #eee3da; padding: 14px; }
 .market-composer button { margin: 0; white-space: nowrap; }
-
-.course-split { align-items: start; }
-.course-sentence { display: grid; gap: 10px; margin-bottom: 20px; padding-bottom: 20px; border-bottom: 1px solid #eee3da; }
-.course-sentence label { display: grid; gap: 5px; font-size: 14px; font-weight: 650; }
-.course-sentence textarea { resize: vertical; }
-.course-sentence button, .course-sentence p { margin: 0; }
-.course-group-label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 650; }
-.market-conditions .course-chip { display: inline-flex; align-items: center; gap: 5px; margin: 0 6px 6px 0; padding: 5px 10px; border: 1px solid #ded6cf; border-radius: 999px; font-weight: 400; }
-.market-conditions .course-chip:has(:checked) { border-color: #a53f1a; background: #fff0e5; }
-.market-conditions .course-chip input { width: auto; margin: 0; }
-.course-results { display: grid; gap: 16px; min-width: 0; }
-.course-results > h2, .course-results > p { margin: 0; }
-.course-results h2:focus { outline: none; }
-.course-notice { padding: 10px 14px; border-radius: 10px; background: #fff0e5; }
-.course-card .market-page-heading { flex-wrap: wrap; margin-bottom: 10px; }
-.course-card h4 { margin: 18px 0 4px; }
-.course-card small { color: #526071; font-weight: 400; }
-.course-reason { margin: 0; padding: 12px 14px; border-radius: 10px; background: #faf8f5; }
-.course-schedule { list-style: none; margin: 0; padding: 0; }
-.course-schedule li { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 10px; padding: 10px 0; border-top: 1px solid #eee3da; }
-.course-schedule li > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; overflow-wrap: anywhere; }
-.course-schedule time { font-variant-numeric: tabular-nums; color: #526071; }
-.course-estimate { display: block; margin-top: 10px; }
 
 @media (max-width: 920px) {
   .market-listings { grid-template-columns: repeat(3, minmax(0, 1fr)); }
