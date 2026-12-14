@@ -1,0 +1,14 @@
+// 백엔드 data/regions.json, data/preference-tags.json과 같은 값이다.
+export const regions = {
+  GANGNEUNG: '강릉', BUSAN: '부산', JEJU: '제주', SEOUL: '서울', INCHEON: '인천', DAEJEON: '대전',
+  DAEGU: '대구', GWANGJU: '광주', ULSAN: '울산', SEJONG: '세종', GYEONGGI: '경기', GANGWON: '강원',
+  CHUNGBUK: '충북', CHUNGNAM: '충남', GYEONGBUK: '경북', GYEONGNAM: '경남', JEONBUK: '전북', JEONNAM: '전남',
+};
+export const preferenceTags = ['바다', '산', '맛집', '카페', '온천', '야경', '캠핑', '힐링', '역사', '쇼핑', '축제'];
+export const productTypes = { STAY: '숙박권', EXPERIENCE: '체험권', TICKET: '이용권' };
+export const fieldLabels = { startDate: '출발 날짜', endDate: '종료 날짜', people: '여행 인원', budget: '예산' };
+export const relaxedLabels = {
+  DATE_PLUS_MINUS_1: '날짜를 앞뒤 하루씩 넓혔어요',
+  NEARBY_REGION: '가까운 지역을 포함했어요',
+  BUDGET_PLUS_10: '예산을 10% 늘렸어요',
+};
