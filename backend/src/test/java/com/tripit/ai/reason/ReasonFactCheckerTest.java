@@ -57,6 +57,21 @@ class ReasonFactCheckerTest {
     }
 
     @Test
+    void 할인율을_예산과_비교하면_불일치() {
+        assertThat(check("총예산 대비 33% 할인된 가격이에요.").mismatches()).containsExactly("예산 대비 할인율");
+        assertThat(check("예산 300,000원 대비 33% 할인 혜택이 있어요.").mismatches()).containsExactly("예산 대비 할인율");
+        assertThat(check("예산 안에서 원가 대비 33% 할인된 가격이에요.").passed()).isTrue();
+    }
+
+    @Test
+    void 너무_큰_숫자도_예외가_아니라_불일치다() {
+        for (String text : List.of("99999999999999999999원이에요.", "99999999999999999999만 원이에요.", "99999999999999999999천 원이에요.",
+                "99999999999명이 가요.", "99999999999박 코스예요.", "1박 99999999999일 코스예요.", "99999999999999999999%예요.")) {
+            assertThat(check(text).mismatches()).as(text).isNotEmpty();
+        }
+    }
+
+    @Test
     void 틀린_할인율_날짜_기간_인원은_불일치() {
         assertThat(check("50% 할인된 코스예요.").mismatches()).containsExactly("할인율 50%");
         assertThat(check("12월 29일에 출발해요.").mismatches()).containsExactly("날짜 12월 29일");

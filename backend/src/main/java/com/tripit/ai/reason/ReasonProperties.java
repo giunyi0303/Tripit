@@ -11,7 +11,7 @@ public record ReasonProperties(String promptVersion, Duration timeout, int maxOu
                                int maxLength) {
 
     public ReasonProperties {
-        promptVersion = promptVersion == null ? "reason_v1" : promptVersion;
+        promptVersion = promptVersion == null ? "reason_v2" : promptVersion;
         timeout = timeout == null ? Duration.ofSeconds(5) : timeout;
         maxOutputTokens = maxOutputTokens <= 0 ? 300 : maxOutputTokens;
         maxSentences = maxSentences <= 0 ? 2 : maxSentences;

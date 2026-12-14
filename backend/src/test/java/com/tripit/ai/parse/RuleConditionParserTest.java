@@ -74,6 +74,27 @@ class RuleConditionParserTest {
     }
 
     @Test
+    void 월_없이_쓴_일자는_다음으로_돌아오는_날이다() {
+        LocalDate today = LocalDate.of(2026, 12, 14);
+        RuleConditionParser rule = new RuleConditionParser(TestFixtures.REGIONS, TestFixtures.PREFERENCE_TAGS);
+
+        assertThat(rule.parseConditions("20일 당일치기 둘이서", today).endDate()).isEqualTo("2026-12-20");
+        assertThat(rule.parseConditions("28일부터 2박 3일", today).endDate()).isEqualTo("2026-12-30");
+        assertThat(rule.parseConditions("3일에 1박", today).startDate()).isEqualTo("2027-01-03");
+        assertThat(rule.parseConditions("26일 토요일 1박", today).startDate()).isEqualTo("2026-12-26");
+        assertThat(rule.parseConditions("19~20일 3명", today).startDate()).isEqualTo("2026-12-19");
+        assertThat(rule.parseConditions("12월 30~31일", today).endDate()).isEqualTo("2026-12-31");
+        assertThat(rule.parseConditions("30일부터 2일까지", today).endDate()).isEqualTo("2027-01-02");
+    }
+
+    @Test
+    void 기간을_뜻하는_일수는_날짜로_보지_않는다() {
+        for (String sentence : new String[]{"1박 2일로 강릉", "3일 동안 제주", "3일 여행", "2~3일 정도 쉬고 싶어", "앞뒤 2일 조정 가능"}) {
+            assertThat(parse(sentence).startDate()).as(sentence).isNull();
+        }
+    }
+
+    @Test
     void 날짜_뒤의_요일은_설명으로_보고_무시한다() {
         CourseConditions c = parse("1월 2일 토요일에 1박");
 

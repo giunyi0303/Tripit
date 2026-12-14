@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tripit.eval.EvalMapper">
+    <insert id="insertCaseIfAbsent">
+        INSERT INTO eval_cases (sentence, expected_json, ambiguous, source)
+        SELECT seed.sentence, #{expectedJson}, #{ambiguous}, #{source}
+        FROM (SELECT #{sentence} AS sentence) AS seed
+        WHERE NOT EXISTS (
+            SELECT 1 FROM eval_cases c
+            WHERE c.sentence = #{sentence} AND c.expected_json = CAST(#{expectedJson} AS JSON)
+        )
+    </insert>
+
+    <insert id="insertResult">
+        INSERT INTO eval_results (eval_case_id, prompt_version, actual_json, correct_fields, total_fields, created_at)
+        SELECT MAX(id), #{promptVersion}, #{actualJson}, #{correctFields}, #{totalFields}, #{createdAt}
+        FROM eval_cases
+        WHERE sentence = #{sentence} AND expected_json = CAST(#{expectedJson} AS JSON)
+    </insert>
+
+    <select id="findRegionsOnSale" resultType="string">
+        SELECT DISTINCT region
+        FROM products
+        WHERE status = 'ON_SALE' AND region IS NOT NULL AND sale_ends_at &gt; #{now}
+        ORDER BY region
+    </select>
+</mapper>

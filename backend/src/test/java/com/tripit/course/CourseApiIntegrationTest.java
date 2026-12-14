@@ -172,7 +172,7 @@ class CourseApiIntegrationTest {
                         .content("{\"requestId\": \"%s\"}".formatted(requestId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.requestId").value(requestId))
-                .andExpect(jsonPath("$.promptVersion").value("reason_v1"))
+                .andExpect(jsonPath("$.promptVersion").value("reason_v2"))
                 .andExpect(jsonPath("$.reasons.length()").value(3))
                 .andExpect(jsonPath("$.reasons[0].rank").value(1))
                 .andExpect(jsonPath("$.reasons[0].reasonSource").value("LLM"))

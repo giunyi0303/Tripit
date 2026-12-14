@@ -220,7 +220,7 @@ public class CombinationEngine {
 
         private boolean tryAdd(Slot slot) {
             Product p = slot.product();
-            if (totalPrice + p.getTransferPrice() > input.budget()) {
+            if ((long) totalPrice + p.getTransferPrice() > input.budget()) {
                 return false; // 예산 초과
             }
             if (slot.stay()) {

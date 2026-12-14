@@ -35,6 +35,10 @@ public class RuleConditionParser implements ConditionParser {
     private static final Pattern SLASH_DATE = Pattern.compile("(?<![\\d/])(\\d{1,2})\\s*/\\s*(\\d{1,2})(?![\\d/])");
     /** "26일까지"처럼 월 없이 일만 쓴 경우. 앞에 나온 날짜의 월을 이어받는다. */
     private static final Pattern DAY_ONLY = Pattern.compile("(?<![\\d월박])(\\d{1,2})\\s*일(?!\\s*(?:동안|간|정도|이내|전|후))");
+    /** "20일 둘이서"처럼 앞에 날짜가 없는 일자. "3일 여행", "앞뒤 2일"처럼 기간일 수 있는 표현은 뺀다. */
+    private static final Pattern FIRST_DAY_ONLY = Pattern.compile(
+            "(?<![\\d월박])(?<!(?:앞뒤|전후|±)\\s?)(\\d{1,2})\\s*일(?!\\s*(?:동안|간|정도|이내|전|후|뒤|여행|일정|코스|짜리))");
+    private static final Pattern DAY_RANGE = Pattern.compile("(?<!\\d)(\\d{1,2})\\s*[~\\-]\\s*(\\d{1,2})\\s*일(?!\\s*(?:동안|간|정도|이내|전|후|뒤|여행|일정|코스|짜리))");
     private static final Pattern RELATIVE_DAY = Pattern.compile("오늘|내일|모레|글피");
     private static final Pattern WEEKDAY = Pattern.compile("(다다음\\s*주|다음\\s*주|이번\\s*주|담주|차주)?\\s*(주말|[월화수목금토일]요일)");
     private static final Map<String, Integer> RELATIVE_OFFSETS = Map.of("오늘", 0, "내일", 1, "모레", 2, "글피", 3);
@@ -100,7 +104,8 @@ public class RuleConditionParser implements ConditionParser {
     }
 
     public CourseConditions parseConditions(String sentence, LocalDate today) {
-        String text = normalize(sentence);
+        // "19~20일"은 "19일~20일"과 같게 읽는다
+        String text = DAY_RANGE.matcher(normalize(sentence)).replaceAll("$1일~$2일");
         List<RegionMention> regionMentions = regionRegistry.findMentions(text);
 
         Integer nights = parseNights(text);
@@ -124,6 +129,8 @@ public class RuleConditionParser implements ConditionParser {
         return Normalizer.normalize(sentence == null ? "" : sentence, Normalizer.Form.NFC)
                 .replace('～', '~')
                 .replace('〜', '~')
+                // 10자리 이상은 int로 읽을 수 없고 여행 조건도 아니므로 값이 없는 것으로 본다
+                .replaceAll("\\d{10,}", " ")
                 .replaceAll("\\s+", " ")
                 .trim();
     }
@@ -160,6 +167,7 @@ public class RuleConditionParser implements ConditionParser {
         while (m.find()) {
             addMention(mentions, used, m, today.plusDays(RELATIVE_OFFSETS.get(m.group())));
         }
+        addFirstDayOnly(mentions, used, text, today);
         m = WEEKDAY.matcher(text);
         while (m.find()) {
             // "1월 2일 토요일"처럼 날짜 바로 뒤의 요일은 설명일 뿐이라 건너뛴다
@@ -209,6 +217,23 @@ public class RuleConditionParser implements ConditionParser {
             end = start.plusDays(nights);
         }
         return new LocalDate[]{start, end};
+    }
+
+    /** 앞에 다른 날짜가 없으면 "20일"은 기준일을 포함해 다음으로 돌아오는 20일이다. */
+    private static void addFirstDayOnly(List<DateMention> mentions, boolean[] used, String text, LocalDate today) {
+        Matcher m = FIRST_DAY_ONLY.matcher(text);
+        while (m.find()) {
+            // "1박 2일"의 "2일"은 기간이다
+            if (isUsed(used, m.start(), m.end()) || text.substring(0, m.start()).stripTrailing().endsWith("박")) {
+                continue;
+            }
+            if (lastBefore(mentions, m.start()) == null) {
+                int day = Integer.parseInt(m.group(1));
+                LocalDate month = day < today.getDayOfMonth() ? today.plusMonths(1) : today;
+                addMention(mentions, used, m, safeDate(month.getYear(), month.getMonthValue(), day));
+            }
+            return;
+        }
     }
 
     private static void addMention(List<DateMention> mentions, boolean[] used, Matcher m, LocalDate date) {

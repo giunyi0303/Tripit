@@ -32,7 +32,11 @@ public class ReasonFactChecker {
     private static final Pattern MONEY_MAN = Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*만\\s*(?:(\\d+)\\s*천\\s*)?원");
     private static final Pattern MONEY_CHEON = Pattern.compile("(\\d+)\\s*천\\s*원");
     private static final Pattern MONEY_WON = Pattern.compile("(\\d{1,3}(?:,\\d{3})+|\\d+)\\s*원");
+    /** int로 읽을 수 없는 길이. 코스 데이터에 이런 값은 없으므로 바로 불일치로 본다. */
+    private static final Pattern TOO_LONG_NUMBER = Pattern.compile("\\d{10,}");
     private static final Pattern PERCENT = Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(?:%|퍼센트|프로)");
+    /** 할인율은 원가 대비 값이라 예산과 비교한 문장은 숫자가 맞아도 틀린 말이다. */
+    private static final Pattern DISCOUNT_OF_BUDGET = Pattern.compile("예산[\\d,\\s만천원]{0,14}대비[^.]{0,8}\\d\\s*%[^.]{0,10}할인");
     private static final Pattern DATE_MONTH_DAY = Pattern.compile("(\\d{1,2})\\s*월\\s*(\\d{1,2})\\s*일");
     private static final Pattern DATE_SLASH = Pattern.compile("(?<![\\d/])(\\d{1,2})/(\\d{1,2})(?![\\d/])");
     private static final Pattern NIGHTS = Pattern.compile("(\\d+)\\s*박(?:\\s*(\\d+)\\s*일)?");
@@ -71,6 +75,11 @@ public class ReasonFactChecker {
         }
         // 상품명 안의 숫자·지역명은 대조 대상이 아니다 (예: 「2인 패키지」, 「부산식 돼지국밥」)
         String plain = BRACKETED.matcher(text).replaceAll(" ");
+        Matcher tooLong = TOO_LONG_NUMBER.matcher(plain);
+        while (tooLong.find()) {
+            mismatches.add("숫자 " + tooLong.group());
+        }
+        plain = tooLong.replaceAll(" ");
 
         checkMoney(plain, facts, mismatches);
         checkPercent(plain, facts, mismatches);
@@ -156,6 +165,9 @@ public class ReasonFactChecker {
         }
         if (f.budget() > 0) {
             allowed.add(100.0 * f.totalPrice() / f.budget());
+        }
+        if (DISCOUNT_OF_BUDGET.matcher(text).find()) {
+            mismatches.add("예산 대비 할인율");
         }
         Matcher m = PERCENT.matcher(text);
         while (m.find()) {

@@ -2,6 +2,7 @@ package com.tripit.ai.reason;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.tripit.condition.CourseConditions;
+import com.tripit.condition.PreferenceTagRegistry;
 import com.tripit.condition.ProductType;
 import com.tripit.course.dto.CourseDto;
 import com.tripit.course.dto.CourseItemDto;
@@ -16,6 +17,9 @@ import java.util.List;
 /**
  * 추천 이유 생성에 LLM에게 주는 코스 데이터. 사실 대조도 이 값만 기준으로 한다.
  * LLM이 직접 계산하지 않도록 할인액·할인율은 서버가 미리 계산해 넣는다.
+ *
+ * @param budget LLM에는 넘기지 않는다. 할인율을 예산과 비교한 틀린 문장을 쓰기 때문이다. 사실 대조에만 쓴다
+ * @param preferences 사용자가 고른 선호 중 이 코스의 매물이나 장소에 있는 것. 없는 선호를 넘기면 LLM이 있는 것처럼 쓴다
  */
 public record CourseFacts(
         @JsonIgnore int rank,
@@ -26,7 +30,7 @@ public record CourseFacts(
         int nights,
         int days,
         int people,
-        int budget,
+        @JsonIgnore int budget,
         int totalPrice,
         int totalOriginPrice,
         int savedAmount,
@@ -38,7 +42,8 @@ public record CourseFacts(
 
     private static final DateTimeFormatter HH_MM = DateTimeFormatter.ofPattern("HH:mm");
 
-    public static CourseFacts of(CourseConditions conditions, CourseDto course, RegionRegistry regions) {
+    public static CourseFacts of(CourseConditions conditions, CourseDto course, RegionRegistry regions,
+                                 PreferenceTagRegistry preferenceTags) {
         int nights = (int) ChronoUnit.DAYS.between(course.startDate(), course.endDate());
         List<Item> items = course.items().stream().map(CourseFacts::item).toList();
         List<Spot> fillers = course.fillers().stream().map(CourseFacts::spot).toList();
@@ -57,9 +62,15 @@ public record CourseFacts(
                 course.totalOriginPrice(),
                 course.totalOriginPrice() - course.totalPrice(),
                 percent(course.totalPrice(), course.totalOriginPrice()),
-                conditions.preferences(),
+                conditions.preferences().stream().filter(tag -> contains(course, tag, preferenceTags)).toList(),
                 items,
                 fillers);
+    }
+
+    private static boolean contains(CourseDto course, String tag, PreferenceTagRegistry preferenceTags) {
+        return course.items().stream().anyMatch(i -> preferenceTags.matches(tag, i.title()))
+                || course.fillers().stream().anyMatch(f -> preferenceTags.matches(tag, f.title())
+                        || "맛집".equals(tag) && "RESTAURANT".equals(f.contentType()));
     }
 
     private static Item item(CourseItemDto i) {

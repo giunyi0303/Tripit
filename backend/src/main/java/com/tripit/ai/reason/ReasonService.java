@@ -15,6 +15,7 @@ import com.tripit.ai.log.CallType;
 import com.tripit.ai.prompt.PromptRegistry;
 import com.tripit.common.cache.CacheStore;
 import com.tripit.common.error.NotFoundException;
+import com.tripit.condition.PreferenceTagRegistry;
 import com.tripit.course.cache.RecommendResultStore;
 import com.tripit.course.cache.RecommendSession;
 import com.tripit.course.dto.CourseDto;
@@ -58,6 +59,7 @@ public class ReasonService {
     private final CacheStore<String, ReasonsResponse> cache;
     private final AiCallLogger callLogger;
     private final RegionRegistry regions;
+    private final PreferenceTagRegistry preferenceTags;
     private final ObjectMapper objectMapper;
     private final ExecutorService executor;
     private final ReasonProperties props;
@@ -65,7 +67,8 @@ public class ReasonService {
 
     public ReasonService(LlmClient llmClient, PromptRegistry promptRegistry, ReasonFactChecker factChecker,
                          RecommendResultStore recommendStore, CacheStore<String, ReasonsResponse> reasonCache,
-                         AiCallLogger callLogger, RegionRegistry regions, ObjectMapper objectMapper,
+                         AiCallLogger callLogger, RegionRegistry regions, PreferenceTagRegistry preferenceTags,
+                         ObjectMapper objectMapper,
                          @Qualifier(ExternalApiConfig.EXTERNAL_CALL_EXECUTOR) ExecutorService executor,
                          ReasonProperties props, Clock clock) {
         this.llmClient = llmClient;
@@ -75,6 +78,7 @@ public class ReasonService {
         this.cache = reasonCache;
         this.callLogger = callLogger;
         this.regions = regions;
+        this.preferenceTags = preferenceTags;
         this.objectMapper = objectMapper;
         this.executor = executor;
         this.props = props;
@@ -93,7 +97,7 @@ public class ReasonService {
         String systemPrompt = promptRegistry.render(version, Map.of());
 
         List<CourseFacts> facts = session.response().courses().stream()
-                .map(course -> CourseFacts.of(session.conditions(), course, regions))
+                .map(course -> CourseFacts.of(session.conditions(), course, regions, preferenceTags))
                 .toList();
         List<CompletableFuture<CourseReason>> futures = facts.stream()
                 .map(f -> CompletableFuture.supplyAsync(() -> generate(requestId, memberId, f, systemPrompt, version), executor))
@@ -127,7 +131,7 @@ public class ReasonService {
                 .filter(reason -> reason.rank() == course.rank())
                 .map(CourseReason::text)
                 .findFirst()
-                .orElseGet(() -> ReasonTemplate.render(CourseFacts.of(session.conditions(), course, regions)));
+                .orElseGet(() -> ReasonTemplate.render(CourseFacts.of(session.conditions(), course, regions, preferenceTags)));
     }
 
     private static boolean allFromLlm(ReasonsResponse response) {

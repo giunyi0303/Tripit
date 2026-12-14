@@ -127,6 +127,27 @@ class ScheduleFillerTest {
     }
 
     @Test
+    void 화장실이나_주차장은_더_가까워도_고르지_않는다() {
+        PlaceClient client = new PlaceClient() {
+            @Override
+            public boolean enabled() {
+                return true;
+            }
+
+            @Override
+            public List<Place> nearby(double lat, double lng, int radiusMeters, PlaceType type) {
+                return List.of(new Place("wc" + type, type, "강문해변화장실", LAT, LNG, null, null),
+                        new Place("park" + type, type, "경포 공영주차장", LAT, LNG, null, null),
+                        new Place("sea" + type, type, "강문해변", LAT + 0.01, LNG, null, null));
+            }
+        };
+        CourseCandidate c = course(DAY1, DAY1, activity(DAY1.atTime(9, 0), DAY1.atTime(10, 0)));
+
+        assertThat(TestFixtures.filler(client, engine).fillAll(List.of(c), List.of()).fillOf(c).fills())
+                .isNotEmpty().allSatisfy(f -> assertThat(f.place().title()).isEqualTo("강문해변"));
+    }
+
+    @Test
     void TourAPI가_실패하면_그_코스는_채우지_않고_failed() {
         PlaceClient failing = new PlaceClient() {
             @Override

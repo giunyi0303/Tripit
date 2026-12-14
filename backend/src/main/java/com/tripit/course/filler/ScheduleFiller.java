@@ -31,6 +31,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
@@ -49,6 +50,9 @@ import org.springframework.stereotype.Component;
 @Slf4j
 @Component
 public class ScheduleFiller {
+
+    /** TourAPI가 관광지로 주지만 일정에 넣을 곳이 아닌 시설. */
+    private static final Pattern FACILITY = Pattern.compile("화장실|주차장|안내소|안내센터|휴게소");
 
     private final PlaceClient placeClient;
     private final CacheStore<PlaceQuery, List<Place>> cache;
@@ -238,6 +242,7 @@ public class ScheduleFiller {
             Product anchor = slot.anchor();
             places.getOrDefault(query(slot), List.of()).stream()
                     .filter(p -> !used.contains(p.contentId()))
+                    .filter(p -> !FACILITY.matcher(p.title()).find())
                     .filter(p -> distanceKm(anchor, p) <= props.radiusKm())
                     .min(Comparator.comparing((Place p) -> !matchesPreference(p, preferences))
                             .thenComparingDouble(p -> distanceKm(anchor, p)))

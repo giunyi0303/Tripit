@@ -25,7 +25,7 @@ public enum Relaxation {
     BUDGET_PLUS_10 {
         @Override
         SearchSpec apply(SearchSpec spec) {
-            return spec.withBudget((int) Math.round(spec.budget() * 1.1));
+            return spec.withBudget((int) Math.min(Integer.MAX_VALUE, Math.round(spec.budget() * 1.1)));
         }
     };
 

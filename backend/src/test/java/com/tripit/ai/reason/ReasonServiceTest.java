@@ -58,7 +58,7 @@ class ReasonServiceTest {
     private final ReasonService service = new ReasonService(llm, new PromptRegistry(),
             new ReasonFactChecker(TestFixtures.REGIONS, ReasonProperties.defaults()), store,
             new CaffeineCacheStore<>(Duration.ofHours(1), 100), callLogger, TestFixtures.REGIONS,
-            TestFixtures.OBJECT_MAPPER, TestFixtures.EXECUTOR, ReasonProperties.defaults(),
+            TestFixtures.PREFERENCE_TAGS, TestFixtures.OBJECT_MAPPER, TestFixtures.EXECUTOR, ReasonProperties.defaults(),
             Clock.fixed(Instant.parse("2026-12-11T01:00:00Z"), ZoneId.of("Asia/Seoul")));
 
     private void saveSession() {
@@ -71,7 +71,7 @@ class ReasonServiceTest {
         CourseDto second = new CourseDto(2, DAY1, DAY1.plusDays(1), "GANGNEUNG", List.of(course.items().get(0)),
                 List.of(), 109_000, 159_000, 0.4, true);
         RecommendResponse response = new RecommendResponse(REQUEST_ID, List.of(course, second), false, null, null);
-        CourseConditions conditions = new CourseConditions(DAY1, DAY1.plusDays(1), 2, 300_000, "GANGNEUNG", null, List.of("바다"), 0);
+        CourseConditions conditions = new CourseConditions(DAY1, DAY1.plusDays(1), 2, 300_000, "GANGNEUNG", null, List.of("바다", "온천"), 0);
         store.saveSession(new RecommendSession(REQUEST_ID, conditions, response));
     }
 
@@ -84,7 +84,7 @@ class ReasonServiceTest {
 
         ReasonsResponse response = service.reasons(REQUEST_ID, null);
 
-        assertThat(response.promptVersion()).isEqualTo("reason_v1");
+        assertThat(response.promptVersion()).isEqualTo("reason_v2");
         assertThat(response.reasons()).extracting(CourseReason::rank).containsExactly(1, 2);
         assertThat(response.reasons()).extracting(CourseReason::reasonSource).containsOnly(ReasonSource.LLM);
         assertThat(requests).allSatisfy(r -> {
@@ -98,10 +98,22 @@ class ReasonServiceTest {
         assertThat(logs.getAllValues()).allSatisfy(log -> {
             assertThat(log.getCallType()).isEqualTo(CallType.REASON);
             assertThat(log.isSuccess()).isTrue();
-            assertThat(log.getPromptVersion()).isEqualTo("reason_v1");
+            assertThat(log.getPromptVersion()).isEqualTo("reason_v2");
         });
         assertThat(logs.getAllValues()).extracting(AiCallLog::getRequestId)
                 .containsExactlyInAnyOrder(REQUEST_ID + "#1", REQUEST_ID + "#2");
+    }
+
+    @Test
+    void 코스에_없는_선호는_LLM에_넘기지_않는다() {
+        saveSession();
+        answer.set(request -> "{\"reason\": \"강릉 코스예요.\"}");
+
+        service.reasons(REQUEST_ID, 1L);
+
+        // 오션뷰 호텔이 있어 바다는 맞지만 온천은 코스에 없다
+        assertThat(requests).isNotEmpty().allSatisfy(r ->
+                assertThat(r.userMessage()).contains("바다").doesNotContain("온천", "budget"));
     }
 
     @Test

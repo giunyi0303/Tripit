@@ -92,4 +92,26 @@ class ScheduleTravelTest {
         assertThat(result.get(1).estimated()).isTrue();
         assertThat(calls.get()).isZero();
     }
+
+    @Test
+    void 경로_API가_실패하면_추정한_시간을_보여준다() {
+        RouteClient broken = new RouteClient() {
+            @Override
+            public boolean enabled() {
+                return true;
+            }
+
+            @Override
+            public int drivingMinutes(double fromLat, double fromLng, double toLat, double toLng) {
+                throw new IllegalStateException("경로 API 오류");
+            }
+        };
+        ScheduleTravel failing = new ScheduleTravel(
+                TestFixtures.travelTimes(broken, CourseProperties.defaults()), VerifyProperties.defaults());
+
+        Travel result = failing.fromPrevious(DAY1, List.of(activity(1, 37.70), activity(1, 37.75)), true).get(1);
+
+        assertThat(result.minutes()).isPositive();
+        assertThat(result.estimated()).isTrue();
+    }
 }

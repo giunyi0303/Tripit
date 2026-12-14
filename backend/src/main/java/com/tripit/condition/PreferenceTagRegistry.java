@@ -43,7 +43,7 @@ public class PreferenceTagRegistry {
     public List<String> findTags(String text) {
         List<String> found = new ArrayList<>();
         for (TagEntry entry : tags) {
-            boolean matched = text.contains(entry.tag()) && !"산".equals(entry.tag())
+            boolean matched = containsTag(text, entry.tag())
                     || entry.keywords().stream().anyMatch(text::contains);
             if (matched) {
                 found.add(entry.tag());
@@ -57,13 +57,18 @@ public class PreferenceTagRegistry {
         if (productText == null || productText.isBlank()) {
             return false;
         }
-        if (productText.contains(preference)) {
+        if (containsTag(productText, preference)) {
             return true;
         }
         return tags.stream()
                 .filter(t -> t.tag().equals(preference))
                 .flatMap(t -> t.keywords().stream())
                 .anyMatch(productText::contains);
+    }
+
+    /** "산"은 부산, 산책, 해산물에도 들어 있어 태그 글자만으로는 판단하지 않고 키워드로만 찾는다. */
+    private static boolean containsTag(String text, String tag) {
+        return !"산".equals(tag) && text.contains(tag);
     }
 
     public List<String> allTags() {
