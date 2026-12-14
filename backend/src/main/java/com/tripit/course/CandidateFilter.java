@@ -71,6 +71,11 @@ public class CandidateFilter {
                 && sellable.stream().allMatch(p -> versions.get(p.getId()) == p.getVersion());
     }
 
+    /** 추천에서 뺄 매물이 있는 회원인지. 대부분은 없어서 같은 조건의 추천을 함께 캐시할 수 있다. */
+    public boolean isSelling(long memberId) {
+        return productMapper.countSellable(memberId, ProductStatus.ON_SALE, nowUtc()) > 0;
+    }
+
     private LocalDateTime nowUtc() {
         return LocalDateTime.now(clock.withZone(ZoneOffset.UTC));
     }
@@ -86,6 +91,7 @@ public class CandidateFilter {
                 .maxPrice(spec.budget())
                 .types(spec.productTypes())
                 .limit(limit)
+                .excludedSellerId(spec.excludedSellerId())
                 .build();
     }
 

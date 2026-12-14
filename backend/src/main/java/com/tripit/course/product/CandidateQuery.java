@@ -21,4 +21,6 @@ public class CandidateQuery {
     private final int maxPrice;
     private final List<ProductType> types;
     private final int limit;
+    /** 이 회원이 올린 매물은 뺀다. null이면 빼지 않는다 */
+    private final Long excludedSellerId;
 }

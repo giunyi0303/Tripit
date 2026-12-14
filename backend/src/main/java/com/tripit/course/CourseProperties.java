@@ -6,6 +6,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
  * 조합 엔진 설정. 가중치를 코드 상수 대신 application.properties로 빼서 시드 데이터를 보고 재배포 없이 조정한다 (노션 16장).
+ *
+ * @param eveningEnd 숙소에 체크인한 뒤에도 이 시각까지는 체험을 넣을 수 있다
  */
 @ConfigurationProperties("tripit.course")
 public record CourseProperties(
@@ -21,6 +23,7 @@ public record CourseProperties(
         double detourFactor,
         String defaultCheckIn,
         String defaultCheckOut,
+        LocalTime eveningEnd,
         ResultCache resultCache,
         Score score
 ) {
@@ -28,13 +31,14 @@ public record CourseProperties(
     public CourseProperties {
         defaultCheckIn = defaultCheckIn == null ? "15:00" : defaultCheckIn;
         defaultCheckOut = defaultCheckOut == null ? "11:00" : defaultCheckOut;
+        eveningEnd = eveningEnd == null ? LocalTime.of(22, 0) : eveningEnd;
         resultCache = resultCache == null ? new ResultCache(Duration.ofHours(1), 5000) : resultCache;
         score = score == null ? Score.defaults() : score;
     }
 
     public static CourseProperties defaults() {
         return new CourseProperties(30, 3, 200_000, 200, 3, 14, 2, 60, 40, 1.3,
-                "15:00", "11:00", null, Score.defaults());
+                "15:00", "11:00", null, null, Score.defaults());
     }
 
     public LocalTime checkInTime() {

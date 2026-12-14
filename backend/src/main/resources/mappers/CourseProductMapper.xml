@@ -15,6 +15,7 @@
         AND usage_end_at &lt;= #{to}
         AND capacity &gt;= #{people}
         AND price &lt;= #{maxPrice}
+        <if test="excludedSellerId != null">AND (seller_id IS NULL OR seller_id &lt;&gt; #{excludedSellerId})</if>
         <if test="regionCode != null">AND region = #{regionCode}</if>
         <if test="types != null and !types.isEmpty()">
             AND type IN
@@ -42,6 +43,11 @@
         GROUP BY region
         ORDER BY candidate_count DESC, avg_discount DESC
         LIMIT #{limit}
+    </select>
+
+    <select id="countSellable" resultType="int">
+        SELECT COUNT(*) FROM products
+        WHERE seller_id = #{sellerId} AND status = #{status} AND sale_ends_at &gt; #{now}
     </select>
 
     <select id="findSellableVersions" resultType="com.tripit.course.product.Product">

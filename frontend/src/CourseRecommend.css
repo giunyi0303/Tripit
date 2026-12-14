@@ -30,3 +30,5 @@
 .course-card .course-changed { color: #a53f1a; font-weight: 650; }
 .course-ended b, .course-ended > span { color: #526071; text-decoration: line-through; }
 .course-actions + .course-reason { margin-top: 16px; }
+.course-schedule li > .course-price { flex-direction: column; align-items: flex-end; }
+.course-price .course-replace { width: auto; min-height: 0; margin: 0; padding: 4px 8px; border: 1px solid #ba7a60; background: white; color: #a53f1a; font-size: 13px; }

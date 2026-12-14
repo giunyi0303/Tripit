@@ -9,7 +9,9 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.PriorityQueue;
+import java.util.Set;
 
 /**
  * 상품 조합 엔진 (노션 3장). 백트래킹으로 유효한 조합을 모두 훑으면서 점수 상위 코스를 모은다.
@@ -17,7 +19,8 @@ import java.util.PriorityQueue;
  * <h3>코스 구조</h3>
  * <ul>
  *   <li>숙박은 "밤 단위 슬롯". 여행 기간의 n번째 밤을 하나의 숙박만 차지한다.</li>
- *   <li>체험·입장권은 낮 시간에 배치. 숙박이 차지한 밤 시간(체크인~다음 날 체크아웃)과 겹치면 안 된다.
+ *   <li>체험·입장권은 숙박이 차지한 밤 시간(22시~다음 날 체크아웃)과 겹치면 안 된다. 체크인한 뒤의 저녁 일정은
+ *       넣을 수 있지만, 체크인 시각에 다른 일정 중이면 안 되므로 체크인 30분은 비워 둔다.
  *       끝나는 시각과 시작 시각이 같으면 허용한다.</li>
  * </ul>
  *
@@ -31,6 +34,8 @@ import java.util.PriorityQueue;
  * <p>DB·스프링에 의존하지 않는 순수 클래스라서 단위 테스트와 성능 측정을 따로 할 수 있다.
  */
 public class CombinationEngine {
+
+    private static final int CHECK_IN_MINUTES = 30;
 
     private final CourseProperties props;
     private final CourseScorer scorer;
@@ -92,6 +97,47 @@ public class CombinationEngine {
         return search.sortedResults().get(0);
     }
 
+    /**
+     * 코스에서 매물 하나만 바꾼 조합. 나머지 매물은 그대로 두고, 숙박은 같은 밤을, 체험·입장권은 같은 날을 채우는 것만 찾는다.
+     *
+     * @param courseIds 지금 코스의 매물
+     * @param replacedId 그중 바꿀 매물
+     * @param excludedIds 다시 나오면 안 되는 매물
+     * @return 점수 내림차순. 지금 코스의 매물이 후보에 없으면(팔렸거나 수정됨) null
+     */
+    public List<CourseCandidate> replace(EngineInput input, Set<Long> courseIds, long replacedId, Set<Long> excludedIds) {
+        int nights = (int) ChronoUnit.DAYS.between(input.tripStart(), input.tripEnd());
+        List<Slot> slots = input.candidates().stream()
+                .map(p -> toSlot(p, input, nights)).filter(Objects::nonNull).toList();
+        Search search = new Search(input, slots, nights);
+        Slot replaced = null;
+        int found = 0;
+        for (Slot slot : slots) {
+            if (!courseIds.contains(slot.product().getId())) {
+                continue;
+            }
+            found++;
+            if (slot.product().getId() == replacedId) {
+                replaced = slot;
+            } else if (!search.tryAdd(slot)) {
+                return null;
+            }
+        }
+        if (replaced == null || found != courseIds.size()) {
+            return null;
+        }
+        for (Slot slot : slots) {
+            long id = slot.product().getId();
+            boolean samePlace = slot.stay() == replaced.stay() && slot.day() == replaced.day()
+                    && slot.nightMask() == replaced.nightMask();
+            if (samePlace && !courseIds.contains(id) && !excludedIds.contains(id) && search.tryAdd(slot)) {
+                search.evaluate();
+                search.remove(slot);
+            }
+        }
+        return search.sortedResults();
+    }
+
     /** STAY의 체크인 시각. 값이 00:00이면 기본 체크인(15시)으로 가정 (노션 10장). */
     public LocalDateTime effectiveStart(Product p) {
         if (p.getType().isStay() && p.getStartAt().toLocalTime().equals(LocalTime.MIDNIGHT)) {
@@ -145,11 +191,13 @@ public class CombinationEngine {
             }
             long mask = 0;
             List<Interval> busy = new ArrayList<>();
+            busy.add(new Interval(start, start.plusMinutes(CHECK_IN_MINUTES)));
             for (int k = 0; k < count; k++) {
                 mask |= 1L << (first + k);
                 LocalDate night = in.plusDays(k);
-                // 숙박이 차지하는 시간: 그날 체크인 시각 ~ 다음 날 체크아웃 시각
-                busy.add(new Interval(night.atTime(start.toLocalTime()), night.plusDays(1).atTime(end.toLocalTime())));
+                // 숙박이 차지하는 시간: 그날 밤 22시(늦게 체크인하면 그 시각) ~ 다음 날 체크아웃 시각
+                LocalTime from = k == 0 && start.toLocalTime().isAfter(props.eveningEnd()) ? start.toLocalTime() : props.eveningEnd();
+                busy.add(new Interval(night.atTime(from), night.plusDays(1).atTime(end.toLocalTime())));
             }
             return new Slot(p, true, first, count, mask, busy, preferred);
         }

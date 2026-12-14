@@ -2,6 +2,7 @@ package com.tripit.course;
 
 import com.tripit.ai.parse.ConditionValidator;
 import com.tripit.common.error.InvalidRequestException;
+import com.tripit.common.error.NotFoundException;
 import com.tripit.condition.CourseConditions;
 import com.tripit.condition.PreferenceTagRegistry;
 import com.tripit.condition.ProductType;
@@ -85,12 +86,18 @@ public class CourseRecommendService {
     }
 
     public RecommendResponse recommend(CourseConditions conditions) {
+        return recommend(conditions, null);
+    }
+
+    /** @param memberId 이 회원이 올린 매물은 추천하지 않는다 */
+    public RecommendResponse recommend(CourseConditions conditions, Long memberId) {
         long started = System.nanoTime();
         LocalDate today = LocalDate.now(clock);
         validate(conditions, today);
         String requestId = "rec-" + today.format(REQUEST_DATE) + "-" + UUID.randomUUID().toString().substring(0, 8);
 
-        String cacheKey = conditionKey(today, conditions);
+        Long excludedSellerId = excludedSellerId(memberId);
+        String cacheKey = conditionKey(today, conditions) + (excludedSellerId == null ? "" : "|-" + excludedSellerId);
         // 그사이 팔리거나 수정된 매물이 있으면 캐시를 쓰지 않고 다시 탐색한다
         Optional<CachedRecommendation> cached = store.findByConditions(cacheKey)
                 .filter(hit -> candidateFilter.isCurrent(hit.productVersions()));
@@ -102,7 +109,7 @@ public class CourseRecommendService {
             return response;
         }
 
-        SearchSpec spec = SearchSpec.from(conditions);
+        SearchSpec spec = SearchSpec.from(conditions, excludedSellerId);
         SearchOutcome outcome = search(spec, today);
         List<String> relaxed = new ArrayList<>();
         for (Relaxation relaxation : Relaxation.values()) {
@@ -155,6 +162,56 @@ public class CourseRecommendService {
                 verification.stats().failures(), fill.stats().elapsedMs(), fill.stats().apiCalls(),
                 fill.stats().cacheHits(), fill.stats().failures(), fallback, cachedNow, elapsedMs(started));
         return response;
+    }
+
+    /**
+     * 추천한 코스에서 매물 하나만 다른 것으로 바꾼다. 바꾼 결과를 보관하므로 이어서 저장하거나 또 바꿀 수 있다.
+     *
+     * @param excludedIds 이미 보여줘서 다시 나오면 안 되는 매물
+     */
+    public CourseDto replaceItem(String requestId, int rank, long productId, Set<Long> excludedIds, Long memberId) {
+        RecommendSession session = store.findSession(requestId).orElseThrow(CourseRecommendService::resultNotFound);
+        RecommendResponse response = session.response();
+        CourseDto course = response.courses().stream().filter(c -> c.rank() == rank).findFirst()
+                .orElseThrow(CourseRecommendService::resultNotFound);
+        Set<Long> courseIds = course.items().stream().map(CourseItemDto::productId).collect(Collectors.toSet());
+        if (!courseIds.contains(productId)) {
+            throw new InvalidRequestException("코스에 없는 매물입니다.");
+        }
+
+        // 추천할 때 넓힌 조건까지 그대로 적용해야 지금 코스의 매물이 후보에 들어온다
+        SearchSpec spec = SearchSpec.from(session.conditions(), excludedSellerId(memberId));
+        for (String relaxed : response.relaxed() == null ? List.<String>of() : response.relaxed()) {
+            spec = Relaxation.valueOf(relaxed).apply(spec);
+        }
+        List<Product> candidates = candidateFilter.findCandidates(spec, course.region());
+        EngineInput input = new EngineInput(course.startDate(), course.endDate(), spec.budget(), candidates,
+                !spec.preferences().isEmpty(), preferenceMatches(candidates, spec.preferences()), props.maxNodes());
+        List<CourseCandidate> replaced = engine.replace(input, courseIds, productId, excludedIds);
+        if (replaced == null) {
+            throw new NotFoundException("COURSE_CHANGED", "코스의 매물이 바뀌었습니다. 다시 추천받아 주세요.");
+        }
+        TravelTimeVerifier.Verification verification = verifier.select(replaced, 1);
+        if (verification.selected().isEmpty()) {
+            throw new NotFoundException("REPLACEMENT_NOT_FOUND", "바꿀 수 있는 다른 매물이 없습니다.");
+        }
+        CourseSelector.Selected selected = verification.selected().get(0);
+        TravelTimeVerifier.CourseTravel travel = verification.travelOf(selected.course());
+        ScheduleFiller.CourseFill fill = filler.fillAll(List.of(selected.course()), spec.preferences()).fillOf(selected.course());
+        CourseDto changed = toDto(rank, selected, travel, fill, verification.stats().failures() == 0);
+
+        List<CourseDto> courses = response.courses().stream().map(c -> c.rank() == rank ? changed : c).toList();
+        store.saveSession(new RecommendSession(requestId, session.conditions(), new RecommendResponse(requestId, courses,
+                response.fallback() || travel.failed() || fill.failed(), response.relaxed(), response.nextAction())));
+        return changed;
+    }
+
+    private Long excludedSellerId(Long memberId) {
+        return memberId != null && candidateFilter.isSelling(memberId) ? memberId : null;
+    }
+
+    private static NotFoundException resultNotFound() {
+        return new NotFoundException("RECOMMEND_RESULT_NOT_FOUND", "추천 결과가 없거나 만료되었습니다. 다시 추천받아 주세요.");
     }
 
     /** requestId로 지난 추천 결과를 다시 꺼낸다 (추천 이유 생성, 코스 저장용). */

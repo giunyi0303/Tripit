@@ -32,6 +32,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -113,6 +114,11 @@ public final class TestFixtures {
     }
 
     private TestFixtures() {
+    }
+
+    /** H2에 없는 MySQL 함수 UTC_TIMESTAMP(6)를 대신한다. */
+    public static LocalDateTime utcTimestamp(int precision) {
+        return LocalDateTime.now(ZoneOffset.UTC);
     }
 
     /** 강릉 시내 기준 좌표. */

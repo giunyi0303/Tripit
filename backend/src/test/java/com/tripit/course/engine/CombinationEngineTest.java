@@ -101,6 +101,45 @@ class CombinationEngineTest {
     }
 
     @Test
+    void 체크인한_뒤의_저녁_체험은_밤_10시까지_넣는다() {
+        Product hotel = stay(at(DAY1, 15, 0), at(DAY2, 11, 0), 100_000, 150_000);
+        Product night = activity(at(DAY1, 20, 0), at(DAY1, 22, 0), 20_000, 40_000);
+        Product tooLate = activity(at(DAY1, 20, 0), at(DAY1, 22, 1), 20_000, 40_000);
+        Product duringCheckIn = activity(at(DAY1, 14, 0), at(DAY1, 16, 0), 20_000, 40_000);
+
+        assertThat(together(search(DAY1, DAY2, 500_000, List.of(hotel, night)), hotel, night)).isTrue();
+        assertThat(together(search(DAY1, DAY2, 500_000, List.of(hotel, tooLate)), hotel, tooLate)).isFalse();
+        assertThat(together(search(DAY1, DAY2, 500_000, List.of(hotel, duringCheckIn)), hotel, duringCheckIn)).isFalse();
+    }
+
+    @Test
+    void 연박하는_중간_날에는_오후에도_체험을_넣는다() {
+        LocalDate day3 = DAY1.plusDays(2);
+        Product hotel = stay(at(DAY1, 15, 0), at(day3, 11, 0), 100_000, 150_000);
+        Product afternoon = activity(at(DAY2, 14, 0), at(DAY2, 18, 0), 20_000, 40_000);
+
+        assertThat(together(search(DAY1, day3, 500_000, List.of(hotel, afternoon)), hotel, afternoon)).isTrue();
+    }
+
+    @Test
+    void 매물_하나만_같은_자리의_다른_매물로_바꾼다() {
+        Product hotel = stay(at(DAY1, 15, 0), at(DAY2, 11, 0), 100_000, 150_000);
+        Product other = stay(at(DAY1, 16, 0), at(DAY2, 11, 0), 110_000, 150_000);
+        Product expensive = stay(at(DAY1, 15, 0), at(DAY2, 11, 0), 400_000, 900_000);
+        Product surf = activity(at(DAY2, 13, 0), at(DAY2, 15, 0), 50_000, 80_000);
+        Product otherDay = activity(at(DAY1, 10, 0), at(DAY1, 12, 0), 10_000, 80_000);
+        EngineInput input = new EngineInput(DAY1, DAY2, 300_000, List.of(hotel, other, expensive, surf, otherDay), false,
+                Set.of(), 1_000);
+        Set<Long> course = Set.of(hotel.getId(), surf.getId());
+
+        assertThat(engine.replace(input, course, hotel.getId(), Set.of())).singleElement()
+                .satisfies(c -> assertThat(c.productIds()).containsExactlyInAnyOrder(other.getId(), surf.getId()));
+        assertThat(engine.replace(input, course, hotel.getId(), Set.of(other.getId()))).isEmpty();
+        assertThat(engine.replace(input, course, surf.getId(), Set.of())).isEmpty(); // 다른 날 체험으로는 바꾸지 않는다
+        assertThat(engine.replace(input, Set.of(hotel.getId(), -1L), hotel.getId(), Set.of())).isNull(); // 팔린 매물
+    }
+
+    @Test
     void 같은_밤에_숙박_2개는_제외() {
         Product a = stay(at(DAY1, 15, 0), at(DAY2, 11, 0), 100_000, 150_000);
         Product b = stay(at(DAY1, 16, 0), at(DAY2, 10, 0), 90_000, 150_000);

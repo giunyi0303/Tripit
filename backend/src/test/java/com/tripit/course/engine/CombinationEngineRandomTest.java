@@ -71,6 +71,16 @@ class CombinationEngineRandomTest {
             assertThat(activities.stream().filter(a -> a.getStartAt().toLocalDate().equals(day)).count())
                     .isLessThanOrEqualTo(props.maxActivitiesPerDay());
         }
+        for (Product stay : products.stream().filter(p -> p.getType().isStay()).toList()) {
+            for (Product a : activities) {
+                assertThat(a.getStartAt().isBefore(stay.getStartAt().plusMinutes(30)) && a.getEndAt().isAfter(stay.getStartAt()))
+                        .as("체크인 시각과 겹침: %s, %s", stay, a).isFalse();
+                for (LocalDate d = stay.getStartAt().toLocalDate(); d.isBefore(stay.getEndAt().toLocalDate()); d = d.plusDays(1)) {
+                    assertThat(a.getStartAt().isBefore(d.plusDays(1).atTime(11, 0)) && a.getEndAt().isAfter(d.atTime(22, 0)))
+                            .as("밤 시간과 겹침: %s, %s", stay, a).isFalse();
+                }
+            }
+        }
         for (int i = 0; i < activities.size(); i++) {
             for (int j = i + 1; j < activities.size(); j++) {
                 Product a = activities.get(i);

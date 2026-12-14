@@ -134,6 +134,16 @@ public class ReasonService {
                 .orElseGet(() -> ReasonTemplate.render(CourseFacts.of(session.conditions(), course, regions, preferenceTags)));
     }
 
+    /** 코스의 매물이 바뀌면 이전 이유는 맞지 않는다. LLM을 다시 부르지 않고 템플릿 문장으로 바꾼다. */
+    public String replaceReason(String requestId, CourseDto changed) {
+        RecommendSession session = recommendStore.findSession(requestId).orElseThrow();
+        CourseFacts facts = CourseFacts.of(session.conditions(), changed, regions, preferenceTags);
+        CourseReason reason = new CourseReason(changed.rank(), ReasonTemplate.render(facts), ReasonSource.TEMPLATE);
+        cache.get(requestId).ifPresent(shown -> cache.put(requestId, new ReasonsResponse(requestId, shown.promptVersion(),
+                shown.reasons().stream().map(r -> r.rank() == changed.rank() ? reason : r).toList())));
+        return reason.text();
+    }
+
     private static boolean allFromLlm(ReasonsResponse response) {
         return !response.reasons().isEmpty()
                 && response.reasons().stream().allMatch(r -> r.reasonSource() == ReasonSource.LLM);

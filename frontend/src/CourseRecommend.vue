@@ -27,6 +27,10 @@ const reasonStatus = ref('idle');
 const resultHeading = ref();
 // 코스 순위 → 'saving' | 'saved' | 실패 안내 문구
 const saveStatus = ref({});
+// 바꾸는 중인 매물 번호, 코스 순위 → 실패 안내 문구, 코스 순위 → 이미 보여준 매물
+const replacingId = ref(null);
+const replaceError = ref({});
+let shownIds = {};
 // 한국 시간 기준 오늘 날짜 (YYYY-MM-DD)
 const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date());
 const relaxed = computed(() => (result.value?.relaxed ?? []).map(key => relaxedLabels[key] ?? key));
@@ -116,6 +120,9 @@ async function recommend() {
   reasons.value = {};
   reasonStatus.value = 'idle';
   saveStatus.value = {};
+  replacingId.value = null;
+  replaceError.value = {};
+  shownIds = {};
   try {
     const response = await postJson('/api/courses/recommend', {
       ...form.value,
@@ -150,6 +157,37 @@ async function loadReasons(requestId, signal) {
     reasonStatus.value = 'ready';
   } catch {
     if (!signal.aborted) reasonStatus.value = 'error';
+  }
+}
+
+// 코스에서 매물 하나만 같은 날 쓸 수 있는 다른 매물로 바꾼다.
+async function replaceItem(rank, productId) {
+  if (replacingId.value !== null) return;
+  const { requestId } = result.value;
+  const { signal } = controller;
+  const shown = [...(shownIds[rank] ?? []), productId].slice(-100);
+  replacingId.value = productId;
+  replaceError.value[rank] = '';
+  try {
+    const response = await postJson('/api/courses/replace', { requestId, rank, productId, excludedProductIds: shown }, signal);
+    const data = await response.json().catch(() => ({}));
+    if (signal.aborted) return;
+    if (response.ok) {
+      shownIds[rank] = shown;
+      result.value.courses = result.value.courses.map(course => course.rank === rank ? data.course : course);
+      reasons.value[rank] = data.reason;
+      delete saveStatus.value[rank];
+    } else if (data.code === 'REPLACEMENT_NOT_FOUND') {
+      replaceError.value[rank] = '같은 날에 바꿀 수 있는 다른 매물이 없어요.';
+    } else if (response.status === 404) {
+      replaceError.value[rank] = '추천한 매물이 바뀌었어요. 다시 추천받아 주세요.';
+    } else {
+      replaceError.value[rank] = failureMessage(response.status);
+    }
+  } catch {
+    if (!signal.aborted) replaceError.value[rank] = '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.';
+  } finally {
+    if (!signal.aborted) replacingId.value = null;
   }
 }
 
@@ -283,14 +321,21 @@ onUnmounted(() => controller.abort());
                   <time :datetime="entry.at">{{ entry.at.slice(11, 16) }}</time>
                   <div>
                     <span class="type">{{ entry.filler ? (entry.contentType === 'RESTAURANT' ? '주변 음식점' : '주변 관광지') : productTypes[entry.type] }}</span>
-                    <b>{{ entry.title }}</b>
+                    <b v-if="entry.filler">{{ entry.title }}</b>
+                    <a v-else :href="`#/products/${entry.productId}`" target="_blank" rel="noopener" :aria-label="`${entry.title} 상세 보기 (새 창)`">{{ entry.title }}</a>
                     <small v-if="entry.travelMinutesFromPrev != null">{{ travelLabel(entry, index === 0) }}</small>
                   </div>
-                  <span v-if="!entry.filler">{{ won.format(entry.price) }}원</span>
+                  <div v-if="!entry.filler" class="course-price">
+                    <span>{{ won.format(entry.price) }}원</span>
+                    <button type="button" class="course-replace" :aria-label="`${entry.title} 다른 매물로 바꾸기`"
+                            :disabled="replacingId !== null || reasonStatus === 'loading' || saveStatus[course.rank] === 'saving'"
+                            @click="replaceItem(course.rank, entry.productId)">{{ replacingId === entry.productId ? '찾는 중…' : '바꾸기' }}</button>
+                  </div>
                 </li>
               </ol>
             </section>
             <small v-if="[...course.items, ...course.fillers].some(entry => entry.travelMinutesEstimated)" class="course-estimate">이동시간은 자동차 기준이고, '약'은 직선거리로 추정한 시간이에요.</small>
+            <p v-if="replaceError[course.rank]" class="signup-error" role="alert">{{ replaceError[course.rank] }}</p>
             <div class="course-actions" role="status">
               <template v-if="saveStatus[course.rank] === 'saved'">
                 <span>코스를 저장했어요.</span>
@@ -298,7 +343,7 @@ onUnmounted(() => controller.abort());
               </template>
               <template v-else>
                 <button type="button" :aria-label="`추천 ${course.rank} 코스 저장`"
-                        :disabled="saveStatus[course.rank] === 'saving' || reasonStatus === 'loading'"
+                        :disabled="saveStatus[course.rank] === 'saving' || reasonStatus === 'loading' || replacingId !== null"
                         @click="saveCourse(course.rank)">{{ saveStatus[course.rank] === 'saving' ? '저장 중…' : '코스 저장' }}</button>
                 <span v-if="saveStatus[course.rank] && saveStatus[course.rank] !== 'saving'" class="signup-error">{{ saveStatus[course.rank] }}</span>
               </template>

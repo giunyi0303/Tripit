@@ -7,7 +7,10 @@ import com.tripit.ai.reason.ReasonsRequest;
 import com.tripit.ai.reason.ReasonsResponse;
 import com.tripit.course.dto.ParseRequest;
 import com.tripit.course.dto.RecommendRequest;
+import com.tripit.course.dto.CourseDto;
 import com.tripit.course.dto.RecommendResponse;
+import com.tripit.course.dto.ReplaceItemRequest;
+import com.tripit.course.dto.ReplaceItemResponse;
 import com.tripit.course.saved.SaveCourseRequest;
 import com.tripit.course.saved.SavedCourseDetail;
 import com.tripit.course.saved.SavedCourseIdResponse;
@@ -62,8 +65,16 @@ public class CourseController {
 
     /** 조건 → 코스 최대 3개. */
     @PostMapping("/recommend")
-    public RecommendResponse recommend(@Valid @RequestBody RecommendRequest request) {
-        return recommendService.recommend(request.toConditions());
+    public RecommendResponse recommend(@Valid @RequestBody RecommendRequest request, Principal principal) {
+        return recommendService.recommend(request.toConditions(), activeMemberId(principal));
+    }
+
+    /** 추천 코스에서 매물 하나만 다른 것으로 바꾼다. LLM은 부르지 않는다. */
+    @PostMapping("/replace")
+    public ReplaceItemResponse replace(@Valid @RequestBody ReplaceItemRequest request, Principal principal) {
+        CourseDto course = recommendService.replaceItem(request.requestId(), request.rank(), request.productId(),
+                request.excluded(), activeMemberId(principal));
+        return new ReplaceItemResponse(course, reasonService.replaceReason(request.requestId(), course));
     }
 
     /** recommend 결과(requestId)의 코스별 추천 이유. 결과가 없거나 만료되면 404. */

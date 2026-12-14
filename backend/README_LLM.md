@@ -27,7 +27,7 @@
 
 | 기능 | 상태 |
 | --- | --- |
-| 문장 → 조건 변환 | 구현, GMS `gpt-4.1-mini` 실제 호출 확인 |
+| 문장 → 조건 변환 | 구현, GMS 실제 호출 확인 |
 | 이어서 말해 조건 고치기 | 구현, GMS 실제 호출 확인 |
 | 매물 조합 코스 추천 | 구현, MySQL 확인 |
 | 추천 이유 생성 | 구현, GMS 실제 호출 확인 |
@@ -70,6 +70,8 @@
 | `GET /api/courses/me` | 없음 | `200`, 코스 배열 (`id`, `title`, `startDate`, `endDate`, `people`, `totalPrice`, `itemCount`, `changedItemCount`, `savedAt`) |
 | `GET /api/courses/{id}` | 없음 | `200`, 코스 정보와 `reason`, `items`, `fillers` |
 | `DELETE /api/courses/{id}` | 없음 | `204` |
+| `POST /api/courses/replace` | `requestId`, `rank`, `productId`, `excludedProductIds` (선택) | `200`, 바뀐 `course`, `reason` |
+| `GET /api/locations` | `query` (쿼리 문자열) | `200`, 장소 최대 5개 (`name`, `address`, `region`, `regionName`, `latitude`, `longitude`) |
 
 `recommend`의 요청 본문은 다음과 같다. `previousConditions`도 같은 형식이며 모르는 값은 `null`로 둔다.
 
@@ -91,6 +93,7 @@
 - 각 코스에는 `rank`, `startDate`, `endDate`, `region`, `items`, `fillers`, `totalPrice`, `totalOriginPrice`, `score`, `travelEstimated`가 들어간다. `items`와 `fillers`는 `dayNo`별로 `seq` 순번을 나눠 쓴다. 코스의 시각은 한국 시간이며 시차 표기가 없다.
 - 조건에 맞는 코스가 없으면 날짜 ±1일, 가까운 지역, 예산 +10% 순으로 넓히고 적용한 항목을 `relaxed`에 담는다. 그래도 없으면 `courses`가 비고 `nextAction`은 `WRITE_WANTED_POST`다.
 - 추천 결과는 1시간 보관한다. 지난 `requestId`로 이유를 요청하거나 저장하면 `404 RECOMMEND_RESULT_NOT_FOUND`다.
+- `replace`는 바꿀 매물이 없으면 `404 REPLACEMENT_NOT_FOUND`, 코스의 매물이 팔렸거나 수정됐으면 `404 COURSE_CHANGED`다.
 - 저장한 코스가 없거나 다른 회원의 코스면 조회와 삭제 모두 `404 COURSE_NOT_FOUND`다.
 
 ## LLM 사용 원칙
@@ -163,7 +166,7 @@ DELETE p FROM products p JOIN members m ON m.id = p.seller_id WHERE m.login_id I
 | 다시 요청 프롬프트 | `prompts/parse_retry_v1.txt` (`tripit.ai.parse.retry-prompt-version`) |
 | 응답 제한 시간 | 다시 요청까지 합쳐 6초 (`tripit.ai.parse.timeout`) |
 | 다시 요청할 최소 시간 | 1.5초 (`tripit.ai.parse.retry-min-time`). 제한 시간보다 길게 두면 다시 요청하지 않는다 |
-| 규칙 파서와 합치는 방식 | `full-fallback` (`tripit.ai.parse.strategy`) |
+| 규칙 파서와 합치는 방식 | `rule-first` (`tripit.ai.parse.strategy`) |
 | 연결 제한 시간 | 3초 (`tripit.llm.openai.connect-timeout`, 추천 이유에도 적용) |
 
 응답 제한은 처음에 3초였지만 GMS를 거친 실제 호출이 1.5~4.1초 걸려 6초로 늘렸다. 연결 제한은 1초일 때 서버 시작 후 첫 호출이 실패한 적이 있어 3초로 늘렸고, 이후 서버를 4번 새로 켜서 8회 호출한 결과 모두 성공했다(2026-12-14).
@@ -174,9 +177,9 @@ DELETE p FROM products p JOIN members m ON m.id = p.seller_id WHERE m.login_id I
 
 | 값 | 동작 |
 | --- | --- |
-| `full-fallback` (기본) | LLM이 실패하면 규칙 파서 결과를 통째로 쓴다 |
+| `full-fallback` | LLM이 실패하면 규칙 파서 결과를 통째로 쓴다 |
 | `field-merge` | 검증에 걸린 필드만 규칙 파서 값으로 바꾸고 나머지는 LLM 값을 쓴다. 시작일과 종료일은 함께 바꾼다. 답을 받지 못했으면 통째로 쓴다 |
-| `rule-first` | 규칙 파서가 확실하게 읽은 문장은 LLM을 부르지 않는다. 그 밖에는 `full-fallback`과 같다 |
+| `rule-first` (기본) | 규칙 파서가 확실하게 읽은 문장은 LLM을 부르지 않는다. 그 밖에는 `full-fallback`과 같다 |
 
 `rule-first`는 필수 값과 지역이 모두 있고, 인원과 금액이 하나씩만 나오고, `말고`·`빼고`·`정도`·`출발`·`1인 20만 원`처럼 앞뒤를 함께 읽어야 하는 말이 없을 때만 확실하다고 본다(`RuleCertainty`).
 
@@ -205,14 +208,21 @@ DELETE p FROM products p JOIN members m ON m.id = p.seller_id WHERE m.login_id I
 
 `products`에서 `ON_SALE`, 판매 마감 전, 지역과 좌표가 있는 매물 중 기간·인원·예산에 맞는 것을 할인율 순으로 지역당 30개까지 읽는다. 지역이 "어디든"이면 후보가 많은 지역 3곳을 찾는다. 코스 하나는 한 지역 안에서만 만든다.
 
+추천받는 회원이 올린 매물은 뺀다.
+
 DB의 UTC 시각은 조회할 때 한국 시간으로 바꿔 계산한다.
 
 ### 조합 규칙
 
 - 총액은 예산을 넘지 않고, 매물의 이용 시간은 겹치지 않는다.
 - 같은 밤에는 숙박을 하나만 넣고, 체험·이용권은 하루 2개까지 넣는다.
+- 숙소에 체크인한 뒤에도 밤 10시(`tripit.course.evening-end`)까지는 체험을 넣는다. 체크인 시각부터 30분은 비워 둔다.
 - 같은 날 이동 거리는 직선거리 합계 60km까지 허용한다.
 - 최종 후보는 카카오모빌리티 이동시간으로 다시 확인하고, 시간이 맞지 않는 코스는 다음 후보로 바꾼다.
+
+### 매물 하나만 바꾸기
+
+추천 화면의 `바꾸기`는 나머지 매물을 그대로 두고 하나만 바꾼다. 숙박은 같은 밤, 체험·이용권은 같은 날에 쓸 수 있는 매물 중 점수가 가장 높은 것을 고른다. 이미 보여준 매물은 다시 나오지 않는다. 추천 이유는 LLM을 다시 부르지 않고 템플릿으로 바꾼다.
 
 ### 점수
 
@@ -313,7 +323,7 @@ LLM이 실패해도 화면은 계속 동작하므로, 실제 호출 여부는 �
 | `requestId`별 추천 결과와 추천 이유 | 1시간 |
 | 이동시간, 주변 장소 | 24시간 |
 
-같은 조건의 추천 결과를 꺼낼 때 매물이 모두 판매 중이고 `products.version`이 그대로인지 DB에서 확인한다. 하나라도 바뀌었으면 다시 추천한다. 새 매물은 최대 10분 뒤 같은 조건의 추천에 반영된다.
+같은 조건의 추천 결과를 꺼낼 때 매물이 모두 판매 중이고 `products.version`이 그대로인지 DB에서 확인한다. 하나라도 바뀌었으면 다시 추천한다. 새 매물은 최대 10분 뒤 같은 조건의 추천에 반영된다. 판매 중인 매물이 있는 회원은 자기 매물을 빼야 하므로 추천 결과를 따로 캐시한다.
 
 ## 호출 기록
 
@@ -361,7 +371,7 @@ cd backend
 ./gradlew bootRun --args='--spring.profiles.active=mysql,eval'
 ```
 
-[시연용 매물](#시연용-매물)을 먼저 넣어야 한다. 실제 LLM을 700번 정도 호출하고 25분쯤 걸린다. 결과는 `build/eval`에 텍스트로 남고, 문장 변환 결과는 `eval_cases`와 `eval_results`에도 쌓인다. 일부만 재려면 `--tripit.eval.targets=quality`처럼 `parse`, `edit`(이어서 고치기), `retry`(다시 요청, 합치는 방식), `quality`, `flow` 중에서 고른다.
+[시연용 매물](#시연용-매물)을 먼저 넣어야 한다. **실제 LLM을 700번 정도 호출하므로** 필요할 때만 실행한다. 25분쯤 걸린다. `quality`는 LLM을 쓰지 않는다. 결과는 `build/eval`에 텍스트로 남고, 문장 변환 결과는 `eval_cases`와 `eval_results`에도 쌓인다. 일부만 재려면 `--tripit.eval.targets=quality`처럼 `parse`, `edit`(이어서 고치기), `retry`(다시 요청, 합치는 방식), `quality`, `flow` 중에서 고른다.
 
 ### 문장 변환 정확도
 
@@ -443,19 +453,19 @@ cd backend
 
 ### 추천 품질
 
-무작위 조건 100개로 조합 엔진의 1등 코스와 싼 매물부터 담은 코스를 비교했다. 두 방법 모두 94개에서 코스를 만들었고 아래는 그 평균이다.
+무작위 조건 100개로 조합 엔진의 1등 코스와 싼 매물부터 담은 코스를 비교했다. 저녁 일정을 허용한 뒤인 2026-12-15에 쟀고 LLM은 쓰지 않는다. 두 방법 모두 95개에서 코스를 만들었고 아래는 그 평균이다.
 
 | 항목 | 조합 엔진 | 싼 순서 |
 | --- | ---: | ---: |
-| 할인액 | **89,404원** | 69,947원 |
-| 할인율 | 39.0% | 38.1% |
-| 숙박으로 채운 밤 | **63.3%** | 12.7% |
-| 체험·이용권이 있는 날 | 77.5% | **92.7%** |
-| 매물 수 | 2.61개 | 3.18개 |
-| 하루 이동시간 (추정) | 13.7분 | 15.3분 |
-| 결제 금액 | 139,713원 | 112,032원 |
+| 할인액 | **87,032원** | 66,811원 |
+| 할인율 | 38.3% | 37.4% |
+| 숙박으로 채운 밤 | **73.4%** | 24.7% |
+| 체험·이용권이 있는 날 | 76.5% | **86.8%** |
+| 매물 수 | 2.55개 | 3.12개 |
+| 하루 이동시간 (추정) | 10.9분 | 14.8분 |
+| 결제 금액 | 140,821원 | 111,716원 |
 
-조합 엔진은 할인액이 28% 크고 숙박을 훨씬 많이 채우지만, 일정이 있는 날은 싼 순서보다 적다. 가격과 할인율을 지어낸 매물이라 실제 서비스의 할인액으로 볼 수는 없다.
+조합 엔진은 할인액이 30% 크고 숙박을 훨씬 많이 채우지만, 일정이 있는 날은 싼 순서보다 적다. 가격과 할인율을 지어낸 매물이라 실제 서비스의 할인액으로 볼 수는 없다.
 
 ## 코드 위치
 
@@ -470,7 +480,7 @@ cd backend
 | `course` | 추천 API, 후보 조회, 조건 완화 |
 | `course/engine` | 조합 탐색, 점수, 다양성 선택 |
 | `course/travel`, `course/filler`, `course/cache` | 이동시간 검증, 주변 장소, 추천 캐시 |
-| `external` | 카카오모빌리티, TourAPI 호출 |
+| `external` | 카카오모빌리티, 카카오 로컬(장소 검색), TourAPI 호출 |
 | `course/saved` | 코스 저장·조회·삭제 |
 | `eval` | 변환 정확도, 추천 품질, LLM 실패 상황 측정. `eval` 프로필로 실행할 때만 동작 |
 | `region`, `condition` | 지역 목록, 여행 조건, 선호 태그 |
@@ -494,13 +504,15 @@ Java, Spring Boot, MyBatis, Vue 버전과 DB 테이블 구조는 바꾸지 않�
 
 ## 기존 파일에서 바꾼 부분
 
-팀원이 만든 회원·매물·채팅 코드와 공용 화면, DB, 공용 문서는 바꾸지 않는다. 기존 파일에는 아래 내용을 추가만 했다.
+판매 위치 입력을 빼면 팀원이 만든 회원·매물·채팅 코드와 공용 화면, DB, 공용 문서는 바꾸지 않는다. 기존 파일에는 아래 내용을 추가만 했다.
 
 | 파일 | 추가한 내용 |
 | --- | --- |
 | `backend/build.gradle` | 위 라이브러리 |
 | `application.properties`, `.env.example` | 추천 설정과 키 항목 |
 | `frontend/src/App.vue` | `#/courses`와 `#/courses/saved` 화면 연결 (4줄) |
+| `ProductCreateRequest`, `ProductService`, `ProductMapper.xml` | 매물을 등록할 때 이용 장소(지역, 좌표) 저장. 선택 입력이라 없어도 등록된다 |
+| `frontend/src/SellListing.vue` | 이용 장소 입력(`LocationPicker.vue`) 연결 |
 
 `PreviewTab.vue`에는 코스 준비 화면이 남아 있지만 위 화면이 먼저 연결되어 표시되지 않는다.
 
@@ -529,14 +541,13 @@ LLM 실패를 확인하려면 호출의 일부를 일부러 실패시킬 수 있
 
 ## 다른 기능과 맞출 점
 
-- **매물 등록**: 지역과 좌표가 없는 매물은 추천에서 제외된다. 현재 판매하기 화면에는 위치 입력이 없어 새로 등록한 매물이 추천되지 않는다.
+- **매물 등록**: 지역과 좌표가 없는 매물은 추천에서 제외된다. 판매하기 화면에서 이용 장소를 고르면 추천에 나온다. 매물을 수정할 때는 장소를 바꿀 수 없다.
 - **지역 코드**: `products.region`과 `data/regions.json`이 같은 값을 쓴다. 지역을 추가하면 `frontend/src/courseOptions.js`도 함께 바꾼다.
 - **거래**: 매물의 상태나 가격을 바꿀 때 지금처럼 `products.version`을 올리면 추천에 바로 반영된다. 추천 쪽에 따로 알릴 필요는 없다.
 - **구매 직전 확인**: 추천 응답의 매물 `version`을 `products.version`과 비교하면 추천 이후 바뀐 매물을 찾을 수 있다.
 
 ## 남은 작업
 
-- [ ] 판매하기 화면의 위치 입력 (매물 담당과 협의)
+- [ ] 이용 장소 입력을 매물 담당과 확인하고, 매물 수정 화면에도 추가
 - [ ] 실제 사용자 문장을 모아 정확도 다시 측정 (`eval/parse_cases.jsonl`에 추가)
-- [ ] 실제 문장에서도 정확도가 유지되면 `rule-first`를 기본으로 바꾸기
 - [ ] 요일 계산과 `1박당` 예산을 보완한 `parse_v3`. 지금 문장에 맞추지 않도록 새로 모은 문장으로 비교한다

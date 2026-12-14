@@ -2,7 +2,9 @@ package com.tripit.course;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.everyItem;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -38,7 +40,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 /** LLM이 모두 실패하는 상태에서 전체 흐름과 잘못된 요청을 확인한다 (H2). */
-@SpringBootTest(properties = "tripit.llm.fault-injection.failure-rate=1.0")
+@SpringBootTest(properties = {"tripit.llm.fault-injection.failure-rate=1.0", "tripit.ai.parse.strategy=full-fallback"})
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class CourseApiEdgeCaseTest {
@@ -227,6 +229,89 @@ class CourseApiEdgeCaseTest {
         String requestId = read(send("edge", "/api/courses/recommend", conditions(day1, day1, 2, 100_000)), "$.requestId");
         String text = read(send("edge", "/api/courses/reasons", "{\"requestId\": \"%s\"}".formatted(requestId)), "$.reasons[0].text");
         assertThat(text).contains("강릉 당일").doesNotContain("%").doesNotContain("원가");
+    }
+
+    @Test
+    void 내가_올린_매물은_나에게만_추천하지_않는다() throws Exception {
+        long mine = jdbc.queryForObject("SELECT MIN(id) FROM products", Long.class);
+        jdbc.update("UPDATE products SET seller_id = (SELECT id FROM members WHERE login_id = 'edge') WHERE id = ?", mine);
+        addMember("other", "ACTIVE");
+        String body = conditions(day1, day1, 2, 100_000);
+
+        // 다른 회원의 추천이 캐시된 뒤에도 섞이지 않는다
+        send("other", "/api/courses/recommend", body)
+                .andExpect(jsonPath("$.courses[*].items[*].productId", hasItem((int) mine)));
+        send("edge", "/api/courses/recommend", body).andExpect(jsonPath("$.courses").isNotEmpty())
+                .andExpect(jsonPath("$.courses[*].items[*].productId", not(hasItem((int) mine))));
+    }
+
+    @Test
+    void 매물_하나를_바꾸면_이유도_바뀌고_바꾼_코스가_저장된다() throws Exception {
+        // 하루에 두 개까지 담으므로 하나를 지우고, 오전 10시와 겹치는 매물을 하나 더 만든다
+        jdbc.update("DELETE FROM products WHERE title = '체험 2'");
+        jdbc.update("""
+                INSERT INTO products (title, type, region, price, original_price, usage_start_at, usage_end_at,
+                                      capacity, latitude, longitude, status, sale_ends_at, created_at)
+                SELECT '새 체험', type, region, 25000, 40000, usage_start_at, usage_end_at,
+                       capacity, latitude, longitude, status, sale_ends_at, created_at
+                FROM products WHERE title = '체험 0'
+                """);
+        ResultActions recommended = send("edge", "/api/courses/recommend", conditions(day1, day1, 2, 100_000));
+        String requestId = read(recommended, "$.requestId");
+        send("edge", "/api/courses/reasons", "{\"requestId\": \"%s\"}".formatted(requestId));
+        List<Integer> ids = JsonPath.read(recommended.andReturn().getResponse().getContentAsString(), "$.courses[0].items[*].productId");
+        long first = jdbc.queryForObject("SELECT id FROM products WHERE title = '체험 0'", Long.class);
+        long other = jdbc.queryForObject("SELECT id FROM products WHERE title = '새 체험'", Long.class);
+        long from = ids.contains((int) first) ? first : other;
+        long to = from == first ? other : first;
+        assertThat(ids).contains((int) from);
+
+        String replace = "{\"requestId\": \"%s\", \"rank\": 1, \"productId\": %d, \"excludedProductIds\": [%s]}";
+        ResultActions changed = send("edge", "/api/courses/replace", replace.formatted(requestId, from, from));
+        changed.andExpect(status().isOk())
+                .andExpect(jsonPath("$.course.rank").value(1))
+                .andExpect(jsonPath("$.course.items.length()").value(ids.size()))
+                .andExpect(jsonPath("$.course.items[*].productId", hasItem((int) to)))
+                .andExpect(jsonPath("$.course.items[*].productId", not(hasItem((int) from))));
+
+        String id = read(send("edge", "/api/courses", "{\"requestId\": \"%s\", \"rank\": 1}".formatted(requestId)), "$.id");
+        mvc.perform(get("/api/courses/" + id).with(user("edge")))
+                .andExpect(jsonPath("$.reason").value(read(changed, "$.reason")))
+                .andExpect(jsonPath("$.totalPrice").value(Integer.parseInt(read(changed, "$.course.totalPrice"))))
+                .andExpect(jsonPath("$.items[*].productId", hasItem((int) to)));
+
+        // 이미 본 것을 빼면 더 없다. 코스에 없는 매물, 만료된 추천, 팔린 매물은 바꿀 수 없다
+        send("edge", "/api/courses/replace", replace.formatted(requestId, to, from + ", " + to))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("REPLACEMENT_NOT_FOUND"));
+        send("edge", "/api/courses/replace", replace.formatted(requestId, from, "")).andExpect(status().isBadRequest());
+        send("edge", "/api/courses/replace", replace.formatted("none", to, ""))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("RECOMMEND_RESULT_NOT_FOUND"));
+        jdbc.update("UPDATE products SET status = 'STOPPED' WHERE id = ?", to);
+        send("edge", "/api/courses/replace", replace.formatted(requestId, to, ""))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("COURSE_CHANGED"));
+    }
+
+    @Test
+    void 이용_장소를_고른_새_매물만_추천에_나온다() throws Exception {
+        jdbc.update("DELETE FROM products");
+        // 매물 등록 SQL이 쓰는 MySQL 함수가 H2에는 없다
+        jdbc.execute("CREATE ALIAS IF NOT EXISTS UTC_TIMESTAMP FOR \"com.tripit.support.TestFixtures.utcTimestamp\"");
+        String product = """
+                {"title": "%s", "type": "EXPERIENCE", "price": 20000, "capacity": 4, "usageStartAt": "%sT10:00:00+09:00",
+                 "usageEndAt": "%sT12:00:00+09:00", "saleEndsAt": "%sT09:00:00+09:00"%s}
+                """;
+        String location = ", \"region\": \"GANGNEUNG\", \"latitude\": 37.79, \"longitude\": 128.91, \"regionName\": \"가짜\"";
+        send("edge", "/api/products", product.formatted("장소 없음", day1, day1, day1, "")).andExpect(status().isCreated());
+        send("edge", "/api/products", product.formatted("장소 있음", day1, day1, day1, location)).andExpect(status().isCreated());
+        for (String wrong : List.of(", \"region\": \"GANGNEUNG\"", location.replace("GANGNEUNG", "TOKYO"), location.replace("37.79", "0"))) {
+            send("edge", "/api/products", product.formatted("잘못된 장소", day1, day1, day1, wrong)).andExpect(status().isBadRequest());
+        }
+
+        assertThat(jdbc.queryForObject("SELECT region_name FROM products WHERE title = '장소 있음'", String.class)).isEqualTo("강릉");
+        addMember("other", "ACTIVE");
+        send("other", "/api/courses/recommend", conditions(day1, day1, 2, 100_000))
+                .andExpect(jsonPath("$.courses.length()").value(1))
+                .andExpect(jsonPath("$.courses[0].items[0].title").value("장소 있음"));
     }
 
     @Test
