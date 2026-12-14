@@ -134,6 +134,27 @@ class CourseApiEdgeCaseTest {
     }
 
     @Test
+    void 이어서_말하면_이전_조건을_유지한_채_고친다() throws Exception {
+        String previous = "{\"startDate\": \"%s\", \"endDate\": \"%s\", \"people\": 2, \"budget\": null, \"region\": \"GANGNEUNG\"}"
+                .formatted(day1, day1);
+        send("edge", "/api/courses/parse", "{\"sentence\": \"예산은 40만 원\", \"previousConditions\": %s}".formatted(previous))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.missingFields").isEmpty())
+                .andExpect(jsonPath("$.conditions.budget").value(400_000))
+                .andExpect(jsonPath("$.conditions.people").value(2))
+                .andExpect(jsonPath("$.conditions.region").value("GANGNEUNG"))
+                .andExpect(jsonPath("$.conditions.startDate").value(day1.toString()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"문자열\"", "{\"startDate\": \"내일\"}", "{\"productTypes\": [\"HOTEL\"]}", "{\"productTypes\": [null]}",
+            "{\"preferences\": [null]}", "{\"people\": \"둘\"}"})
+    void 이전_조건의_형식이_틀리면_400이다(String previous) throws Exception {
+        send("edge", "/api/courses/parse", "{\"sentence\": \"셋이요\", \"previousConditions\": %s}".formatted(previous))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void 문장은_500자까지_받는다() throws Exception {
         send("edge", "/api/courses/parse", "{\"sentence\": \"%s\"}".formatted("가".repeat(500))).andExpect(status().isOk());
         send("edge", "/api/courses/parse", "{\"sentence\": \"%s\"}".formatted("가".repeat(501))).andExpect(status().isBadRequest());

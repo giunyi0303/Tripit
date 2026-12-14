@@ -4,12 +4,15 @@ import com.tripit.ai.log.AiCallLog;
 import com.tripit.ai.log.AiCallLogger;
 import com.tripit.ai.log.CallType;
 import com.tripit.common.cache.CacheStore;
+import com.tripit.condition.CourseConditions;
+import com.tripit.condition.PreferenceTagRegistry;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -24,7 +27,11 @@ import org.springframework.stereotype.Service;
 @Service
 public class ConditionParseService {
 
+    private static final CourseConditions EMPTY = new CourseConditions(null, null, null, null, null, null, null, null);
+
     private final LlmConditionParser llmParser;
+    private final ConditionValidator validator;
+    private final PreferenceTagRegistry preferenceTags;
     private final ConditionResolver resolver;
     private final SentenceNormalizer normalizer;
     private final CacheStore<String, ParseResult> cache;
@@ -34,8 +41,11 @@ public class ConditionParseService {
 
     public ConditionParseService(LlmConditionParser llmParser, ConditionResolver resolver,
                                  SentenceNormalizer normalizer, CacheStore<String, ParseResult> parseCache,
-                                 AiCallLogger callLogger, ParseProperties props, Clock clock) {
+                                 AiCallLogger callLogger, ParseProperties props, Clock clock,
+                                 ConditionValidator validator, PreferenceTagRegistry preferenceTags) {
         this.llmParser = llmParser;
+        this.validator = validator;
+        this.preferenceTags = preferenceTags;
         this.resolver = resolver;
         this.normalizer = normalizer;
         this.cache = parseCache;
@@ -45,11 +55,17 @@ public class ConditionParseService {
     }
 
     public ParseResult parse(String sentence, Long memberId) {
+        return parse(sentence, null, memberId);
+    }
+
+    /** @param previousConditions 이어서 고칠 조건. 이번 문장에서 말한 필드만 바꾼다. 새 문장이면 null */
+    public ParseResult parse(String sentence, CourseConditions previousConditions, Long memberId) {
         long started = System.nanoTime();
         String requestId = "parse-" + UUID.randomUUID().toString().substring(0, 8);
         LocalDate today = LocalDate.now(clock);
-        String version = props.promptVersion();
-        String cacheKey = cacheKey(version, today, sentence);
+        CourseConditions previous = usable(previousConditions, today);
+        String version = previous == null ? props.promptVersion() : props.editPromptVersion();
+        String cacheKey = cacheKey(version, today, sentence) + (previous == null ? "" : ":" + previous);
 
         Optional<ParseResult> cached = cache.get(cacheKey);
         if (cached.isPresent()) {
@@ -60,8 +76,8 @@ public class ConditionParseService {
             return cached.get();
         }
 
-        ConditionResolver.Resolution resolution = resolver.resolve(sentence, today, props.strategy(),
-                () -> llmParser.parseWithRetry(sentence, today, version));
+        ConditionResolver.Resolution resolution = resolver.resolve(sentence, today, previous, props.strategy(),
+                () -> llmParser.parseWithRetry(sentence, today, version, previous));
         ParseResult result = ParseResult.of(resolution.conditions(), resolution.fallback(), version);
         List<ParseAttempt> attempts = resolution.attempts();
         if (attempts.isEmpty()) {
@@ -98,6 +114,27 @@ public class ConditionParseService {
         // 두 행의 지연을 더하면 사용자가 기다린 시간이다
         record(logBuilder.latencyMs(Math.max(0, elapsedMs(started) - firstLatencyMs)));
         return result;
+    }
+
+    /**
+     * 이전 조건은 화면에서 온 값이라 그대로 믿지 않는다. 허용 범위를 벗어난 값과 모르는 태그는 지우고,
+     * 남은 것이 없으면 새 문장으로 본다.
+     */
+    private CourseConditions usable(CourseConditions previous, LocalDate today) {
+        if (previous == null) {
+            return null;
+        }
+        Set<String> invalid = validator.invalidFields(previous, today);
+        boolean badDates = invalid.contains("startDate");
+        CourseConditions usable = new CourseConditions(
+                badDates ? null : previous.startDate(), badDates ? null : previous.endDate(),
+                invalid.contains("people") ? null : previous.people(),
+                invalid.contains("budget") ? null : previous.budget(),
+                invalid.contains("region") ? null : previous.region(),
+                previous.productTypes().stream().distinct().toList(),
+                previous.preferences().stream().filter(preferenceTags.allTags()::contains).distinct().toList(),
+                invalid.contains("flexibleDays") ? 0 : previous.flexibleDays());
+        return usable.equals(EMPTY) ? null : usable;
     }
 
     /**

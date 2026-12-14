@@ -6,6 +6,8 @@ package com.tripit.ai.llm;
 public enum LlmTask {
     /** 자연어 → 조건 JSON */
     PARSE,
+    /** 이전 조건 + 후속 문장 → 바꿀 필드만 담은 JSON */
+    EDIT,
     /** 코스 데이터 → 추천 이유 문장 */
     REASON
 }

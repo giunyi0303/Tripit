@@ -36,6 +36,8 @@ public class EvalRunner implements ApplicationRunner {
     private static final long SEED = 7;
     private static final double FAILURE_RATE = 0.3;
     private static final int RETRY_REPEAT = 3;
+    /** parse_v2는 이전 조건을 넘기지 않던 방식이다. */
+    private static final List<String> EDIT_VERSIONS = List.of("parse_v2", "rule", "parse_edit_v1");
 
     private final ParseEvaluator parseEvaluator;
     private final QualityEvaluator qualityEvaluator;
@@ -52,15 +54,17 @@ public class EvalRunner implements ApplicationRunner {
     private final Resource casesFile;
     private final Resource retryCasesFile;
     private final Resource newCasesFile;
+    private final Resource editCasesFile;
 
     public EvalRunner(ParseEvaluator parseEvaluator, QualityEvaluator qualityEvaluator, FlowEvaluator flowEvaluator,
                       RetryEvaluator retryEvaluator, StrategyEvaluator strategyEvaluator, EvalMapper mapper, ObjectMapper objectMapper, ApplicationContext context, Clock clock,
-                      @Value("${tripit.eval.targets:parse,retry,quality,flow}") List<String> targets,
+                      @Value("${tripit.eval.targets:parse,edit,retry,quality,flow}") List<String> targets,
                       @Value("${tripit.eval.versions:rule,parse_v1,parse_v2}") List<String> versions,
                       @Value("${tripit.eval.scenarios:100}") int scenarios,
                       @Value("${tripit.eval.cases:classpath:eval/parse_cases.jsonl}") Resource casesFile,
                       @Value("${tripit.eval.retry-cases:classpath:eval/retry_cases.jsonl}") Resource retryCasesFile,
-                      @Value("${tripit.eval.new-cases:classpath:eval/strategy_cases.jsonl}") Resource newCasesFile) {
+                      @Value("${tripit.eval.new-cases:classpath:eval/strategy_cases.jsonl}") Resource newCasesFile,
+                      @Value("${tripit.eval.edit-cases:classpath:eval/edit_cases.jsonl}") Resource editCasesFile) {
         this.parseEvaluator = parseEvaluator;
         this.qualityEvaluator = qualityEvaluator;
         this.flowEvaluator = flowEvaluator;
@@ -76,6 +80,7 @@ public class EvalRunner implements ApplicationRunner {
         this.casesFile = casesFile;
         this.retryCasesFile = retryCasesFile;
         this.newCasesFile = newCasesFile;
+        this.editCasesFile = editCasesFile;
     }
 
     @Override
@@ -92,6 +97,14 @@ public class EvalRunner implements ApplicationRunner {
                 ParseReport report = parseEvaluator.run(version, cases);
                 save(report, startedAt);
                 out.append(report.toTable()).append('\n');
+            }
+        }
+        if (targets.contains("edit")) {
+            List<EvalCase> editCases = EvalCase.load(editCasesFile, objectMapper);
+            for (String version : EDIT_VERSIONS) {
+                ParseReport report = parseEvaluator.run(version, editCases);
+                save(report, startedAt);
+                out.append("이어서 고치기 ").append(report.toTable()).append('\n');
             }
         }
         if (targets.contains("retry")) {
@@ -127,6 +140,9 @@ public class EvalRunner implements ApplicationRunner {
             EvalCase c = r.evalCase();
             Map<String, Object> expected = new LinkedHashMap<>();
             expected.put("baseDate", c.baseDate());
+            if (c.previous() != null) {
+                expected.put("previousConditions", c.previous());
+            }
             expected.put("conditions", c.expected());
             String expectedJson = objectMapper.writeValueAsString(expected);
             mapper.insertCaseIfAbsent(c.sentence(), expectedJson, c.ambiguous(), c.source());

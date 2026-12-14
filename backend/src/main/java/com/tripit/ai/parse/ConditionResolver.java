@@ -20,13 +20,15 @@ public class ConditionResolver {
     private static final List<String> DATES = List.of("startDate", "endDate");
 
     private final RuleConditionParser ruleParser;
+    private final RuleConditionEditor ruleEditor;
     private final RuleCertainty certainty;
     private final ConditionValidator validator;
     private final ObjectMapper objectMapper;
 
-    public ConditionResolver(RuleConditionParser ruleParser, RuleCertainty certainty, ConditionValidator validator,
-                             ObjectMapper objectMapper) {
+    public ConditionResolver(RuleConditionParser ruleParser, RuleConditionEditor ruleEditor, RuleCertainty certainty,
+                             ConditionValidator validator, ObjectMapper objectMapper) {
         this.ruleParser = ruleParser;
+        this.ruleEditor = ruleEditor;
         this.certainty = certainty;
         this.validator = validator;
         this.objectMapper = objectMapper;
@@ -51,9 +53,18 @@ public class ConditionResolver {
         }
     }
 
-    /** @param llm LLM 호출. 필요할 때만 한 번 실행한다 */
     public Resolution resolve(String sentence, LocalDate today, ParseStrategy strategy, Supplier<List<ParseAttempt>> llm) {
-        if (strategy == ParseStrategy.RULE_FIRST) {
+        return resolve(sentence, today, null, strategy, llm);
+    }
+
+    /**
+     * @param previous 이어서 고칠 이전 조건. 새 문장이면 null
+     * @param llm LLM 호출. 필요할 때만 한 번 실행한다
+     */
+    public Resolution resolve(String sentence, LocalDate today, CourseConditions previous, ParseStrategy strategy,
+                              Supplier<List<ParseAttempt>> llm) {
+        // 고치는 말은 짧고 앞뒤를 함께 읽어야 해서 규칙만으로 확실하다고 보지 않는다
+        if (strategy == ParseStrategy.RULE_FIRST && previous == null) {
             CourseConditions rule = ruleParser.parseConditions(sentence, today);
             if (certainty.isCertain(sentence, rule, today)) {
                 return new Resolution(rule, Source.RULE_ONLY, List.of());
@@ -64,7 +75,8 @@ public class ConditionResolver {
         if (last.success()) {
             return new Resolution(last.conditions(), Source.LLM, attempts);
         }
-        CourseConditions rule = ruleParser.parseConditions(sentence, today);
+        CourseConditions rule = previous == null ? ruleParser.parseConditions(sentence, today)
+                : ruleEditor.edit(sentence, today, previous);
         if (strategy == ParseStrategy.FIELD_MERGE) {
             // 다시 요청한 호출이 시간 초과여도 첫 답의 통과한 필드는 쓸 수 있다
             for (int i = attempts.size() - 1; i >= 0; i--) {

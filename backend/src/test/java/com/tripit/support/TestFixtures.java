@@ -2,6 +2,9 @@ package com.tripit.support;
 
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
+import com.tripit.ai.parse.ConditionValidator;
+import com.tripit.ai.parse.RuleConditionEditor;
+import com.tripit.ai.parse.RuleConditionParser;
 import com.tripit.common.cache.CaffeineCacheStore;
 import com.tripit.condition.PreferenceTagRegistry;
 import com.tripit.condition.ProductType;
@@ -37,6 +40,10 @@ public final class TestFixtures {
     public static final ObjectMapper OBJECT_MAPPER = JsonMapper.builder().build();
     public static final RegionRegistry REGIONS = new RegionRegistry(OBJECT_MAPPER);
     public static final PreferenceTagRegistry PREFERENCE_TAGS = new PreferenceTagRegistry(OBJECT_MAPPER);
+
+    public static final RuleConditionParser RULE_PARSER = new RuleConditionParser(REGIONS, PREFERENCE_TAGS);
+    public static final RuleConditionEditor RULE_EDITOR =
+            new RuleConditionEditor(RULE_PARSER, REGIONS, PREFERENCE_TAGS, new ConditionValidator(REGIONS, 14));
 
     private static final AtomicLong IDS = new AtomicLong(1000);
 

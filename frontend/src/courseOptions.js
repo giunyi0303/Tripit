@@ -6,7 +6,15 @@ export const regions = {
 };
 export const preferenceTags = ['바다', '산', '맛집', '카페', '온천', '야경', '캠핑', '힐링', '역사', '쇼핑', '축제'];
 export const productTypes = { STAY: '숙박권', EXPERIENCE: '체험권', TICKET: '이용권' };
-export const fieldLabels = { startDate: '출발 날짜', endDate: '종료 날짜', people: '여행 인원', budget: '예산' };
+export const fieldLabels = {
+  startDate: '출발 날짜', endDate: '종료 날짜', people: '여행 인원', budget: '예산',
+  region: '지역', productTypes: '상품 유형', preferences: '선호', flexibleDays: '날짜 조정',
+};
+// 두 조건에서 값이 다른 필드. 목록은 순서를 따지지 않는다.
+export function changedFields(before, after) {
+  const plain = value => Array.isArray(value) ? [...value].sort().join() : String(value ?? '');
+  return Object.keys(fieldLabels).filter(field => plain(before[field]) !== plain(after[field]));
+}
 // 바로 앞 장소에서 걸리는 시간. 그날 첫 장소는 전날 밤 숙소에서 출발한다.
 export function travelLabel(entry, firstOfDay) {
   const minutes = entry.travelMinutesFromPrev;

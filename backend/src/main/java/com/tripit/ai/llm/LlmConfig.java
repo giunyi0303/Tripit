@@ -1,6 +1,7 @@
 package com.tripit.ai.llm;
 
 import tools.jackson.databind.ObjectMapper;
+import com.tripit.ai.parse.RuleConditionEditor;
 import com.tripit.ai.parse.RuleConditionParser;
 import java.time.Clock;
 import java.util.Random;
@@ -13,10 +14,11 @@ import org.springframework.context.annotation.Configuration;
 public class LlmConfig {
 
     @Bean
-    public LlmClient llmClient(LlmProperties props, ObjectMapper objectMapper, RuleConditionParser ruleParser, Clock clock) {
+    public LlmClient llmClient(LlmProperties props, ObjectMapper objectMapper, RuleConditionParser ruleParser,
+                               RuleConditionEditor ruleEditor, Clock clock) {
         LlmClient client = switch (props.provider()) {
             case "openai" -> new OpenAiCompatibleLlmClient(props.openai(), objectMapper);
-            case "mock" -> new MockLlmClient(ruleParser, objectMapper, clock, props.mock(), new Random());
+            case "mock" -> new MockLlmClient(ruleParser, ruleEditor, objectMapper, clock, props.mock(), new Random());
             default -> throw new IllegalStateException("지원하지 않는 tripit.llm.provider: " + props.provider());
         };
         log.info("LLM provider={} model={}", props.provider(),

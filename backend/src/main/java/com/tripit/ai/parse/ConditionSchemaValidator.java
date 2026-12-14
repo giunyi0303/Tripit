@@ -23,12 +23,22 @@ import org.springframework.stereotype.Component;
 public class ConditionSchemaValidator {
 
     private static final String SCHEMA_PATH = "schema/parse-output.schema.json";
+    /** 이전 조건을 고칠 때의 출력. 바꿀 필드만 있으면 되므로 필수 필드가 없다. */
+    private static final String EDIT_SCHEMA_PATH = "schema/parse-edit-output.schema.json";
 
     private final String schemaText;
     private final Schema schema;
 
     public ConditionSchemaValidator() {
-        try (InputStream in = new ClassPathResource(SCHEMA_PATH).getInputStream()) {
+        this(SCHEMA_PATH);
+    }
+
+    static ConditionSchemaValidator forEdit() {
+        return new ConditionSchemaValidator(EDIT_SCHEMA_PATH);
+    }
+
+    private ConditionSchemaValidator(String path) {
+        try (InputStream in = new ClassPathResource(path).getInputStream()) {
             this.schemaText = new String(in.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new UncheckedIOException(e);

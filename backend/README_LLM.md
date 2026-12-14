@@ -28,6 +28,7 @@
 | 기능 | 상태 |
 | --- | --- |
 | 문장 → 조건 변환 | 구현, GMS `gpt-4.1-mini` 실제 호출 확인 |
+| 이어서 말해 조건 고치기 | 구현, GMS 실제 호출 확인 |
 | 매물 조합 코스 추천 | 구현, MySQL 확인 |
 | 추천 이유 생성 | 구현, GMS 실제 호출 확인 |
 | 이동시간 (카카오모빌리티) | 구현, 실제 호출 확인 |
@@ -39,8 +40,10 @@
 
 ```text
 문장 입력 ── POST /api/courses/parse
-              LLM → 스키마 검증 → 업무 규칙 검증 ─ 실패 → 규칙 파서
-    ↓ 조건 확인·수정 (폼에 직접 입력해도 된다)
+              LLM → 스키마 검증 → 업무 규칙 검증
+                ├ 검증에 걸림 → 걸린 이유를 알려 주고 한 번 다시 요청
+                └ 그래도 실패 → 규칙 파서
+    ↓ 조건 확인·수정 (이어서 말하거나 폼에 직접 입력)
 추천 요청 ── POST /api/courses/recommend
               매물 후보 조회 → 조합·점수 계산 → (없으면 조건 완화)
               → 이동시간 검증 → 주변 장소 채우기
@@ -60,7 +63,7 @@
 
 | 메서드와 경로 | 요청 본문 | 성공 응답 |
 | --- | --- | --- |
-| `POST /api/courses/parse` | `sentence` (500자 이하) | `200`, `conditions`, `missingFields`, `fallback`, `promptVersion` |
+| `POST /api/courses/parse` | `sentence` (500자 이하), `previousConditions` (선택) | `200`, `conditions`, `missingFields`, `fallback`, `promptVersion` |
 | `POST /api/courses/recommend` | 아래 조건 | `200`, `requestId`, `courses`, `fallback`, `relaxed`, `nextAction` |
 | `POST /api/courses/reasons` | `requestId` | `200`, `requestId`, `promptVersion`, `reasons` (`rank`, `text`, `reasonSource`) |
 | `POST /api/courses` | `requestId`, `rank` | `201`, `id` |
@@ -68,7 +71,7 @@
 | `GET /api/courses/{id}` | 없음 | `200`, 코스 정보와 `reason`, `items`, `fillers` |
 | `DELETE /api/courses/{id}` | 없음 | `204` |
 
-`recommend`의 요청 본문은 다음과 같다.
+`recommend`의 요청 본문은 다음과 같다. `previousConditions`도 같은 형식이며 모르는 값은 `null`로 둔다.
 
 ```json
 {
@@ -89,8 +92,6 @@
 - 조건에 맞는 코스가 없으면 날짜 ±1일, 가까운 지역, 예산 +10% 순으로 넓히고 적용한 항목을 `relaxed`에 담는다. 그래도 없으면 `courses`가 비고 `nextAction`은 `WRITE_WANTED_POST`다.
 - 추천 결과는 1시간 보관한다. 지난 `requestId`로 이유를 요청하거나 저장하면 `404 RECOMMEND_RESULT_NOT_FOUND`다.
 - 저장한 코스가 없거나 다른 회원의 코스면 조회와 삭제 모두 `404 COURSE_NOT_FOUND`다.
-
-## 양도 요청 게시판
 
 ## LLM 사용 원칙
 
@@ -146,7 +147,10 @@ DELETE p FROM products p JOIN members m ON m.id = p.seller_id WHERE m.login_id I
 2. 기준일, 지역 목록, 선호 태그, JSON 스키마를 프롬프트에 넣어 LLM을 호출한다.
 3. JSON 스키마로 형식을 검증한다.
 4. 과거 날짜, 14박 초과, 인원 범위, 없는 지역 코드 같은 업무 규칙을 검증한다.
-5. 하나라도 실패하면 규칙 파서(`RuleConditionParser`) 결과로 대체하고 `fallback=true`로 알린다.
+5. 3, 4번에 걸리면 걸린 이유(`endDate가 startDate보다 앞섬`)와 이전 답을 보내 한 번만 다시 요청한다.
+6. 그래도 실패하거나, 시간이 1.5초도 남지 않았거나, 호출 자체가 실패하면 규칙 파서(`RuleConditionParser`)를 쓰고 `fallback=true`로 알린다.
+
+`15명이서`처럼 사용자가 말한 값이 허용 범위를 벗어난 경우, 다시 요청할 때 다른 값을 지어내지 않고 비우게 한다. 비운 값은 사용자에게 다시 묻는다.
 
 규칙 파서는 `20일`처럼 월 없이 쓴 날짜를 다음으로 돌아오는 날로 읽는다. 확신할 수 없는 표현은 비워 두고 사용자가 입력하게 한다.
 
@@ -156,10 +160,44 @@ DELETE p FROM products p JOIN members m ON m.id = p.seller_id WHERE m.login_id I
 | --- | --- |
 | 프롬프트 | `prompts/parse_v2.txt` (`tripit.ai.parse.prompt-version`) |
 | 응답 스키마 | `schema/parse-output.schema.json` |
-| 응답 제한 시간 | 6초 (`tripit.ai.parse.timeout`) |
+| 다시 요청 프롬프트 | `prompts/parse_retry_v1.txt` (`tripit.ai.parse.retry-prompt-version`) |
+| 응답 제한 시간 | 다시 요청까지 합쳐 6초 (`tripit.ai.parse.timeout`) |
+| 다시 요청할 최소 시간 | 1.5초 (`tripit.ai.parse.retry-min-time`). 제한 시간보다 길게 두면 다시 요청하지 않는다 |
+| 규칙 파서와 합치는 방식 | `full-fallback` (`tripit.ai.parse.strategy`) |
 | 연결 제한 시간 | 3초 (`tripit.llm.openai.connect-timeout`, 추천 이유에도 적용) |
 
 응답 제한은 처음에 3초였지만 GMS를 거친 실제 호출이 1.5~4.1초 걸려 6초로 늘렸다. 연결 제한은 1초일 때 서버 시작 후 첫 호출이 실패한 적이 있어 3초로 늘렸고, 이후 서버를 4번 새로 켜서 8회 호출한 결과 모두 성공했다(2026-12-14).
+
+### 규칙 파서와 합치는 방식
+
+`tripit.ai.parse.strategy`로 바꾼다. 비교 결과는 [측정 결과](#규칙-파서와-합치는-방식-비교)에 있다.
+
+| 값 | 동작 |
+| --- | --- |
+| `full-fallback` (기본) | LLM이 실패하면 규칙 파서 결과를 통째로 쓴다 |
+| `field-merge` | 검증에 걸린 필드만 규칙 파서 값으로 바꾸고 나머지는 LLM 값을 쓴다. 시작일과 종료일은 함께 바꾼다. 답을 받지 못했으면 통째로 쓴다 |
+| `rule-first` | 규칙 파서가 확실하게 읽은 문장은 LLM을 부르지 않는다. 그 밖에는 `full-fallback`과 같다 |
+
+`rule-first`는 필수 값과 지역이 모두 있고, 인원과 금액이 하나씩만 나오고, `말고`·`빼고`·`정도`·`출발`처럼 앞뒤를 함께 읽어야 하는 말이 없을 때만 확실하다고 본다(`RuleCertainty`).
+
+### 이어서 말해 조건 고치기
+
+`previousConditions`를 함께 보내면 이번 문장에서 말한 조건만 바꾼다.
+
+```json
+{
+  "sentence": "예산은 40만으로 하고 하루 더 있을래",
+  "previousConditions": { "startDate": "2026-12-26", "endDate": "2026-12-27", "people": 2, "budget": 300000, "region": "GANGNEUNG" }
+}
+```
+
+- LLM은 **바꿀 필드만** 출력하고 서버가 이전 조건에 덮어쓴다. 전체를 다시 쓰게 하면 말하지 않은 값이 달라질 수 있기 때문이다. 프롬프트는 `prompts/parse_edit_v1.txt`, 응답 스키마는 `schema/parse-edit-output.schema.json`이다.
+- `하루 더`, `한 명 늘었어`, `10만 원 더`처럼 이전 값이 필요한 말도 계산한다. 시작일만 바꾸면 박 수를 유지한다.
+- `날짜 다시 정할래`처럼 새 값이 없으면 비워서 다시 묻는다. `처음부터 다시`라고 하면 이전 조건을 버린다.
+- 검증과 다시 요청은 새 문장과 같다. LLM이 실패하면 `RuleConditionEditor`가 같은 방식으로 고친다. `rule-first`여도 고치는 말은 LLM에 맡긴다.
+- 이전 조건은 화면에서 온 값이라 허용 범위를 벗어난 값과 모르는 태그를 지우고 쓴다.
+
+화면은 폼에 값이 하나라도 있으면 그 값을 `previousConditions`로 보낸다. 손으로 고친 값도 유지되고, `조건 비우기`를 누르면 새로 시작한다.
 
 ## 코스 조합
 
@@ -255,6 +293,7 @@ DB의 UTC 시각은 조회할 때 한국 시간으로 바꿔 계산한다.
 
 | 상황 | 동작 |
 | --- | --- |
+| 문장 변환 답이 검증에 걸림 | 한 번 다시 요청, 그래도 실패하면 규칙 파서 결과 사용 |
 | 문장 변환 LLM 실패·시간 초과 | 규칙 파서 결과 사용 |
 | 추천 이유 LLM 실패·사실 불일치 | 템플릿 문장 사용 |
 | 카카오모빌리티 실패 | 직선거리로 추정 (`travelEstimated=true`) |
@@ -278,7 +317,7 @@ LLM이 실패해도 화면은 계속 동작하므로, 실제 호출 여부는 �
 
 ## 호출 기록
 
-LLM 호출은 `ai_call_logs`에 남는다. 문장 변환은 요청마다, 추천 이유는 코스마다 한 행이다.
+LLM 호출은 `ai_call_logs`에 남는다. 문장 변환은 호출마다, 추천 이유는 코스마다 한 행이다. 테이블은 바꾸지 않았다.
 
 ```sql
 SELECT call_type, model, input_tokens, output_tokens, latency_ms, success, validation_error
@@ -288,7 +327,21 @@ LIMIT 10;
 ```
 
 - `success=1`이면 LLM 결과를 그대로 사용한 것이다. 실패 원인은 `validation_error`에 남는다.
-- `model`이 `mock`이면 모의 응답, `cache`면 캐시 적중, `unknown`이면 응답을 받지 못한 호출이다.
+- `model`이 `mock`이면 모의 응답, `cache`면 캐시 적중, `unknown`이면 응답을 받지 못한 호출, `rule`이면 `rule-first`가 LLM을 부르지 않은 문장이다.
+- 다시 요청한 문장은 같은 `request_id`로 두 행이 남는다. 첫 행은 `success=0`, `fallback=0`이고, 둘째 행의 `prompt_version`은 `parse_v2+parse_retry_v1`이다. 두 행의 `latency_ms`를 더하면 사용자가 기다린 시간이다.
+
+다시 요청해서 살린 수(`rescued`), 규칙 파서로 넘어간 수(`fallback`), 늘어난 시간은 이렇게 센다.
+
+```sql
+SELECT COUNT(DISTINCT request_id) AS requests,
+       SUM(model = 'rule') AS rule_only,
+       SUM(success = 0 AND fallback = 0) AS retried,
+       SUM(prompt_version LIKE '%+parse_retry%' AND success = 1) AS rescued,
+       SUM(fallback) AS fallback,
+       ROUND(AVG(CASE WHEN prompt_version LIKE '%+parse_retry%' THEN latency_ms END)) AS retry_extra_ms
+FROM ai_call_logs
+WHERE call_type = 'PARSE' AND model <> 'cache';
+```
 
 `gpt-4.1-mini` 실제 호출 기준(2026-12-14)이다. 횟수가 적어 참고용으로만 본다.
 
@@ -301,39 +354,81 @@ LIMIT 10;
 
 2026-12-14에 GMS `gpt-4.1-mini`와 시연용 매물 223건으로 쟀다.
 
-> 평가 문장 52개는 실제 사용자에게 받은 것이 아니다. 노션 예시 2개, 직접 쓴 13개, 개발하면서 지어낸 37개다. 정답은 실행하기 전에 정했지만 실제 사용자 문장에서는 수치가 달라질 수 있다.
+> 평가 문장 52개는 실제 사용자에게 받은 것이 아니다. 노션 예시 2개, 직접 쓴 13개, 개발하면서 지어낸 37개다. 아래에서 새로 쓴 100문장(합치는 방식 40, 허용 범위 20, 이어서 고치기 40)도 모두 지어낸 것이다. 정답은 실행하기 전에 정했지만 실제 사용자 문장에서는 수치가 달라질 수 있다.
 
 ```sh
 cd backend
 ./gradlew bootRun --args='--spring.profiles.active=mysql,eval'
 ```
 
-[시연용 매물](#시연용-매물)을 먼저 넣어야 한다. 실제 LLM을 300번 정도 호출하고 10분쯤 걸린다. 결과는 `build/eval`에 텍스트로 남고, 문장 변환 결과는 `eval_cases`와 `eval_results`에도 쌓인다. 일부만 재려면 `--tripit.eval.targets=quality`처럼 `parse`, `quality`, `flow` 중에서 고른다.
+[시연용 매물](#시연용-매물)을 먼저 넣어야 한다. 실제 LLM을 700번 정도 호출하고 25분쯤 걸린다. 결과는 `build/eval`에 텍스트로 남고, 문장 변환 결과는 `eval_cases`와 `eval_results`에도 쌓인다. 일부만 재려면 `--tripit.eval.targets=quality`처럼 `parse`, `edit`(이어서 고치기), `retry`(다시 요청, 합치는 방식), `quality`, `flow` 중에서 고른다.
 
 ### 문장 변환 정확도
 
 | 항목 | 규칙 파서 | `parse_v1` | `parse_v2` (사용 중) |
 | --- | ---: | ---: | ---: |
-| 필드 정확도 | 83.4% → 93.0% | 93.8% | **96.4%** |
-| 8개 필드 모두 일치 | 40.4% → 61.5% | 71.2% | **80.8%** |
+| 필드 정확도 | 83.4% → 94.2% | 93.8% | **96.4%** |
+| 8개 필드 모두 일치 | 40.4% → 69.2% | 71.2% | **80.8%** |
 | 선호 태그 | 100.0% | 84.6% | 96.2% |
 | 평균 응답 시간 | 1ms | 2.6초 | 2.0초 |
 | 평균 토큰 | 0 | 2,021 | 2,618 |
 
-- 규칙 파서의 뒤쪽 값은 이 측정을 보고 월 없는 날짜를 읽게 고친 뒤의 값이다. 같은 문장으로 다시 쟀으므로 실제보다 높을 수 있다. 선호 태그 정답은 규칙 파서의 키워드와 같은 기준이라 규칙 파서에 유리하다.
+- 규칙 파서의 뒤쪽 값은 이 측정을 보고 월 없는 날짜, `내일모레` 등을 읽게 고친 뒤의 값이다. 같은 문장으로 다시 쟀으므로 실제보다 높을 수 있다. 선호 태그 정답은 규칙 파서의 키워드와 같은 기준이라 규칙 파서에 유리하다.
 - `parse_v2`가 자주 틀린 것은 `다음 주 토요일`의 날짜 계산, `1박당 20만 원`에 인원까지 곱하는 경우, 월 없이 쓴 `20일`이다.
+
+### 검증에 걸린 답 다시 요청하기
+
+같은 호출에서 첫 답만 썼을 때와 다시 요청했을 때를 비교했다.
+
+| 문장 | 검증에 걸림 | 규칙 파서로 넘어간 비율 | 평균 응답 (다시 요청한 문장) |
+| --- | ---: | ---: | ---: |
+| 평소 문장 92개 | 0건 | 0% → 0% | – |
+| 허용 범위를 벗어난 문장 20개 × 3회 | 25건 | **41.7% → 1.7%** | 1.9초 → 3.8초 |
+| 첫 답을 일부러 망가뜨린 52개 | 52건 | 100% → 0% | 1.9초 → 3.7초 |
+
+- **평소 문장에서는 검증에 걸린 적이 없어 효과도 없다.** `어제부터`, `20박`, `0원`처럼 범위를 벗어난 말에서 효과가 난다. 실제 사용자가 이런 말을 얼마나 하는지는 [호출 기록](#호출-기록)으로 확인해야 한다.
+- 범위를 벗어난 문장에서 살린 24건은 모두 정답과 같았다. 규칙 파서로 넘어갔다면 12건만 맞았다. 같은 문장을 3번씩 실행한 것이라 서로 다른 문장은 10개가 안 된다.
+- 앞서 두 번 더 쟀을 때는 46.7% → 0%, 43.3% → 0%였다.
+
+### 규칙 파서와 합치는 방식 비교
+
+같은 LLM 답을 두고 합치는 방식만 바꿔 비교했다. 왼쪽 문장은 `rule-first`의 판단 기준을 확정한 뒤에 쓴 40개다.
+
+| 방식 | 모두 일치 (새 문장) | LLM 호출 | 평균 응답 | 모두 일치 (기존 52문장) | LLM 호출 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `full-fallback` | 82.5% | 40회 | 1.79초 | 76.9% | 52회 |
+| `field-merge` | 82.5% | 40회 | 1.79초 | 76.9% | 52회 |
+| `rule-first` | **95.0%** | **18회 (-55%)** | **0.82초** | **82.7%** | **39회 (-25%)** |
+
+- `rule-first`는 LLM이 자주 틀리는 요일과 `1박당` 계산을 규칙 파서가 맡아 정확도도 올랐다. 새 문장을 처음 쟀을 때는 80.0% → 92.5%였고, 그 뒤 범위를 벗어난 문장에서 찾은 규칙 파서 버그를 고쳤다.
+- 줄어드는 호출 수는 문장이 얼마나 정돈됐는지에 달렸다. 말투가 자유로운 기존 문장에서는 25%만 줄었다.
+- `field-merge`는 다시 요청하기를 켜면 쓰일 일이 거의 없어 `full-fallback`과 같다. 다시 요청하지 않을 때는 망가뜨린 52문장에서 69.2% → 76.9%로 나았다. 응답 시간을 늘리지 않으려면 다시 요청하는 대신 쓸 수 있다.
+
+### 이어서 고치기
+
+이전 조건과 후속 문장 40쌍으로 쟀다.
+
+| 방식 | 필드 정확도 | 모두 일치 | 평균 응답 |
+| --- | ---: | ---: | ---: |
+| 이전 조건을 모르고 해석 (`parse_v2`) | 34.7% | 2.5% | 2.1초 |
+| `parse_edit_v1` (사용 중) | **99.4%** | **95.0%** | 1.2초 |
+| 규칙 (`RuleConditionEditor`) | 98.8% → 100% | 92.5% → 100% | 1ms 미만 |
+
+- `parse_edit_v1`이 틀린 2개는 `처음부터 다시`에서 이전 선호를 지우지 않은 것과 `1박당 30만 원`에 인원까지 곱한 것이다.
+- 규칙의 뒤쪽 값은 이 문장에서 틀린 것을 보고 고친 값이라 실력으로 볼 수 없다. LLM이 실패했을 때의 대체로만 쓴다.
 
 ### LLM 실패 30%
 
 정답 조건으로 추천하면 코스가 나오는 35문장으로 문장 입력부터 추천까지 이어서 실행했다. LLM 호출의 30%를 시간 초과, 오류, 깨진 JSON으로 바꿨다.
 
-| 항목 | 규칙 파서 수정 전 | 수정 후 |
-| --- | ---: | ---: |
-| 문장 변환 LLM 실패 | 10건 | 8건 |
-| 추천까지 성공 | 28건 (80.0%) | **31건 (88.6%)** |
-| 대체가 없을 때의 성공 | 24건 | 27건 |
+| 항목 | 처음 | 규칙 파서 수정 후 | 다시 요청 추가 후 |
+| --- | ---: | ---: | ---: |
+| 문장 변환 LLM 실패 | 10건 | 8건 | 10건 |
+| 추천까지 성공 | 28건 (80.0%) | 31건 (88.6%) | **31건 (88.6%)** |
+| 대체가 없을 때의 성공 | 24건 | 27건 | 25건 |
+| 조건까지 모두 맞음 | – | 27건 | 29건 |
 
-실패하는 호출은 실행할 때마다 조금씩 달라 수치도 몇 건씩 바뀐다. 추천하지 못한 경우는 규칙 파서가 일부 조건을 찾지 못한 것이고, 화면에서는 빠진 값을 직접 입력해 계속할 수 있다. 실패를 넣지 않으면 35건 모두 추천까지 갔다.
+실패하는 호출은 실행할 때마다 조금씩 달라 수치도 몇 건씩 바뀐다. 추천하지 못한 경우는 규칙 파서가 일부 조건을 찾지 못한 것이고, 화면에서는 빠진 값을 직접 입력해 계속할 수 있다. 시간 초과와 HTTP 오류는 다시 요청하지 않으므로 이 실험에서는 다시 요청하기의 효과가 작다. 실패를 넣지 않으면 35건 중 34~35건이 추천까지 갔다.
 
 ### 추천 이유
 
@@ -369,7 +464,7 @@ cd backend
 | 패키지 | 역할 |
 | --- | --- |
 | `ai/llm` | LLM 호출, 모의 응답, 장애 주입 |
-| `ai/parse` | 문장 → 조건 변환, 검증, 규칙 파서 |
+| `ai/parse` | 문장 → 조건 변환과 고치기, 검증, 규칙 파서, 합치는 방식 |
 | `ai/reason` | 추천 이유 생성, 사실 대조, 템플릿 |
 | `ai/prompt`, `ai/log` | 프롬프트 읽기, 호출 기록 |
 | `course` | 추천 API, 후보 조회, 조건 완화 |
@@ -382,7 +477,7 @@ cd backend
 | `common/cache`, `common/config` | 캐시 구현과 설정, `tripit.*` 설정값 등록, 호출 기록용 비동기 스레드, 기준 시각(한국 시간) |
 | `common/error` | 코스 API 전용 오류 응답. 회원·매물 API에는 적용되지 않는다 |
 
-프롬프트·스키마·지역 데이터는 `src/main/resources`의 `prompts`, `schema`, `data`에 있고, SQL은 `mappers`의 `CourseProductMapper.xml`(후보 조회), `SavedCourseMapper.xml`(코스 저장), `AiCallLogMapper.xml`(호출 기록), `EvalMapper.xml`(측정 결과)에 있다. 평가 문장은 `eval/parse_cases.jsonl`에 한 줄에 하나씩 있다. 화면은 `frontend/src`의 `CourseRecommend.vue`, `SavedCourses.vue`, `CourseRecommend.css`, `courseOptions.js`다.
+프롬프트·스키마·지역 데이터는 `src/main/resources`의 `prompts`, `schema`, `data`에 있고, SQL은 `mappers`의 `CourseProductMapper.xml`(후보 조회), `SavedCourseMapper.xml`(코스 저장), `AiCallLogMapper.xml`(호출 기록), `EvalMapper.xml`(측정 결과)에 있다. 평가 문장은 `eval`에 한 줄에 하나씩 있다. `parse_cases.jsonl`은 새 문장, `strategy_cases.jsonl`은 합치는 방식 비교, `retry_cases.jsonl`은 허용 범위를 벗어난 문장, `edit_cases.jsonl`은 이전 조건과 후속 문장이다. 화면은 `frontend/src`의 `CourseRecommend.vue`, `SavedCourses.vue`, `CourseRecommend.css`, `courseOptions.js`다.
 
 프롬프트를 고칠 때는 기존 파일을 덮어쓰지 않고 `parse_v3.txt`처럼 새 버전을 만든 뒤 `prompt-version`을 바꾼다. 버전이 호출 기록에 남아 결과를 비교할 수 있다.
 
@@ -421,6 +516,7 @@ H2와 모의 LLM을 사용하므로 키와 MySQL 없이 실행되고 외부 API�
 | 테스트 | 확인하는 것 |
 | --- | --- |
 | `RuleConditionParserRobustnessTest` | 무작위로 섞은 문장 2만 개와 너무 큰 숫자에도 예외가 나지 않음 |
+| `RuleConditionEditorTest` | 무작위로 섞은 후속 문장 2만 개로 고쳐도 예외가 없고 결과가 허용 범위 안임 |
 | `CombinationEngineRandomTest` | 무작위 매물 500세트에서 예산·시간·숙박 규칙을 지키고, 1등이 모든 조합 중 최고점임 |
 | `CourseApiEdgeCaseTest` | LLM이 모두 실패할 때의 전체 흐름, 잘못된 요청, 권한, 20명 동시 요청 |
 
@@ -441,4 +537,5 @@ LLM 실패를 확인하려면 호출의 일부를 일부러 실패시킬 수 있
 
 - [ ] 판매하기 화면의 위치 입력 (매물 담당과 협의)
 - [ ] 실제 사용자 문장을 모아 정확도 다시 측정 (`eval/parse_cases.jsonl`에 추가)
+- [ ] 실제 문장에서도 정확도가 유지되면 `rule-first`를 기본으로 바꾸기
 - [ ] 요일 계산과 `1박당` 예산을 보완한 `parse_v3`. 지금 문장에 맞추지 않도록 새로 모은 문장으로 비교한다

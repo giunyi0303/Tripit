@@ -40,7 +40,7 @@ class EvaluationTest {
         RetryEvaluator evaluator = new RetryEvaluator(r -> new LlmResponse(answer, "m", 1, 1, 1), new PromptRegistry(),
                 TestFixtures.REGIONS, TestFixtures.PREFERENCE_TAGS, new ConditionSchemaValidator(),
                 new ConditionValidator(TestFixtures.REGIONS, 14), TestFixtures.OBJECT_MAPPER,
-                new ParseProperties(null, null, 0, null, null, null, null),
+                new ParseProperties(null, null, 0, null, null, null, null, null),
                 new RuleConditionParser(TestFixtures.REGIONS, TestFixtures.PREFERENCE_TAGS));
 
         RetryEvaluator.Report report = evaluator.run("확인", cases, true, 1);
@@ -51,7 +51,7 @@ class EvaluationTest {
 
         ConditionValidator validator = new ConditionValidator(TestFixtures.REGIONS, 14);
         List<StrategyEvaluator.Row> rows = new StrategyEvaluator(new ConditionResolver(
-                new RuleConditionParser(TestFixtures.REGIONS, TestFixtures.PREFERENCE_TAGS),
+                TestFixtures.RULE_PARSER, TestFixtures.RULE_EDITOR,
                 new RuleCertainty(TestFixtures.REGIONS, validator), validator, TestFixtures.OBJECT_MAPPER))
                 .run(report.outcomes());
         rows.forEach(System.out::print);
@@ -65,7 +65,7 @@ class EvaluationTest {
     @Test
     void 정답의_지역과_태그는_서비스가_아는_값이고_날짜_순서가_맞다() {
         assertThat(cases).hasSizeGreaterThanOrEqualTo(50);
-        assertThat(Stream.of(cases, retryCases, newCases).flatMap(List::stream)).allSatisfy(c -> {
+        assertThat(Stream.of(cases, retryCases, newCases, editCases).flatMap(List::stream)).allSatisfy(c -> {
             CourseConditions e = c.expected();
             assertThat(TestFixtures.PREFERENCE_TAGS.allTags()).containsAll(e.preferences());
             assertThat(c.ambiguous()).as(c.sentence()).isEqualTo(!e.missingFields().isEmpty());
@@ -88,10 +88,25 @@ class EvaluationTest {
         assertThat(ParseReport.wrongFields(expected, null)).hasSize(ParseReport.fieldCount());
     }
 
+    private final List<EvalCase> editCases =
+            EvalCase.load(new ClassPathResource("eval/edit_cases.jsonl"), TestFixtures.OBJECT_MAPPER);
+
+    @Test
+    void 이어서_고치는_문장은_모두_쓸_수_있는_이전_조건을_가진다() {
+        ConditionValidator validator = new ConditionValidator(TestFixtures.REGIONS, 14);
+        assertThat(editCases).allSatisfy(c -> {
+            assertThat(c.previous()).isNotNull();
+            assertThat(validator.validate(c.previous(), c.baseDate())).isEmpty();
+            assertThat(validator.validate(c.expected(), c.baseDate())).isEmpty();
+        });
+        System.out.print(new ParseEvaluator(TestFixtures.RULE_PARSER, TestFixtures.RULE_EDITOR, null)
+                .run(ParseEvaluator.RULE, editCases).toTable());
+    }
+
     @Test
     void 규칙_파서의_정확도를_표로_낸다() {
         ParseReport report = new ParseEvaluator(
-                new RuleConditionParser(TestFixtures.REGIONS, TestFixtures.PREFERENCE_TAGS), null)
+                TestFixtures.RULE_PARSER, TestFixtures.RULE_EDITOR, null)
                 .run(ParseEvaluator.RULE, cases);
 
         assertThat(report.fieldAccuracy()).isBetween(0.5, 1.0);

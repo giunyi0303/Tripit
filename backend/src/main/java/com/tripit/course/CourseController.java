@@ -54,10 +54,10 @@ public class CourseController {
         this.memberMapper = memberMapper;
     }
 
-    /** 자연어 → 조건 JSON. 빠진 값은 missingFields로 돌려 프론트가 재질문한다. */
+    /** 자연어 → 조건 JSON. previousConditions가 있으면 이번 문장에서 말한 조건만 고친다. 빠진 값은 missingFields로 돌려 프론트가 재질문한다. */
     @PostMapping("/parse")
     public ParseResult parse(@Valid @RequestBody ParseRequest request, Principal principal) {
-        return parseService.parse(request.sentence(), activeMemberId(principal));
+        return parseService.parse(request.sentence(), request.previousConditions(), activeMemberId(principal));
     }
 
     /** 조건 → 코스 최대 3개. */

@@ -4,6 +4,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
+import com.tripit.ai.parse.RuleConditionEditor;
 import com.tripit.ai.parse.RuleConditionParser;
 import com.tripit.condition.CourseConditions;
 import java.text.NumberFormat;
@@ -20,6 +21,7 @@ import java.util.regex.Pattern;
  *
  * <ul>
  *   <li>PARSE: 규칙 파서 결과를 LLM 출력 형식(JSON)으로 돌려준다.</li>
+ *   <li>EDIT: 규칙으로 고친 결과에서 달라진 필드만 돌려준다.</li>
  *   <li>REASON: 코스 데이터로 정해진 형식의 문장을 만든다. hallucination-rate만큼 금액을 일부러 틀리게 만든다.</li>
  * </ul>
  */
@@ -28,15 +30,19 @@ public class MockLlmClient implements LlmClient {
     public static final String MODEL = "mock";
     private static final Pattern BASE_DATE = Pattern.compile("기준일\\s*=\\s*(\\d{4}-\\d{2}-\\d{2})");
 
+    private static final Pattern PREVIOUS = Pattern.compile("이전 조건\\s*=\\s*(\\{.*})");
+
     private final RuleConditionParser ruleParser;
+    private final RuleConditionEditor ruleEditor;
     private final ObjectMapper objectMapper;
     private final Clock clock;
     private final LlmProperties.Mock props;
     private final RandomGenerator random;
 
-    public MockLlmClient(RuleConditionParser ruleParser, ObjectMapper objectMapper, Clock clock, LlmProperties.Mock props,
+    public MockLlmClient(RuleConditionParser ruleParser, RuleConditionEditor ruleEditor, ObjectMapper objectMapper, Clock clock, LlmProperties.Mock props,
                          RandomGenerator random) {
         this.ruleParser = ruleParser;
+        this.ruleEditor = ruleEditor;
         this.objectMapper = objectMapper;
         this.clock = clock;
         this.props = props;
@@ -47,7 +53,11 @@ public class MockLlmClient implements LlmClient {
     public LlmResponse complete(LlmRequest request) {
         long started = System.nanoTime();
         sleep(props.latency().toMillis());
-        String content = request.task() == LlmTask.REASON ? reason(request.userMessage()) : conditions(request);
+        String content = switch (request.task()) {
+            case PARSE -> conditions(request);
+            case EDIT -> edit(request);
+            case REASON -> reason(request.userMessage());
+        };
         long latency = (System.nanoTime() - started) / 1_000_000;
         return new LlmResponse(content, MODEL, estimateTokens(request.systemPrompt()) + estimateTokens(request.userMessage()),
                 estimateTokens(content), latency);
@@ -58,6 +68,19 @@ public class MockLlmClient implements LlmClient {
         ObjectNode json = objectMapper.valueToTree(conditions);
         json.set("missingFields", objectMapper.valueToTree(conditions.missingFields()));
         return json.toString();
+    }
+
+    /** 규칙으로 읽은 결과에서 이전 조건과 달라진 필드만 돌려준다. */
+    private String edit(LlmRequest request) {
+        Matcher m = PREVIOUS.matcher(request.systemPrompt());
+        if (!m.find()) {
+            return "{}";
+        }
+        ObjectNode previous = (ObjectNode) objectMapper.readTree(m.group(1));
+        ObjectNode edited = objectMapper.valueToTree(ruleEditor.edit(request.userMessage(), baseDate(request.systemPrompt()),
+                objectMapper.treeToValue(previous, CourseConditions.class)));
+        edited.properties().removeIf(field -> field.getValue().equals(previous.get(field.getKey())));
+        return edited.toString();
     }
 
     private String reason(String courseJson) {

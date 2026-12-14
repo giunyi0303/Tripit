@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onUnmounted, ref } from 'vue';
-import { fieldLabels, preferenceTags, productTypes, regions, relaxedLabels, travelLabel } from './courseOptions.js';
+import { changedFields, fieldLabels, preferenceTags, productTypes, regions, relaxedLabels, travelLabel } from './courseOptions.js';
 import { discountPercent } from './productPrice.js';
 import { sessionPost } from './security.js';
 import './Market.css';
@@ -10,10 +10,13 @@ defineProps({ signedInAs: String, checkingSession: Boolean });
 
 const won = new Intl.NumberFormat('ko-KR');
 const sentence = ref('');
-const form = ref({
+const emptyForm = () => ({
   startDate: '', endDate: '', people: '', budget: '', region: '',
   productTypes: [], preferences: [], flexibleDays: 0,
 });
+const form = ref(emptyForm());
+// 정한 조건이 하나라도 있으면 다음 문장은 그 조건을 고치는 말로 본다.
+const editing = computed(() => changedFields(emptyForm(), form.value).length > 0);
 const parsing = ref(false);
 const parseFeedback = ref('');
 const searching = ref(false);
@@ -43,12 +46,35 @@ function failureMessage(status) {
   return '요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.';
 }
 
+function previousConditions() {
+  const { startDate, endDate, people, budget, region } = form.value;
+  return {
+    ...form.value,
+    startDate: startDate || null,
+    endDate: endDate || null,
+    people: people || null,
+    budget: budget || null,
+    region: region || null,
+  };
+}
+
+function clearConditions() {
+  form.value = emptyForm();
+  sentence.value = '';
+  parseFeedback.value = '';
+}
+
 async function parseSentence() {
   if (parsing.value || !sentence.value.trim()) return;
   parsing.value = true;
   parseFeedback.value = '';
   try {
-    const response = await postJson('/api/courses/parse', { sentence: sentence.value.trim() });
+    const before = form.value;
+    const wasEditing = editing.value;
+    const response = await postJson('/api/courses/parse', {
+      sentence: sentence.value.trim(),
+      previousConditions: wasEditing ? previousConditions() : null,
+    });
     if (!response.ok) {
       parseFeedback.value = failureMessage(response.status);
       return;
@@ -64,9 +90,14 @@ async function parseSentence() {
       preferences: [...conditions.preferences],
       flexibleDays: conditions.flexibleDays,
     };
+    sentence.value = '';
+    const names = fields => fields.map(field => fieldLabels[field] ?? field).join(', ');
+    const changed = changedFields(before, form.value);
+    const done = !wasEditing ? '여행 조건을 채웠어요.'
+      : changed.length ? `바꾼 조건: ${names(changed)}.` : '바뀐 조건이 없어요.';
     parseFeedback.value = missingFields.length
-      ? `${missingFields.map(field => fieldLabels[field] ?? field).join(', ')}을(를) 직접 입력해 주세요.`
-      : '여행 조건을 채웠어요. 확인한 뒤 추천받아 주세요.';
+      ? `${done} ${names(missingFields)}도 알려 주세요. 이어서 말하거나 아래에 직접 입력하면 돼요.`
+      : `${done} 확인한 뒤 추천받아 주세요.`;
   } catch {
     parseFeedback.value = '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.';
   } finally {
@@ -175,11 +206,12 @@ onUnmounted(() => controller.abort());
       <section class="market-panel">
         <h2>여행 조건</h2>
         <form class="course-sentence" @submit.prevent="parseSentence">
-          <label>문장으로 입력
+          <label>{{ editing ? '이어서 고치기' : '문장으로 입력' }}
             <textarea v-model="sentence" rows="3" maxlength="500"
-                      placeholder="예: 다음 주 금요일부터 1박 2일, 둘이서 30만 원으로 강릉 바다 보러 가고 싶어"></textarea>
+                      :placeholder="editing ? '예: 예산은 40만 원으로 하고 하루 더 있을래' : '예: 다음 주 금요일부터 1박 2일, 둘이서 30만 원으로 강릉 바다 보러 가고 싶어'"></textarea>
           </label>
-          <button type="submit" :disabled="parsing || !sentence.trim()">{{ parsing ? '조건 찾는 중…' : '조건 채우기' }}</button>
+          <button type="submit" :disabled="parsing || !sentence.trim()">{{ parsing ? '조건 찾는 중…' : editing ? '조건 고치기' : '조건 채우기' }}</button>
+          <button v-if="editing" type="button" class="course-secondary" :disabled="parsing || searching" @click="clearConditions">조건 비우기</button>
           <p v-if="parseFeedback" role="status">{{ parseFeedback }}</p>
         </form>
 

@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LLM 조건 수정 출력",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "startDate": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "여행 시작일 YYYY-MM-DD"
+    },
+    "endDate": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "여행 종료일 YYYY-MM-DD, startDate 이상. 같으면 당일 여행"
+    },
+    "people": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "maximum": 10,
+      "description": "바뀐 뒤의 총 인원"
+    },
+    "budget": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "description": "바뀐 뒤의 전체 인원 총예산(원)"
+    },
+    "region": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "허용 지역 목록의 코드. 모르거나 어디든이면 null"
+    },
+    "productTypes": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "STAY",
+          "EXPERIENCE",
+          "TICKET"
+        ]
+      },
+      "uniqueItems": true,
+      "description": "상품 유형 제한. 비어 있으면 전부"
+    },
+    "preferences": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true,
+      "description": "바뀐 뒤의 선호 태그 전체"
+    },
+    "flexibleDays": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 7,
+      "description": "날짜 유연성 ±일, 기본 0"
+    },
+    "missingFields": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "startDate",
+          "endDate",
+          "people",
+          "budget",
+          "region",
+          "productTypes",
+          "preferences",
+          "flexibleDays"
+        ]
+      }
+    }
+  },
+  "description": "이전 조건에서 바꿀 필드만 담는다. missingFields는 서버가 계산하므로 무시한다"
+}

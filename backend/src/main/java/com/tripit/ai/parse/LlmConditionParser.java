@@ -18,8 +18,10 @@ import java.lang.reflect.RecordComponent;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.time.format.TextStyle;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.stereotype.Component;
@@ -39,6 +41,7 @@ public class LlmConditionParser implements ConditionParser {
     private final RegionRegistry regionRegistry;
     private final PreferenceTagRegistry preferenceTags;
     private final ConditionSchemaValidator schemaValidator;
+    private final ConditionSchemaValidator editSchemaValidator = ConditionSchemaValidator.forEdit();
     private final ConditionValidator conditionValidator;
     private final ObjectMapper objectMapper;
     private final ParseProperties props;
@@ -62,25 +65,36 @@ public class LlmConditionParser implements ConditionParser {
     }
 
     public ParseAttempt parse(String sentence, LocalDate today, String promptVersion) {
-        return call(request(sentence, today, promptVersion), today);
+        return parse(sentence, today, promptVersion, null);
+    }
+
+    /** @param previous 이어서 고칠 이전 조건. 새 문장이면 null */
+    public ParseAttempt parse(String sentence, LocalDate today, String promptVersion, CourseConditions previous) {
+        return call(request(sentence, today, promptVersion, previous), today, previous);
+    }
+
+    public List<ParseAttempt> parseWithRetry(String sentence, LocalDate today, String promptVersion) {
+        return parseWithRetry(sentence, today, promptVersion, null);
     }
 
     /**
      * 답이 검증에 걸리면 걸린 이유를 알려 주고 한 번만 다시 요청한다. 두 번을 합쳐 제한 시간을 넘지 않는다.
      *
+     * @param previous 이어서 고칠 이전 조건. 새 문장이면 null
      * @return 시도한 순서대로 1개 또는 2개. 마지막이 최종 결과다
      */
-    public List<ParseAttempt> parseWithRetry(String sentence, LocalDate today, String promptVersion) {
+    public List<ParseAttempt> parseWithRetry(String sentence, LocalDate today, String promptVersion,
+                                             CourseConditions previous) {
         long started = System.nanoTime();
-        LlmRequest request = request(sentence, today, promptVersion);
-        ParseAttempt first = call(request, today);
+        LlmRequest request = request(sentence, today, promptVersion, previous);
+        ParseAttempt first = call(request, today, previous);
         Duration remaining = props.timeout().minusNanos(System.nanoTime() - started);
         if (!first.rejected() || remaining.compareTo(props.retryMinTime()) < 0) {
             return List.of(first);
         }
         // LLM 클라이언트가 제한 시간별로 연결 설정을 만들어 두므로 0.1초 단위로 맞춰 종류를 줄인다
         Duration timeout = Duration.ofMillis(remaining.toMillis() / 100 * 100);
-        return List.of(first, call(correction(request, first, timeout), today));
+        return List.of(first, call(correction(request, first, timeout), today, previous));
     }
 
     private LlmRequest correction(LlmRequest request, ParseAttempt failed, Duration timeout) {
@@ -91,16 +105,18 @@ public class LlmConditionParser implements ConditionParser {
                 timeout, request.jsonMode(), new LlmRequest.Correction(failed.rawOutput(), feedback));
     }
 
-    private LlmRequest request(String sentence, LocalDate today, String promptVersion) {
+    private LlmRequest request(String sentence, LocalDate today, String promptVersion, CourseConditions previous) {
         String systemPrompt = promptRegistry.render(promptVersion, Map.of(
-                "today", today.toString(),
+                "today", previous == null ? today.toString()
+                        : today + "(" + today.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.KOREAN) + ")",
+                "previousConditions", previous == null ? "" : objectMapper.writeValueAsString(previous),
                 "regionCodes", regionRegistry.toPromptText(),
                 "preferenceTags", preferenceTags.toPromptText(),
-                "jsonSchema", schemaValidator.schemaText()));
-        return new LlmRequest(LlmTask.PARSE, systemPrompt, sentence, props.maxOutputTokens(), props.timeout(), true);
+                "jsonSchema", (previous == null ? schemaValidator : editSchemaValidator).schemaText()));
+        return new LlmRequest(previous == null ? LlmTask.PARSE : LlmTask.EDIT, systemPrompt, sentence, props.maxOutputTokens(), props.timeout(), true);
     }
 
-    private ParseAttempt call(LlmRequest request, LocalDate today) {
+    private ParseAttempt call(LlmRequest request, LocalDate today, CourseConditions previous) {
         LlmResponse response;
         try {
             response = llmClient.complete(request);
@@ -119,10 +135,18 @@ public class LlmConditionParser implements ConditionParser {
                     response.content(), null);
         }
 
-        List<String> schemaErrors = schemaValidator.validate(node);
+        ConditionSchemaValidator validator = previous == null ? schemaValidator : editSchemaValidator;
+        List<String> schemaErrors = validator.validate(node);
+        Set<String> invalidFields = validator.invalidFields(node);
+        if (previous != null && node instanceof ObjectNode changes) {
+            // LLM이 말하지 않은 필드는 이전 값이 남는다
+            ObjectNode merged = objectMapper.valueToTree(previous);
+            merged.setAll(changes);
+            node = merged;
+        }
         if (!schemaErrors.isEmpty()) {
             return ParseAttempt.rejected(ParseAttempt.ErrorType.SCHEMA_INVALID, String.join("; ", schemaErrors), usage,
-                    response.content(), validFields(node, schemaValidator.invalidFields(node)));
+                    response.content(), validFields(node, invalidFields));
         }
 
         CourseConditions conditions;
