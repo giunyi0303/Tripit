@@ -144,6 +144,7 @@ public class ProductService {
     private LocalDateTime toUtc(OffsetDateTime dateTime) {
         return dateTime.withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime();
     }
+
     // 내 정보에서 올린 티켓을 상세 보기 하는 역할
     @Transactional(readOnly = true)
     public MyProductDetailResponse getMyProductDetail(long productId, String loginId) {
@@ -159,5 +160,19 @@ public class ProductService {
         }
 
         return listing;
+    }
+
+    @Transactional(readOnly = true)
+    public ProductDetailResponse getPublicProductDetail(long productId) {
+        ProductDetailResponse product = productMapper.findPublicDetailById(productId);
+
+        if (product == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "판매 중인 상품을 찾을 수 없습니다."
+            );
+        }
+
+        return product;
     }
 }

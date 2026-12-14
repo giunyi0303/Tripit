@@ -17,8 +17,13 @@ public class SecurityConfig {
         http
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/products", "/api/posts", "/api/csrf")
-                        .permitAll()
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/products",
+                                "/api/products/{productId}",
+                                "/api/posts",
+                                "/api/csrf"
+                        ).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/members", "/api/login")
                         .permitAll()
                         .anyRequest().authenticated()
