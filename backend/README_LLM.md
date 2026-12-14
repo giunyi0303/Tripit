@@ -1,9 +1,10 @@
 # Trip:It LLM · 코스 추천
 
-여행 조건을 문장이나 폼으로 받아, 판매 중인 매물을 조합한 코스를 최대 3개 추천하는 기능을 정리한 문서다. 서비스 소개와 실행 방법은 [전체 README](../README.md), 요청·응답 형식은 [API 명세서](../01_API명세서.md), 테이블은 [ERD](db/ERD.md)에서 관리한다.
+여행 조건을 문장이나 폼으로 받아, 판매 중인 매물을 조합한 코스를 최대 3개 추천하는 기능을 정리한 문서다. 서비스 소개와 실행 방법은 [전체 README](../README.md), 테이블은 [ERD](db/ERD.md)에서 관리한다.
 
 - [현재 상태](#현재-상태)
 - [전체 흐름](#전체-흐름)
+- [API](#api)
 - [LLM 사용 원칙](#llm-사용-원칙)
 - [키 설정](#키-설정)
 - [문장 → 조건 변환](#문장--조건-변환)
@@ -46,6 +47,37 @@
 ```
 
 API를 셋으로 나눈 이유는 LLM이 느리거나 실패해도 폼 입력만으로 추천까지 갈 수 있고, 코스를 먼저 보여준 뒤 이유를 채울 수 있기 때문이다. 세 API 모두 로그인이 필요하다.
+
+## API
+
+세 API 모두 로그인이 필요하다. 오류는 `{ "code": "...", "message": "...", "fieldErrors": [] }` 형식이며 입력 오류는 `400 INVALID_REQUEST`다.
+
+| 메서드와 경로 | 요청 본문 | 성공 응답 |
+| --- | --- | --- |
+| `POST /api/courses/parse` | `sentence` (500자 이하) | `200`, `conditions`, `missingFields`, `fallback`, `promptVersion` |
+| `POST /api/courses/recommend` | 아래 조건 | `200`, `requestId`, `courses`, `fallback`, `relaxed`, `nextAction` |
+| `POST /api/courses/reasons` | `requestId` | `200`, `requestId`, `promptVersion`, `reasons` (`rank`, `text`, `reasonSource`) |
+
+```json
+{
+  "startDate": "2026-12-22",
+  "endDate": "2026-12-23",
+  "people": 2,
+  "budget": 300000,
+  "region": "GANGNEUNG",
+  "productTypes": ["STAY", "EXPERIENCE"],
+  "preferences": ["바다"],
+  "flexibleDays": 0
+}
+```
+
+- 날짜, 인원(1~10), 예산은 필수다. `region`이 `null`이면 모든 지역, `productTypes`가 비어 있으면 모든 유형에서 찾는다. `flexibleDays`는 0~7이다.
+- 후보는 `ON_SALE`이고 마감 전이며 지역과 좌표가 있는 매물이다. 코스는 최대 3개이고 코스 하나는 한 지역 안에서 만든다.
+- 각 코스에는 `rank`, `startDate`, `endDate`, `region`, `items`, `fillers`, `totalPrice`, `totalOriginPrice`, `score`, `travelEstimated`가 들어간다. `items`와 `fillers`는 `dayNo`별로 `seq` 순번을 나눠 쓴다. 코스의 시각은 한국 시간이며 시차 표기가 없다.
+- 조건에 맞는 코스가 없으면 날짜 ±1일, 가까운 지역, 예산 +10% 순으로 넓히고 적용한 항목을 `relaxed`에 담는다. 그래도 없으면 `courses`가 비고 `nextAction`은 `WRITE_WANTED_POST`다.
+- 추천 결과는 1시간 보관한다. 지난 `requestId`로 이유를 요청하면 `404 RECOMMEND_RESULT_NOT_FOUND`다.
+
+## 양도 요청 게시판
 
 ## LLM 사용 원칙
 
@@ -176,7 +208,7 @@ LLM이 실패해도 화면은 계속 동작하므로, 실제 호출 여부는 �
 | `requestId`별 추천 결과와 추천 이유 | 1시간 |
 | 이동시간, 주변 장소 | 24시간 |
 
-매물을 수정하거나 탈퇴로 판매가 중지되면 해당 매물이 든 추천 결과를 바로 지운다. 새 매물은 최대 10분 뒤 같은 조건의 추천에 반영된다.
+같은 조건의 추천 결과를 꺼낼 때 매물이 모두 판매 중이고 `products.version`이 그대로인지 DB에서 확인한다. 하나라도 바뀌었으면 다시 추천한다. 새 매물은 최대 10분 뒤 같은 조건의 추천에 반영된다.
 
 ## 호출 기록
 
@@ -214,10 +246,10 @@ LIMIT 10;
 | `course/travel`, `course/filler`, `course/cache` | 이동시간 검증, 주변 장소, 추천 캐시 |
 | `external` | 카카오모빌리티, TourAPI 호출 |
 | `region`, `condition` | 지역 목록, 여행 조건, 선호 태그 |
-| `common/cache`, `common/config` | 캐시 구현과 설정, 호출 기록용 비동기 스레드, 기준 시각(한국 시간) |
+| `common/cache`, `common/config` | 캐시 구현과 설정, `tripit.*` 설정값 등록, 호출 기록용 비동기 스레드, 기준 시각(한국 시간) |
 | `common/error` | 코스 API 전용 오류 응답. 회원·매물 API에는 적용되지 않는다 |
 
-프롬프트·스키마·지역 데이터는 `src/main/resources`의 `prompts`, `schema`, `data`에 있고, SQL은 `mappers/CourseProductMapper.xml`(후보 조회)과 `mappers/AiCallLogMapper.xml`(호출 기록)에 있다. 화면은 `frontend/src/CourseRecommend.vue`와 `courseOptions.js`다.
+프롬프트·스키마·지역 데이터는 `src/main/resources`의 `prompts`, `schema`, `data`에 있고, SQL은 `mappers/CourseProductMapper.xml`(후보 조회)과 `mappers/AiCallLogMapper.xml`(호출 기록)에 있다. 화면은 `frontend/src/CourseRecommend.vue`, `CourseRecommend.css`, `courseOptions.js`다.
 
 프롬프트를 고칠 때는 기존 파일을 덮어쓰지 않고 `parse_v3.txt`처럼 새 버전을 만든 뒤 `prompt-version`을 바꾼다. 버전이 호출 기록에 남아 결과를 비교할 수 있다.
 
@@ -234,18 +266,15 @@ Java, Spring Boot, MyBatis, Vue 버전과 DB 테이블 구조는 바꾸지 않�
 
 ## 기존 파일에서 바꾼 부분
 
-기존 API의 주소와 요청·응답 형식은 그대로다. 병합할 때 충돌하면 아래 내용이 남아 있는지 확인한다.
+팀원이 만든 회원·매물·채팅 코드와 공용 화면, DB, 공용 문서는 바꾸지 않는다. 기존 파일에는 아래 내용을 추가만 했다.
 
-| 파일 | 바꾼 내용 |
+| 파일 | 추가한 내용 |
 | --- | --- |
-| `TripItApplication.java` | 설정 클래스를 읽는 `@ConfigurationPropertiesScan` 추가 |
-| `product/ProductService.java` | 매물 수정 후 `ProductStatusChangedEvent` 발행 |
-| `member/MemberService.java` | 탈퇴로 판매가 중지된 매물마다 이벤트 발행, 로그인 회원 번호를 찾는 `requireActiveMemberId` 추가 |
-| `product/ProductMapper.java`, `mappers/ProductMapper.xml` | 판매 중인 매물 번호 조회 `findActiveIdsBySellerId` 추가 |
-| `application.properties`, `.env.example` | 추천 설정과 키 항목 추가 |
-| `frontend/src/App.vue` | `#/courses`를 `CourseRecommend.vue`에 연결 |
-| `frontend/src/PreviewTab.vue` | 코스 추천 준비 화면 제거. 저장한 코스·채팅·거래 화면은 유지 |
-| `frontend/src/Market.css` | 추천 화면 스타일 추가 |
+| `backend/build.gradle` | 위 라이브러리 |
+| `application.properties`, `.env.example` | 추천 설정과 키 항목 |
+| `frontend/src/App.vue` | `CourseRecommend.vue` import와 `#/courses` 연결 (2줄) |
+
+`PreviewTab.vue`에는 코스 추천 준비 화면이 남아 있지만 `#/courses`가 먼저 연결되어 표시되지 않는다.
 
 ## 테스트
 
@@ -266,7 +295,7 @@ LLM 실패를 확인하려면 호출의 일부를 일부러 실패시킬 수 있
 
 - **매물 등록**: 지역과 좌표가 없는 매물은 추천에서 제외된다. 현재 판매하기 화면에는 위치 입력이 없어 새로 등록한 매물이 추천되지 않는다.
 - **지역 코드**: `products.region`과 `data/regions.json`이 같은 값을 쓴다. 지역을 추가하면 `frontend/src/courseOptions.js`도 함께 바꾼다.
-- **거래**: 매물의 상태나 가격을 바꾸는 코드는 같은 트랜잭션에서 `ProductStatusChangedEvent`를 발행해야 추천 캐시가 지워진다.
+- **거래**: 매물의 상태나 가격을 바꿀 때 지금처럼 `products.version`을 올리면 추천에 바로 반영된다. 추천 쪽에 따로 알릴 필요는 없다.
 - **구매 직전 확인**: 추천 응답의 매물 `version`을 `products.version`과 비교하면 추천 이후 바뀐 매물을 찾을 수 있다.
 
 ## 남은 작업

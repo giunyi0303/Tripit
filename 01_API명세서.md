@@ -73,35 +73,6 @@
 
 마감된 매물도 내 목록과 상세에서 조회할 수 있다. DB 상태가 `ON_SALE`이어도 마감 시각이 지나면 응답 상태는 `EXPIRED`다. 상세에서 매물이 없거나 다른 판매자의 매물이면 `404`를 반환한다.
 
-## 코스 추천
-
-세 API 모두 로그인이 필요하다. 오류는 `{ "code": "...", "message": "...", "fieldErrors": [] }` 형식이며 입력 오류는 `400 INVALID_REQUEST`다.
-
-| 메서드와 경로 | 요청 본문 | 성공 응답 |
-| --- | --- | --- |
-| `POST /api/courses/parse` | `sentence` (500자 이하) | `200`, `conditions`, `missingFields`, `fallback`, `promptVersion` |
-| `POST /api/courses/recommend` | 아래 조건 | `200`, `requestId`, `courses`, `fallback`, `relaxed`, `nextAction` |
-| `POST /api/courses/reasons` | `requestId` | `200`, `requestId`, `promptVersion`, `reasons` (`rank`, `text`, `reasonSource`) |
-
-```json
-{
-  "startDate": "2026-12-22",
-  "endDate": "2026-12-23",
-  "people": 2,
-  "budget": 300000,
-  "region": "GANGNEUNG",
-  "productTypes": ["STAY", "EXPERIENCE"],
-  "preferences": ["바다"],
-  "flexibleDays": 0
-}
-```
-
-- 날짜, 인원(1~10), 예산은 필수다. `region`이 `null`이면 모든 지역, `productTypes`가 비어 있으면 모든 유형에서 찾는다. `flexibleDays`는 0~7이다.
-- 후보는 `ON_SALE`이고 마감 전이며 지역과 좌표가 있는 매물이다. 코스는 최대 3개이고 코스 하나는 한 지역 안에서 만든다.
-- 각 코스에는 `rank`, `startDate`, `endDate`, `region`, `items`, `fillers`, `totalPrice`, `totalOriginPrice`, `score`, `travelEstimated`가 들어간다. `items`와 `fillers`는 `dayNo`별로 `seq` 순번을 나눠 쓴다. 코스의 시각은 한국 시간이며 시차 표기가 없다.
-- 조건에 맞는 코스가 없으면 날짜 ±1일, 가까운 지역, 예산 +10% 순으로 넓히고 적용한 항목을 `relaxed`에 담는다. 그래도 없으면 `courses`가 비고 `nextAction`은 `WRITE_WANTED_POST`다.
-- 추천 결과는 1시간 보관한다. 지난 `requestId`로 이유를 요청하면 `404 RECOMMEND_RESULT_NOT_FOUND`다.
-
 ## 양도 요청 게시판
 
-`GET /api/posts`는 공개 조회 API다. `200`과 `id`, `title`, `authorName`, `createdAt`을 담은 배열을 반환한다. 화면은 개발용 경로 `#/posts`에 있다. 게시글 작성·상세·수정·삭제와 지도·코스 저장·채팅·결제 API는 기획 범위에 남아 있다.
+`GET /api/posts`는 공개 조회 API다. `200`과 `id`, `title`, `authorName`, `createdAt`을 담은 배열을 반환한다. 화면은 개발용 경로 `#/posts`에 있다. 게시글 작성·상세·수정·삭제와 지도·추천·채팅·결제 API는 기획 범위에 남아 있다.
