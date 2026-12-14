@@ -1,10 +1,13 @@
 package com.tripit.member;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
+import com.tripit.course.product.ProductStatusChangedEvent;
 import com.tripit.product.ProductMapper;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -23,6 +26,7 @@ public class MemberService {
     private final MemberMapper memberMapper;
     private final ProductMapper productMapper;
     private final PasswordEncoder passwordEncoder;
+    private final ApplicationEventPublisher eventPublisher;
 
     public void createMember(MemberCreateRequest request) {
         validateNewPassword(request.getPassword());
@@ -34,6 +38,16 @@ public class MemberService {
                 request.getEmail(),
                 request.getNickname()
         );
+    }
+
+    public long requireActiveMemberId(String loginId) {
+        MemberLoginInfo member = memberMapper.findByLoginId(loginId);
+        if (member == null || !"ACTIVE".equals(member.getStatus())) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN, "활성 회원 정보를 찾을 수 없습니다."
+            );
+        }
+        return member.getId();
     }
 
     public MemberProfileResponse getMyProfile(String loginId) {
@@ -158,7 +172,10 @@ public class MemberService {
             );
         }
 
+        List<Long> stoppedIds = productMapper.findActiveIdsBySellerId(memberId);
         productMapper.stopActiveBySellerId(memberId);
+        stoppedIds.forEach(id ->
+                eventPublisher.publishEvent(new ProductStatusChangedEvent(id, "STOPPED")));
     }
 
     private void validateNewPassword(String password) {

@@ -5,9 +5,12 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 
+import com.tripit.course.product.ProductStatus;
+import com.tripit.course.product.ProductStatusChangedEvent;
 import com.tripit.member.MemberLoginInfo;
 import com.tripit.member.MemberMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,6 +23,8 @@ public class ProductService {
     private final ProductMapper productMapper;
     // 로그인 아이디로 회원 조회
     private final MemberMapper memberMapper;
+    // 매물 변경을 코스 추천 캐시에 알림
+    private final ApplicationEventPublisher eventPublisher;
 
     // 홈에 보여줄 판매 가능 매물과 페이지 정보를 조회
     @Transactional(readOnly = true)
@@ -107,6 +112,7 @@ public class ProductService {
         if (productMapper.updateActiveProduct(productId, sellerId, data) == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "수정할 수 있는 매물을 찾을 수 없습니다.");
         }
+        eventPublisher.publishEvent(new ProductStatusChangedEvent(productId, ProductStatus.ON_SALE));
     }
 
     // 탈퇴 처리와 같은 회원 행을 잠근 뒤 매물을 등록하거나 수정한다.

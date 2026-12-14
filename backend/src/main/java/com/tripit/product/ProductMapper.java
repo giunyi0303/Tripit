@@ -26,6 +26,8 @@ public interface ProductMapper {
 
     long countActiveBySellerId(@Param("sellerId") long sellerId);
 
+    List<Long> findActiveIdsBySellerId(@Param("sellerId") long sellerId);
+
     // 해당 판매자의 판매 가능 매물만 판매 중지한다.
     int stopActiveBySellerId(@Param("sellerId") long sellerId);
 
