@@ -32,13 +32,16 @@
         INSERT INTO products (
         title, type, price, original_price,
         capacity, usage_start_at, usage_end_at, sale_ends_at,
-        status, created_at, seller_id
+        status, created_at, seller_id,
+        region, region_name, latitude, longitude
         )
         VALUES (
         #{request.title}, #{request.type},
         #{request.price}, #{request.originalPrice,jdbcType=INTEGER},
         #{request.capacity}, #{usageStartUtc}, #{usageEndUtc}, #{saleEndsUtc},
-        'ON_SALE', UTC_TIMESTAMP(6), #{sellerId}
+        'ON_SALE', UTC_TIMESTAMP(6), #{sellerId},
+        #{request.region,jdbcType=VARCHAR}, #{request.regionName,jdbcType=VARCHAR},
+        #{request.latitude,jdbcType=DECIMAL}, #{request.longitude,jdbcType=DECIMAL}
         )
     </insert>
     <select id="findBySellerId" resultType="com.tripit.product.MyProductSummaryResponse">
