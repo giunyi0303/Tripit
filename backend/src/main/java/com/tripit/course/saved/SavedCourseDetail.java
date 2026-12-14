@@ -29,6 +29,8 @@ public record SavedCourseDetail(
      * @param price 저장할 때의 가격
      * @param currentPrice 지금 가격
      * @param seq 그날 안의 순서. fillers와 같은 순번을 나눠 쓴다
+     * @param travelMinutesFromPrev 일정에서 바로 앞 장소에서 오는 이동시간(분). 출발지를 모르면 null
+     * @param travelMinutesEstimated travelMinutesFromPrev가 직선거리로 추정한 값인지
      */
     public record Item(
             long productId,
@@ -40,12 +42,15 @@ public record SavedCourseDetail(
             int currentPrice,
             Availability availability,
             int dayNo,
-            int seq
+            int seq,
+            Integer travelMinutesFromPrev,
+            boolean travelMinutesEstimated
     ) {
     }
 
     /** 저장할 때 추천한 주변 장소. 들르는 시각은 저장하지 않는다. */
-    public record Filler(String contentId, String contentType, String title, Double lat, Double lng, int dayNo, int seq) {
+    public record Filler(String contentId, String contentType, String title, Double lat, Double lng, int dayNo, int seq,
+                         Integer travelMinutesFromPrev, boolean travelMinutesEstimated) {
     }
 
     public enum Availability {

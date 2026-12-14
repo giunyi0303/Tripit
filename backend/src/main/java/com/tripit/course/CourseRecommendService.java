@@ -19,6 +19,7 @@ import com.tripit.course.engine.EngineInput;
 import com.tripit.course.engine.EngineResult;
 import com.tripit.course.filler.ScheduleFiller;
 import com.tripit.course.product.Product;
+import com.tripit.course.travel.ScheduleTravel;
 import com.tripit.course.travel.TravelTimeVerifier;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -60,6 +61,7 @@ public class CourseRecommendService {
     private final CombinationEngine engine;
     private final TravelTimeVerifier verifier;
     private final ScheduleFiller filler;
+    private final ScheduleTravel scheduleTravel;
     private final ConditionValidator conditionValidator;
     private final PreferenceTagRegistry preferenceTags;
     private final RecommendResultStore store;
@@ -67,13 +69,14 @@ public class CourseRecommendService {
     private final Clock clock;
 
     public CourseRecommendService(CandidateFilter candidateFilter, CombinationEngine engine,
-                                  TravelTimeVerifier verifier, ScheduleFiller filler,
+                                  TravelTimeVerifier verifier, ScheduleFiller filler, ScheduleTravel scheduleTravel,
                                   ConditionValidator conditionValidator, PreferenceTagRegistry preferenceTags,
                                   RecommendResultStore store, CourseProperties props, Clock clock) {
         this.candidateFilter = candidateFilter;
         this.engine = engine;
         this.verifier = verifier;
         this.filler = filler;
+        this.scheduleTravel = scheduleTravel;
         this.conditionValidator = conditionValidator;
         this.preferenceTags = preferenceTags;
         this.store = store;
@@ -121,6 +124,8 @@ public class CourseRecommendService {
 
         ScheduleFiller.Result fill = filler.fillAll(selectedCourses, conditions.preferences());
 
+        // 검증에서 경로 API가 실패했으면 화면용 이동시간을 구하려고 다시 부르지 않는다
+        boolean routeApiOk = verification.stats().failures() == 0;
         List<CourseDto> courses = new ArrayList<>();
         boolean fallback = false;
         for (int i = 0; i < verification.selected().size(); i++) {
@@ -128,7 +133,7 @@ public class CourseRecommendService {
             TravelTimeVerifier.CourseTravel travel = verification.travelOf(selected.course());
             ScheduleFiller.CourseFill courseFill = fill.fillOf(selected.course());
             fallback |= travel.failed() || courseFill.failed();
-            courses.add(toDto(i + 1, selected, travel, courseFill));
+            courses.add(toDto(i + 1, selected, travel, courseFill, routeApiOk));
         }
         List<String> relaxedOrNull = relaxed.isEmpty() ? null : List.copyOf(relaxed);
         String nextAction = courses.isEmpty() ? NEXT_ACTION_WANTED_POST : null;
@@ -249,7 +254,7 @@ public class CourseRecommendService {
     // ------------------------------------------------------------------
 
     private CourseDto toDto(int rank, CourseSelector.Selected selected, TravelTimeVerifier.CourseTravel travel,
-                            ScheduleFiller.CourseFill fill) {
+                            ScheduleFiller.CourseFill fill, boolean routeApiOk) {
         CourseCandidate course = selected.course();
         List<Product> ordered = course.products().stream()
                 .sorted(Comparator.comparing(engine::effectiveStart))
@@ -279,6 +284,15 @@ public class CourseRecommendService {
                 fillSeq[e.index()] = seq;
             }
         }
+        List<ScheduleTravel.Travel> travels = scheduleTravel.fromPrevious(course.startDate(), entries.stream()
+                .map(e -> e.kind() == 0 ? stop(e.dayNo(), ordered.get(e.index())) : stop(e.dayNo(), fill.fills().get(e.index())))
+                .toList(), routeApiOk);
+        ScheduleTravel.Travel[] itemTravel = new ScheduleTravel.Travel[ordered.size()];
+        ScheduleTravel.Travel[] fillTravel = new ScheduleTravel.Travel[fill.fills().size()];
+        for (int i = 0; i < entries.size(); i++) {
+            Entry e = entries.get(i);
+            (e.kind() == 0 ? itemTravel : fillTravel)[e.index()] = travels.get(i);
+        }
 
         List<CourseItemDto> items = new ArrayList<>();
         for (int i = 0; i < ordered.size(); i++) {
@@ -286,14 +300,16 @@ public class CourseRecommendService {
             LocalDateTime start = engine.effectiveStart(p);
             items.add(new CourseItemDto(p.getId(), p.getVersion(), p.getType(), p.getTitle(),
                     start, engine.effectiveEnd(p), p.getTransferPrice(), p.getOriginPrice(),
-                    dayNo(course, start), itemSeq[i], travel.minutesFromPrev().get(p.getId())));
+                    dayNo(course, start), itemSeq[i],
+                    itemTravel[i].minutes(), itemTravel[i].estimated()));
         }
         List<FillerDto> fillers = new ArrayList<>();
         for (int i = 0; i < fill.fills().size(); i++) {
             ScheduleFiller.Fill f = fill.fills().get(i);
             fillers.add(new FillerDto(f.place().contentId(), f.place().type().name(), f.place().title(),
                     f.place().lat(), f.place().lng(), f.place().address(), f.place().imageUrl(),
-                    f.suggestedAt(), f.dayIndex() + 1, fillSeq[i]));
+                    f.suggestedAt(), f.dayIndex() + 1, fillSeq[i],
+                    fillTravel[i].minutes(), fillTravel[i].estimated()));
         }
         return new CourseDto(
                 rank,
@@ -306,6 +322,16 @@ public class CourseRecommendService {
                 course.metrics().totalOriginPrice(),
                 Math.round(selected.finalScore() * 1000) / 1000.0,
                 travel.estimated());
+    }
+
+    private ScheduleTravel.Stop stop(int dayNo, Product p) {
+        boolean stay = p.getType().isStay();
+        return new ScheduleTravel.Stop(dayNo, p.getLat(), p.getLng(), true,
+                stay ? engine.effectiveStart(p).toLocalDate() : null, stay ? engine.effectiveEnd(p).toLocalDate() : null);
+    }
+
+    private static ScheduleTravel.Stop stop(int dayNo, ScheduleFiller.Fill f) {
+        return ScheduleTravel.Stop.place(dayNo, f.place().lat(), f.place().lng());
     }
 
     private static int dayNo(CourseCandidate course, LocalDateTime at) {

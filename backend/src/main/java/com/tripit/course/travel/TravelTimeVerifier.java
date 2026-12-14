@@ -100,13 +100,11 @@ public class TravelTimeVerifier {
     }
 
     private CourseTravel evaluate(List<CoursePlan.Leg> legs, TravelTimeService.Lookup lookup) {
-        Map<Long, Integer> minutesFromPrev = new HashMap<>();
         boolean estimated = false;
         boolean failed = false;
         boolean infeasible = false;
         for (CoursePlan.Leg leg : legs) {
             TravelTimeService.LegTime time = lookup.times().get(travelTimes.key(leg.from(), leg.to()));
-            minutesFromPrev.putIfAbsent(leg.to().getId(), time.minutes());
             estimated |= !time.source().real();
             failed |= time.source() == TravelTimeService.Source.FAILED;
             // 추정치로는 조합 엔진이 이미 걸렀으므로 실제 이동시간으로만 뺀다
@@ -114,19 +112,17 @@ public class TravelTimeVerifier {
                 infeasible = true;
             }
         }
-        return new CourseTravel(Map.copyOf(minutesFromPrev), estimated, failed, infeasible);
+        return new CourseTravel(estimated, failed, infeasible);
     }
 
     /**
-     * @param minutesFromPrev 상품 id → 직전 장소에서 오는 이동시간(분). 그날 첫 장소면 없음
      * @param estimated 직선거리 추정치가 하나라도 섞였는지 (응답의 travelEstimated)
      * @param failed 경로 API 호출이 실패한 구간이 있는지 (응답의 fallback)
      */
-    public record CourseTravel(Map<Long, Integer> minutesFromPrev, boolean estimated, boolean failed,
-                               boolean infeasible) {
+    public record CourseTravel(boolean estimated, boolean failed, boolean infeasible) {
 
         public static CourseTravel unverified() {
-            return new CourseTravel(Map.of(), true, false, false);
+            return new CourseTravel(true, false, false);
         }
     }
 

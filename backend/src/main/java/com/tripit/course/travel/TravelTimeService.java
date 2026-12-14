@@ -51,7 +51,11 @@ public class TravelTimeService {
     }
 
     public LegKey key(Product from, Product to) {
-        return new LegKey(round(from.getLat()), round(from.getLng()), round(to.getLat()), round(to.getLng()));
+        return key(from.getLat(), from.getLng(), to.getLat(), to.getLng());
+    }
+
+    public LegKey key(double fromLat, double fromLng, double toLat, double toLng) {
+        return new LegKey(round(fromLat), round(fromLng), round(toLat), round(toLng));
     }
 
     /**

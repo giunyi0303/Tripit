@@ -88,7 +88,7 @@ class TravelTimeVerifierTest {
     }
 
     @Test
-    void 이동시간이_맞으면_그대로_두고_구간별_이동시간을_채운다() {
+    void 이동시간이_맞으면_그대로_둔다() {
         TravelTimeVerifier verifier = TestFixtures.verifier(route(() -> 25, new AtomicInteger()), props, engine);
 
         TravelTimeVerifier.Verification v = verifier.select(ranked(), 3);
@@ -96,8 +96,8 @@ class TravelTimeVerifierTest {
         CourseCandidate top = v.selected().get(0).course();
         assertThat(top.products()).containsExactlyInAnyOrder(hotel, surf, yacht);
         TravelTimeVerifier.CourseTravel travel = v.travelOf(top);
-        assertThat(travel.minutesFromPrev()).containsEntry(yacht.getId(), 25).containsEntry(surf.getId(), 25);
-        assertThat(travel.minutesFromPrev()).doesNotContainKey(hotel.getId()); // 첫날 첫 장소
+        assertThat(travel.estimated()).isFalse();
+        assertThat(travel.failed()).isFalse();
         assertThat(v.rejectedCount()).isZero();
     }
 

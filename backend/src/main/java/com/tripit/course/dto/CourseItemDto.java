@@ -8,7 +8,8 @@ import java.time.LocalDateTime;
  * 코스에 들어간 양도 상품. version은 구매 직전 재검증용 (노션 9장).
  *
  * @param seq 그날 안의 순서. 빈 일정 채우기 장소(fillers)와 같은 순번을 나눠 쓴다
- * @param travelMinutesFromPrev 직전 장소(전날 밤 숙소나 앞 체험)에서 오는 이동시간(분). 그날 첫 장소면 null
+ * @param travelMinutesFromPrev 일정에서 바로 앞 장소(그날 첫 장소면 전날 밤 숙소)에서 오는 이동시간(분). 출발지를 모르면 null
+ * @param travelMinutesEstimated travelMinutesFromPrev가 직선거리로 추정한 값인지
  */
 public record CourseItemDto(
         Long productId,
@@ -21,6 +22,7 @@ public record CourseItemDto(
         int originPrice,
         int dayNo,
         int seq,
-        Integer travelMinutesFromPrev
+        Integer travelMinutesFromPrev,
+        boolean travelMinutesEstimated
 ) {
 }

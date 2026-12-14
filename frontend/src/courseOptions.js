@@ -7,6 +7,13 @@ export const regions = {
 export const preferenceTags = ['바다', '산', '맛집', '카페', '온천', '야경', '캠핑', '힐링', '역사', '쇼핑', '축제'];
 export const productTypes = { STAY: '숙박권', EXPERIENCE: '체험권', TICKET: '이용권' };
 export const fieldLabels = { startDate: '출발 날짜', endDate: '종료 날짜', people: '여행 인원', budget: '예산' };
+// 바로 앞 장소에서 걸리는 시간. 그날 첫 장소는 전날 밤 숙소에서 출발한다.
+export function travelLabel(entry, firstOfDay) {
+  const minutes = entry.travelMinutesFromPrev;
+  if (minutes == null) return '';
+  const from = firstOfDay ? '숙소에서' : '이동';
+  return minutes < 1 ? `${from} 1분 이내` : `${from} ${entry.travelMinutesEstimated ? '약 ' : ''}${minutes}분`;
+}
 export const relaxedLabels = {
   DATE_PLUS_MINUS_1: '날짜를 앞뒤 하루씩 넓혔어요',
   NEARBY_REGION: '가까운 지역을 포함했어요',

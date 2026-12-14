@@ -7,14 +7,19 @@ import com.tripit.course.cache.RecommendSession;
 import com.tripit.course.dto.CourseDto;
 import com.tripit.course.product.ProductStatus;
 import com.tripit.course.saved.SavedCourseDetail.Availability;
+import com.tripit.course.travel.ScheduleTravel;
 import com.tripit.region.Region;
 import com.tripit.region.RegionRegistry;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,14 +34,16 @@ public class SavedCourseService {
     private final SavedCourseMapper mapper;
     private final RecommendResultStore recommendStore;
     private final ReasonService reasonService;
+    private final ScheduleTravel scheduleTravel;
     private final RegionRegistry regions;
     private final Clock clock;
 
     public SavedCourseService(SavedCourseMapper mapper, RecommendResultStore recommendStore, ReasonService reasonService,
-                              RegionRegistry regions, Clock clock) {
+                              ScheduleTravel scheduleTravel, RegionRegistry regions, Clock clock) {
         this.mapper = mapper;
         this.recommendStore = recommendStore;
         this.reasonService = reasonService;
+        this.scheduleTravel = scheduleTravel;
         this.regions = regions;
         this.clock = clock;
     }
@@ -78,19 +85,55 @@ public class SavedCourseService {
                 .toList();
     }
 
-    @Transactional(readOnly = true)
+    /** 이동시간을 외부 API로 구할 수 있어 트랜잭션으로 묶지 않는다. */
     public SavedCourseDetail findDetail(long id, long memberId) {
         SavedCourse c = mapper.findByIdAndMemberId(id, memberId);
         if (c == null) {
             throw courseNotFound();
         }
-        List<SavedCourseDetail.Item> items = mapper.findItems(id, ProductStatus.ON_SALE, nowUtc()).stream()
+        List<SavedCourseItem> itemRows = mapper.findItems(id, ProductStatus.ON_SALE, nowUtc());
+        List<SavedCourseFiller> fillerRows = mapper.findFillers(id);
+        Map<Position, ScheduleTravel.Travel> travels = travels(c.getStartDate(), itemRows, fillerRows);
+        List<SavedCourseDetail.Item> items = itemRows.stream()
                 .map(i -> new SavedCourseDetail.Item(i.getProductId(), i.getType(), i.getTitle(),
                         toLocal(i.getStartAt()), toLocal(i.getEndAt()), i.getPriceSnapshot(), i.getCurrentPrice(),
-                        availability(i), i.getDayNo(), i.getSeq()))
+                        availability(i), i.getDayNo(), i.getSeq(),
+                        travels.get(new Position(i.getDayNo(), i.getSeq())).minutes(),
+                        travels.get(new Position(i.getDayNo(), i.getSeq())).estimated()))
+                .toList();
+        List<SavedCourseDetail.Filler> fillers = fillerRows.stream()
+                .map(f -> new SavedCourseDetail.Filler(f.contentId(), f.contentType(), f.title(), f.lat(), f.lng(), f.dayNo(),
+                        f.seq(), travels.get(new Position(f.dayNo(), f.seq())).minutes(),
+                        travels.get(new Position(f.dayNo(), f.seq())).estimated()))
                 .toList();
         return new SavedCourseDetail(c.getId(), c.getTitle(), c.getStartDate(), c.getEndDate(), c.getPeople(),
-                c.getBudget(), c.getTotalPrice(), c.getReason(), toLocal(c.getCreatedAt()), items, mapper.findFillers(id));
+                c.getBudget(), c.getTotalPrice(), c.getReason(), toLocal(c.getCreatedAt()), items, fillers);
+    }
+
+    /** 코스 안의 위치. 매물과 주변 장소가 순번을 나눠 쓰므로 겹치지 않는다. */
+    private record Position(int dayNo, int seq) {
+    }
+
+    private Map<Position, ScheduleTravel.Travel> travels(LocalDate startDate, List<SavedCourseItem> items,
+                                                         List<SavedCourseFiller> fillers) {
+        Map<Position, ScheduleTravel.Stop> stops = new HashMap<>();
+        for (SavedCourseItem i : items) {
+            boolean stay = i.getType().isStay();
+            stops.put(new Position(i.getDayNo(), i.getSeq()), new ScheduleTravel.Stop(i.getDayNo(), i.getLat(), i.getLng(), true,
+                    stay ? toLocal(i.getStartAt()).toLocalDate() : null, stay ? toLocal(i.getEndAt()).toLocalDate() : null));
+        }
+        for (SavedCourseFiller f : fillers) {
+            stops.put(new Position(f.dayNo(), f.seq()), ScheduleTravel.Stop.place(f.dayNo(), f.lat(), f.lng()));
+        }
+        List<Position> order = stops.keySet().stream()
+                .sorted(Comparator.comparingInt(Position::dayNo).thenComparingInt(Position::seq))
+                .toList();
+        List<ScheduleTravel.Travel> travels = scheduleTravel.fromPrevious(startDate, order.stream().map(stops::get).toList(), true);
+        Map<Position, ScheduleTravel.Travel> result = new HashMap<>();
+        for (int i = 0; i < order.size(); i++) {
+            result.put(order.get(i), travels.get(i));
+        }
+        return result;
     }
 
     @Transactional

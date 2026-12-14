@@ -25,7 +25,7 @@ public interface SavedCourseMapper {
     List<SavedCourseItem> findItems(@Param("courseId") long courseId, @Param("onSale") String onSale,
                                     @Param("now") LocalDateTime now);
 
-    List<SavedCourseDetail.Filler> findFillers(@Param("courseId") long courseId);
+    List<SavedCourseFiller> findFillers(@Param("courseId") long courseId);
 
     /** 일정(course_items, course_fillers)은 외래 키의 ON DELETE CASCADE로 함께 지워진다. */
     int deleteByIdAndMemberId(@Param("id") long id, @Param("memberId") long memberId);

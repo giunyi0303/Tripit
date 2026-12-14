@@ -248,13 +248,17 @@ class CourseApiIntegrationTest {
     void 주변_장소도_함께_저장한다() throws Exception {
         int id = recommendAndSave();
         savedCourseMapper.insertFillers(id, List.of(new FillerDto("126508", "RESTAURANT", "초당 순두부", 37.79, 128.91,
-                "강릉시", null, day1.atTime(17, 30), 1, 2)));
+                "강릉시", null, day1.atTime(17, 30), 1, 2, null, false)));
 
         mvc.perform(get("/api/courses/" + id, "buyer"))
                 .andExpect(jsonPath("$.fillers.length()").value(1))
                 .andExpect(jsonPath("$.fillers[0].title").value("초당 순두부"))
                 .andExpect(jsonPath("$.fillers[0].lat").value(37.79))
-                .andExpect(jsonPath("$.fillers[0].seq").value(2));
+                .andExpect(jsonPath("$.fillers[0].seq").value(2))
+                .andExpect(jsonPath("$.fillers[0].travelMinutesFromPrev").isNumber()) // 바로 앞 호텔에서
+                .andExpect(jsonPath("$.fillers[0].travelMinutesEstimated").value(true))
+                .andExpect(jsonPath("$.items[0].travelMinutesFromPrev").isEmpty()) // 첫날 첫 장소
+                .andExpect(jsonPath("$.items[1].travelMinutesFromPrev").isNumber()); // 다음 날 첫 장소는 호텔에서
     }
 
     @Test

@@ -1,6 +1,6 @@
 <script setup>
 import { onUnmounted, ref, watch } from 'vue';
-import { productTypes } from './courseOptions.js';
+import { productTypes, travelLabel } from './courseOptions.js';
 import { sessionRequest } from './security.js';
 import './Market.css';
 import './CourseRecommend.css';
@@ -168,13 +168,14 @@ onUnmounted(() => {
             <section v-for="day in schedule(detail)" :key="day.dayNo">
               <h4>{{ day.dayNo }}일차 <small>{{ day.date }}</small></h4>
               <ol class="course-schedule">
-                <li v-for="entry in day.entries" :key="entry.key" :class="{ 'course-ended': entry.availability === 'ENDED' }">
+                <li v-for="(entry, index) in day.entries" :key="entry.key" :class="{ 'course-ended': entry.availability === 'ENDED' }">
                   <time v-if="!entry.filler" :datetime="entry.startAt">{{ entry.startAt.slice(11, 16) }}</time>
                   <span v-else></span>
                   <div>
                     <span class="type">{{ entry.filler ? (entry.contentType === 'RESTAURANT' ? '주변 음식점' : '주변 관광지') : productTypes[entry.type] }}</span>
                     <b v-if="entry.filler || entry.availability === 'ENDED'">{{ entry.title }}</b>
                     <a v-else :href="`#/products/${entry.productId}`">{{ entry.title }}</a>
+                    <small v-if="entry.travelMinutesFromPrev != null">{{ travelLabel(entry, index === 0) }}</small>
                     <small v-if="entry.availability === 'ENDED'" class="course-changed">판매 종료</small>
                     <small v-else-if="entry.availability === 'CHANGED'" class="course-changed">{{ entry.currentPrice === entry.price ? '매물 내용이 수정됐어요' : `현재 ${won.format(entry.currentPrice)}원으로 변경` }}</small>
                   </div>
@@ -182,7 +183,7 @@ onUnmounted(() => {
                 </li>
               </ol>
             </section>
-            <small class="course-estimate">가격은 저장할 때 기준이에요.</small>
+            <small class="course-estimate">가격은 저장할 때 기준이에요. 이동시간은 자동차 기준이고, '약'은 직선거리로 추정한 시간이에요.</small>
           </template>
         </template>
       </article>

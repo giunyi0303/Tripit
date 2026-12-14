@@ -15,6 +15,7 @@ import com.tripit.course.filler.ScheduleFiller;
 import com.tripit.course.product.Product;
 import com.tripit.course.product.ProductStatus;
 import com.tripit.course.travel.TravelTimeService;
+import com.tripit.course.travel.ScheduleTravel;
 import com.tripit.course.travel.TravelTimeVerifier;
 import com.tripit.course.travel.VerifyProperties;
 import com.tripit.external.ExternalApiException;
@@ -79,6 +80,10 @@ public final class TestFixtures {
     public static TravelTimeVerifier verifier(RouteClient client, CourseProperties props, CombinationEngine engine) {
         return new TravelTimeVerifier(travelTimes(client, props), new CourseSelector(props.score().diversityPenalty()),
                 engine, VerifyProperties.defaults());
+    }
+
+    public static ScheduleTravel scheduleTravel(RouteClient client, CourseProperties props) {
+        return new ScheduleTravel(travelTimes(client, props), VerifyProperties.defaults());
     }
 
     public static ScheduleFiller filler(PlaceClient client, CombinationEngine engine) {

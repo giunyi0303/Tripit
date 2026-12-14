@@ -20,6 +20,8 @@ public class SavedCourseItem {
     private String title;
     private LocalDateTime startAt;
     private LocalDateTime endAt;
+    private Double lat;
+    private Double lng;
     private int currentPrice;
     private int currentVersion;
     private boolean sellable;

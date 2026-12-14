@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onUnmounted, ref } from 'vue';
-import { fieldLabels, preferenceTags, productTypes, regions, relaxedLabels } from './courseOptions.js';
+import { fieldLabels, preferenceTags, productTypes, regions, relaxedLabels, travelLabel } from './courseOptions.js';
 import { discountPercent } from './productPrice.js';
 import { sessionPost } from './security.js';
 import './Market.css';
@@ -247,18 +247,18 @@ onUnmounted(() => controller.abort());
             <section v-for="day in schedule(course)" :key="day.dayNo">
               <h4>{{ day.dayNo }}일차 <small>{{ day.date }}</small></h4>
               <ol class="course-schedule">
-                <li v-for="entry in day.entries" :key="entry.key">
+                <li v-for="(entry, index) in day.entries" :key="entry.key">
                   <time :datetime="entry.at">{{ entry.at.slice(11, 16) }}</time>
                   <div>
                     <span class="type">{{ entry.filler ? (entry.contentType === 'RESTAURANT' ? '주변 음식점' : '주변 관광지') : productTypes[entry.type] }}</span>
                     <b>{{ entry.title }}</b>
-                    <small v-if="entry.travelMinutesFromPrev != null">이동 {{ course.travelEstimated ? '약 ' : '' }}{{ entry.travelMinutesFromPrev }}분</small>
+                    <small v-if="entry.travelMinutesFromPrev != null">{{ travelLabel(entry, index === 0) }}</small>
                   </div>
                   <span v-if="!entry.filler">{{ won.format(entry.price) }}원</span>
                 </li>
               </ol>
             </section>
-            <small v-if="course.travelEstimated" class="course-estimate">이동시간은 직선거리로 추정한 값이에요.</small>
+            <small v-if="[...course.items, ...course.fillers].some(entry => entry.travelMinutesEstimated)" class="course-estimate">이동시간은 자동차 기준이고, '약'은 직선거리로 추정한 시간이에요.</small>
             <div class="course-actions" role="status">
               <template v-if="saveStatus[course.rank] === 'saved'">
                 <span>코스를 저장했어요.</span>

@@ -53,6 +53,7 @@ class CourseRecommendServiceTest {
         return new CourseRecommendService(
                 filter, engine, TestFixtures.verifier(routeClient, props, engine),
                 TestFixtures.filler(TestFixtures.NO_PLACE_API, engine),
+                TestFixtures.scheduleTravel(routeClient, props),
                 new ConditionValidator(TestFixtures.REGIONS, props.maxTripNights()), TestFixtures.PREFERENCE_TAGS,
                 store, props, clock);
     }

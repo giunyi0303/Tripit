@@ -51,6 +51,7 @@
     <select id="findItems" resultType="com.tripit.course.saved.SavedCourseItem">
         SELECT i.product_id, i.day_no, i.seq, i.price_snapshot, i.product_version,
         p.type, p.title, p.usage_start_at AS start_at, p.usage_end_at AS end_at,
+        p.latitude AS lat, p.longitude AS lng,
         p.price AS current_price, p.version AS current_version,
         CASE WHEN <include refid="sellable"/> THEN TRUE ELSE FALSE END AS sellable
         FROM course_items i
@@ -59,7 +60,7 @@
         ORDER BY i.day_no, i.seq
     </select>
 
-    <resultMap id="filler" type="com.tripit.course.saved.SavedCourseDetail$Filler">
+    <resultMap id="filler" type="com.tripit.course.saved.SavedCourseFiller">
         <constructor>
             <arg column="content_id" javaType="string"/>
             <arg column="content_type" javaType="string"/>
