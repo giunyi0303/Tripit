@@ -1,0 +1,538 @@
+package com.tripit.ai.parse;
+
+import com.tripit.condition.CourseConditions;
+import com.tripit.condition.PreferenceTagRegistry;
+import com.tripit.condition.ProductType;
+import com.tripit.region.RegionRegistry;
+import com.tripit.region.RegionRegistry.RegionMention;
+import java.text.Normalizer;
+import java.time.DateTimeException;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.time.temporal.TemporalAdjusters;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.springframework.stereotype.Component;
+
+/**
+ * 규칙(정규식) 기반 조건 추출기. LLM이 타임아웃·오류·검증 실패일 때 대체로 쓰고,
+ * 평가셋에서는 LLM 프롬프트와 비교하는 기준선(rule)으로 쓴다.
+ * 확신할 수 없는 값은 추측하지 않고 null로 둔다 (프롬프트의 추출 원칙과 같음).
+ */
+@Component
+public class RuleConditionParser implements ConditionParser {
+
+    // ---------- 날짜 ----------
+    private static final Pattern FULL_DATE = Pattern.compile("(\\d{4})\\s*년\\s*(\\d{1,2})\\s*월\\s*(\\d{1,2})\\s*일");
+    private static final Pattern MONTH_DAY = Pattern.compile("(\\d{1,2})\\s*월\\s*(\\d{1,2})\\s*일");
+    private static final Pattern SLASH_DATE = Pattern.compile("(?<![\\d/])(\\d{1,2})\\s*/\\s*(\\d{1,2})(?![\\d/])");
+    /** "26일까지"처럼 월 없이 일만 쓴 경우. 앞에 나온 날짜의 월을 이어받는다. */
+    private static final Pattern DAY_ONLY = Pattern.compile("(?<![\\d월박])(\\d{1,2})\\s*일(?!\\s*(?:동안|간|정도|이내|전|후))");
+    private static final Pattern RELATIVE_DAY = Pattern.compile("오늘|내일|모레|글피");
+    private static final Pattern WEEKDAY = Pattern.compile("(다다음\\s*주|다음\\s*주|이번\\s*주|담주|차주)?\\s*(주말|[월화수목금토일]요일)");
+    private static final Map<String, Integer> RELATIVE_OFFSETS = Map.of("오늘", 0, "내일", 1, "모레", 2, "글피", 3);
+    private static final String WEEKDAY_CHARS = "월화수목금토일";
+
+    // ---------- 숙박 일수 ----------
+    private static final Pattern NIGHTS_DIGIT = Pattern.compile("(\\d+)\\s*박");
+    private static final Pattern NIGHTS_KOREAN = Pattern.compile("(?<![가-힣])([일이삼사오육])\\s*박\\s*[이삼사오육칠]\\s*일");
+    private static final Pattern DAY_TRIP = Pattern.compile("당일\\s*치기|당일\\s*여행|당일로|당일에");
+
+    // ---------- 인원 ----------
+    private static final Pattern PEOPLE_AMBIGUOUS = Pattern.compile("(두세|서너|네다섯|대여섯|두셋|두\\s*세)\\s*명|\\d+\\s*[~\\-]\\s*\\d+\\s*명");
+    private static final Pattern PEOPLE_COMPOSITION = Pattern.compile(
+            "(성인|어른|대인|아이|아기|어린이|유아|아동|소아|청소년)\\s*(\\d+|한|두|세|네|다섯|여섯)\\s*명");
+    private static final Pattern PEOPLE = Pattern.compile(
+            "(\\d+)\\s*명(?!\\s*당)"
+                    + "|(\\d+)\\s*인(?!\\s*당|분)"
+                    + "|(?<![가-힣])(한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\\s*명(?!\\s*당)"
+                    + "|(혼자|나홀로|혼행)"
+                    + "|(단둘이|둘이서|둘이|커플|연인|부부)"
+                    + "|(셋이서|셋이)"
+                    + "|(넷이서|넷이)"
+                    + "|(다섯이서|다섯이)");
+    private static final Map<String, Integer> KOREAN_COUNT = Map.ofEntries(
+            Map.entry("한", 1), Map.entry("두", 2), Map.entry("세", 3), Map.entry("네", 4), Map.entry("다섯", 5),
+            Map.entry("여섯", 6), Map.entry("일곱", 7), Map.entry("여덟", 8), Map.entry("아홉", 9), Map.entry("열", 10));
+
+    // ---------- 예산 ----------
+    private static final Pattern MONEY_RANGE = Pattern.compile(
+            "(\\d+(?:\\.\\d+)?)\\s*만?\\s*원?\\s*[~\\-]\\s*(\\d+(?:\\.\\d+)?)\\s*만\\s*원?");
+    private static final Pattern MONEY_MAN = Pattern.compile(
+            "(?:(\\d+(?:\\.\\d+)?)|(?<![가-힣])([일이삼사오육칠팔구십백천]+))\\s*만(?:\\s*(\\d)\\s*천)?\\s*원?");
+    private static final Pattern MONEY_WON = Pattern.compile("(\\d{1,3}(?:,\\d{3})+|\\d+)\\s*원");
+    private static final Pattern MONEY_CHEON = Pattern.compile("(\\d+)\\s*천\\s*원");
+    private static final Pattern PER_PERSON = Pattern.compile("(인당|명당|사람당|1인|한\\s*명에)\\s*$");
+    private static final Pattern PER_NIGHT = Pattern.compile("(박당|하룻밤에|1박에|하룻밤\\s*당)\\s*$");
+    private static final Pattern NO_UPPER_BOUND = Pattern.compile("^\\s*(이상|넘게|초과)");
+
+    // ---------- 지역 ----------
+    private static final Pattern ORIGIN_SUFFIX = Pattern.compile("^\\s*(에서|부터)?\\s*출발");
+    private static final Pattern EXCLUDED_SUFFIX = Pattern.compile("^\\s*(은|는)?\\s*(말고|빼고|제외|싫|별로)");
+
+    // ---------- 상품 유형, 유연성 ----------
+    private static final Pattern ONLY_STAY = Pattern.compile("(숙소|숙박|호텔|펜션|리조트)\\s*만");
+    private static final Pattern ONLY_ACTIVITY = Pattern.compile("(체험|액티비티)\\s*만");
+    private static final Pattern ONLY_TICKET = Pattern.compile("(입장권|티켓)\\s*만");
+    private static final Pattern NO_STAY = Pattern.compile("(숙소|숙박)\\s*(은|는)?\\s*(빼고|없이|제외|필요\\s*없)");
+    private static final Pattern FLEX_DIGIT = Pattern.compile("(?:앞뒤|전후|±)\\s*(\\d+)\\s*일");
+    private static final Pattern FLEX_WORD = Pattern.compile("(?:앞뒤|전후)\\s*(하루|이틀|사흘)");
+    private static final Pattern FLEX_LOOSE = Pattern.compile("날짜\\s*(?:는|가)?\\s*(?:조정|변경|유연|바꿔도)");
+
+    private final RegionRegistry regionRegistry;
+    private final PreferenceTagRegistry preferenceTags;
+
+    public RuleConditionParser(RegionRegistry regionRegistry, PreferenceTagRegistry preferenceTags) {
+        this.regionRegistry = regionRegistry;
+        this.preferenceTags = preferenceTags;
+    }
+
+    @Override
+    public ParseAttempt parse(String sentence, LocalDate today) {
+        return ParseAttempt.success(parseConditions(sentence, today), null);
+    }
+
+    public CourseConditions parseConditions(String sentence, LocalDate today) {
+        String text = normalize(sentence);
+        List<RegionMention> regionMentions = regionRegistry.findMentions(text);
+
+        Integer nights = parseNights(text);
+        LocalDate[] dates = parseDates(text, today, nights);
+        LocalDate start = dates[0];
+        LocalDate end = dates[1];
+        Integer people = parsePeople(text);
+        Integer effectiveNights = start != null && end != null
+                ? Integer.valueOf((int) ChronoUnit.DAYS.between(start, end))
+                : nights;
+        Integer budget = parseBudget(text, people, effectiveNights);
+        String region = parseRegion(text, regionMentions);
+        List<ProductType> productTypes = parseProductTypes(text);
+        List<String> preferences = preferenceTags.findTags(blankOut(text, regionMentions));
+        int flexibleDays = parseFlexibleDays(text);
+
+        return new CourseConditions(start, end, people, budget, region, productTypes, preferences, flexibleDays);
+    }
+
+    private static String normalize(String sentence) {
+        return Normalizer.normalize(sentence == null ? "" : sentence, Normalizer.Form.NFC)
+                .replace('～', '~')
+                .replace('〜', '~')
+                .replaceAll("\\s+", " ")
+                .trim();
+    }
+
+    // =====================================================================
+    // 날짜
+    // =====================================================================
+
+    private record DateMention(int start, int end, LocalDate date) {
+    }
+
+    private LocalDate[] parseDates(String text, LocalDate today, Integer nights) {
+        List<DateMention> mentions = new ArrayList<>();
+        boolean[] used = new boolean[text.length()];
+
+        Matcher m = FULL_DATE.matcher(text);
+        while (m.find()) {
+            LocalDate d = safeDate(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3)));
+            addMention(mentions, used, m, d);
+        }
+        m = MONTH_DAY.matcher(text);
+        while (m.find()) {
+            if (!isUsed(used, m.start(), m.end())) {
+                addMention(mentions, used, m, nextOccurrence(today, Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2))));
+            }
+        }
+        m = SLASH_DATE.matcher(text);
+        while (m.find()) {
+            if (!isUsed(used, m.start(), m.end())) {
+                addMention(mentions, used, m, nextOccurrence(today, Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2))));
+            }
+        }
+        m = RELATIVE_DAY.matcher(text);
+        while (m.find()) {
+            addMention(mentions, used, m, today.plusDays(RELATIVE_OFFSETS.get(m.group())));
+        }
+        m = WEEKDAY.matcher(text);
+        while (m.find()) {
+            // "1월 2일 토요일"처럼 날짜 바로 뒤의 요일은 설명일 뿐이라 건너뛴다
+            if (isUsed(used, m.start(), m.end()) || followsDateMention(mentions, m.start())) {
+                continue;
+            }
+            addMention(mentions, used, m, resolveWeekday(today, m.group(1), m.group(2)));
+        }
+        mentions.sort(Comparator.comparingInt(DateMention::start));
+
+        // "12월 24일부터 26일까지": 월 없이 쓴 일자는 앞 날짜의 월을 이어받는다
+        if (!mentions.isEmpty()) {
+            m = DAY_ONLY.matcher(text);
+            while (m.find()) {
+                // "1박 2일"의 "2일"은 날짜가 아니라 기간
+                if (isUsed(used, m.start(), m.end()) || text.substring(0, m.start()).stripTrailing().endsWith("박")) {
+                    continue;
+                }
+                DateMention previous = lastBefore(mentions, m.start());
+                if (previous == null) {
+                    continue;
+                }
+                int day = Integer.parseInt(m.group(1));
+                LocalDate base = previous.date();
+                LocalDate d = safeDate(base.getYear(), base.getMonthValue(), day);
+                if (d != null && d.isBefore(base)) {
+                    LocalDate nextMonth = base.plusMonths(1);
+                    d = safeDate(nextMonth.getYear(), nextMonth.getMonthValue(), day);
+                }
+                addMention(mentions, used, m, d);
+            }
+            mentions.sort(Comparator.comparingInt(DateMention::start));
+        }
+
+        List<LocalDate> dates = mentions.stream()
+                .map(DateMention::date)
+                .filter(d -> d != null && !d.isBefore(today))
+                .toList();
+        if (dates.isEmpty()) {
+            return new LocalDate[]{null, null};
+        }
+        LocalDate start = dates.get(0);
+        LocalDate end = null;
+        if (dates.size() >= 2 && !dates.get(1).isBefore(start)) {
+            end = dates.get(1);
+        } else if (nights != null) {
+            end = start.plusDays(nights);
+        }
+        return new LocalDate[]{start, end};
+    }
+
+    private static void addMention(List<DateMention> mentions, boolean[] used, Matcher m, LocalDate date) {
+        for (int i = m.start(); i < m.end(); i++) {
+            used[i] = true;
+        }
+        mentions.add(new DateMention(m.start(), m.end(), date));
+    }
+
+    private static boolean isUsed(boolean[] used, int start, int end) {
+        for (int i = start; i < end; i++) {
+            if (used[i]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean followsDateMention(List<DateMention> mentions, int position) {
+        return mentions.stream().anyMatch(d -> d.end() <= position && position - d.end() <= 2);
+    }
+
+    private static DateMention lastBefore(List<DateMention> mentions, int position) {
+        DateMention last = null;
+        for (DateMention d : mentions) {
+            if (d.end() <= position && d.date() != null) {
+                last = d;
+            }
+        }
+        return last;
+    }
+
+    /** 연도 없이 월·일만 있으면 기준일을 포함해 다음으로 돌아오는 날짜. */
+    private static LocalDate nextOccurrence(LocalDate today, int month, int day) {
+        LocalDate d = safeDate(today.getYear(), month, day);
+        if (d != null && d.isBefore(today)) {
+            d = safeDate(today.getYear() + 1, month, day);
+        }
+        return d;
+    }
+
+    /** 한 주는 월요일에 시작. 접두어가 없으면 기준일 이후 가장 가까운 해당 요일(당일 포함). */
+    private static LocalDate resolveWeekday(LocalDate today, String weekPrefix, String dayWord) {
+        DayOfWeek target = "주말".equals(dayWord)
+                ? DayOfWeek.SATURDAY
+                : DayOfWeek.of(WEEKDAY_CHARS.indexOf(dayWord.charAt(0)) + 1);
+        if (weekPrefix == null) {
+            return today.with(TemporalAdjusters.nextOrSame(target));
+        }
+        String prefix = weekPrefix.replaceAll("\\s", "");
+        int weeks = switch (prefix) {
+            case "다음주", "담주", "차주" -> 1;
+            case "다다음주" -> 2;
+            default -> 0;
+        };
+        LocalDate monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        return monday.plusWeeks(weeks).plusDays(target.getValue() - 1L);
+    }
+
+    private static LocalDate safeDate(int year, int month, int day) {
+        try {
+            return LocalDate.of(year, month, day);
+        } catch (DateTimeException e) {
+            return null;
+        }
+    }
+
+    private static Integer parseNights(String text) {
+        if (DAY_TRIP.matcher(text).find()) {
+            return 0;
+        }
+        Matcher m = NIGHTS_DIGIT.matcher(text);
+        if (m.find()) {
+            return Integer.parseInt(m.group(1));
+        }
+        m = NIGHTS_KOREAN.matcher(text);
+        if (m.find()) {
+            return koreanNumber(m.group(1));
+        }
+        if (text.contains("하룻밤")) {
+            return 1;
+        }
+        return null;
+    }
+
+    // =====================================================================
+    // 인원
+    // =====================================================================
+
+    private static Integer parsePeople(String text) {
+        if (PEOPLE_AMBIGUOUS.matcher(text).find()) {
+            return null;
+        }
+        Matcher composition = PEOPLE_COMPOSITION.matcher(text);
+        int sum = 0;
+        boolean composed = false;
+        while (composition.find()) {
+            Integer n = countValue(composition.group(2));
+            if (n != null) {
+                sum += n;
+                composed = true;
+            }
+        }
+        if (composed) {
+            return sum;
+        }
+
+        record PeopleMention(int start, int count) {
+        }
+        List<PeopleMention> mentions = new ArrayList<>();
+        Matcher m = PEOPLE.matcher(text);
+        while (m.find()) {
+            Integer count = null;
+            if (m.group(1) != null) {
+                count = Integer.parseInt(m.group(1));
+            } else if (m.group(2) != null) {
+                count = Integer.parseInt(m.group(2));
+            } else if (m.group(3) != null) {
+                count = KOREAN_COUNT.get(m.group(3));
+            } else if (m.group(4) != null) {
+                count = 1;
+            } else if (m.group(5) != null) {
+                count = 2;
+            } else if (m.group(6) != null) {
+                count = 3;
+            } else if (m.group(7) != null) {
+                count = 4;
+            } else if (m.group(8) != null) {
+                count = 5;
+            }
+            if (count != null) {
+                mentions.add(new PeopleMention(m.start(), count));
+            }
+        }
+        if (mentions.isEmpty()) {
+            return null;
+        }
+        PeopleMention first = mentions.get(0);
+        PeopleMention last = mentions.get(mentions.size() - 1);
+        // "세 명, 아니 두 명": 정정 표현이 있으면 마지막 값
+        if (mentions.size() > 1 && text.substring(first.start(), last.start()).contains("아니")) {
+            return last.count();
+        }
+        return first.count();
+    }
+
+    private static Integer countValue(String token) {
+        if (token.chars().allMatch(Character::isDigit)) {
+            return Integer.parseInt(token);
+        }
+        return KOREAN_COUNT.get(token);
+    }
+
+    // =====================================================================
+    // 예산 (총액, 원 단위)
+    // =====================================================================
+
+    private record MoneyMention(int start, int end, long amount) {
+    }
+
+    private static Integer parseBudget(String text, Integer people, Integer nights) {
+        List<MoneyMention> mentions = new ArrayList<>();
+        boolean[] used = new boolean[text.length()];
+
+        Matcher m = MONEY_RANGE.matcher(text);
+        while (m.find()) {
+            // 범위는 최대 총예산이므로 상한을 쓴다
+            long upper = Math.round(Double.parseDouble(m.group(2)) * 10_000);
+            addMoney(mentions, used, m, upper);
+        }
+        m = MONEY_MAN.matcher(text);
+        while (m.find()) {
+            if (isUsed(used, m.start(), m.end())) {
+                continue;
+            }
+            Double base = m.group(1) != null ? Double.valueOf(m.group(1)) : toDouble(koreanNumber(m.group(2)));
+            if (base == null) {
+                continue;
+            }
+            long amount = Math.round(base * 10_000) + (m.group(3) != null ? Long.parseLong(m.group(3)) * 1_000 : 0);
+            addMoney(mentions, used, m, amount);
+        }
+        m = MONEY_WON.matcher(text);
+        while (m.find()) {
+            if (!isUsed(used, m.start(), m.end())) {
+                addMoney(mentions, used, m, Long.parseLong(m.group(1).replace(",", "")));
+            }
+        }
+        m = MONEY_CHEON.matcher(text);
+        while (m.find()) {
+            if (!isUsed(used, m.start(), m.end())) {
+                addMoney(mentions, used, m, Long.parseLong(m.group(1)) * 1_000);
+            }
+        }
+        if (mentions.isEmpty()) {
+            return null;
+        }
+        mentions.sort(Comparator.comparingInt(MoneyMention::start));
+        MoneyMention money = mentions.get(0);
+
+        if (NO_UPPER_BOUND.matcher(text.substring(money.end())).find()) {
+            return null; // "20만 원 이상"은 상한을 알 수 없음
+        }
+        String before = text.substring(Math.max(0, money.start() - 8), money.start());
+        long total = money.amount();
+        if (PER_PERSON.matcher(before).find()) {
+            if (people == null) {
+                return null;
+            }
+            total *= people;
+        }
+        if (PER_NIGHT.matcher(before).find()) {
+            if (nights == null || nights == 0) {
+                return null;
+            }
+            total *= nights;
+        }
+        return total > 0 && total <= Integer.MAX_VALUE ? (int) total : null;
+    }
+
+    private static void addMoney(List<MoneyMention> mentions, boolean[] used, Matcher m, long amount) {
+        for (int i = m.start(); i < m.end(); i++) {
+            used[i] = true;
+        }
+        mentions.add(new MoneyMention(m.start(), m.end(), amount));
+    }
+
+    /** "삼십" → 30, "이십오" → 25, "백오십" → 150. 만 미만 단위만 처리한다. */
+    static Integer koreanNumber(String s) {
+        if (s == null || s.isEmpty()) {
+            return null;
+        }
+        String digits = "영일이삼사오육칠팔구";
+        int total = 0;
+        int current = 0;
+        for (char ch : s.toCharArray()) {
+            int digit = digits.indexOf(ch);
+            if (digit >= 0) {
+                current = digit;
+                continue;
+            }
+            int unit = switch (ch) {
+                case '십' -> 10;
+                case '백' -> 100;
+                case '천' -> 1000;
+                default -> -1;
+            };
+            if (unit < 0) {
+                return null;
+            }
+            total += (current == 0 ? 1 : current) * unit;
+            current = 0;
+        }
+        return total + current;
+    }
+
+    private static Double toDouble(Integer n) {
+        return n == null ? null : n.doubleValue();
+    }
+
+    // =====================================================================
+    // 지역, 상품 유형, 선호, 유연성
+    // =====================================================================
+
+    private static String parseRegion(String text, List<RegionMention> mentions) {
+        List<String> destinations = new ArrayList<>();
+        for (int i = 0; i < mentions.size(); i++) {
+            RegionMention mention = mentions.get(i);
+            String after = text.substring(mention.end());
+            boolean origin = ORIGIN_SUFFIX.matcher(after).find()
+                    || (after.startsWith("에서") && i < mentions.size() - 1);
+            boolean excluded = EXCLUDED_SUFFIX.matcher(after).find();
+            if (!origin && !excluded && !destinations.contains(mention.code())) {
+                destinations.add(mention.code());
+            }
+        }
+        if (destinations.size() == 1) {
+            return destinations.get(0);
+        }
+        // 0개면 지역 언급 없음, 2개 이상이면 하나로 확정할 수 없음. "어디든"도 null
+        return null;
+    }
+
+    private static List<ProductType> parseProductTypes(String text) {
+        Set<ProductType> types = EnumSet.noneOf(ProductType.class);
+        if (NO_STAY.matcher(text).find()) {
+            return List.of(ProductType.EXPERIENCE, ProductType.TICKET);
+        }
+        if (ONLY_STAY.matcher(text).find()) {
+            types.add(ProductType.STAY);
+        }
+        if (ONLY_ACTIVITY.matcher(text).find()) {
+            types.add(ProductType.EXPERIENCE);
+        }
+        if (ONLY_TICKET.matcher(text).find()) {
+            types.add(ProductType.TICKET);
+        }
+        return List.copyOf(types);
+    }
+
+    private static int parseFlexibleDays(String text) {
+        Matcher m = FLEX_DIGIT.matcher(text);
+        if (m.find()) {
+            return Math.min(7, Integer.parseInt(m.group(1)));
+        }
+        m = FLEX_WORD.matcher(text);
+        if (m.find()) {
+            return switch (m.group(1)) {
+                case "이틀" -> 2;
+                case "사흘" -> 3;
+                default -> 1;
+            };
+        }
+        return FLEX_LOOSE.matcher(text).find() ? 1 : 0;
+    }
+
+    /** 지역명 안의 글자가 선호 키워드로 잡히지 않게 지운다 ("부산에"의 "산에"). */
+    private static String blankOut(String text, List<RegionMention> mentions) {
+        StringBuilder sb = new StringBuilder(text);
+        for (RegionMention m : mentions) {
+            for (int i = m.start(); i < m.end(); i++) {
+                sb.setCharAt(i, ' ');
+            }
+        }
+        return sb.toString();
+    }
+}
