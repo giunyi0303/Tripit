@@ -1,0 +1,20 @@
+[
+  {"code": "SEOUL", "name": "서울", "aliases": ["서울시", "서울특별시", "홍대", "강남", "명동", "잠실"], "neighbors": ["INCHEON", "GYEONGGI"]},
+  {"code": "INCHEON", "name": "인천", "aliases": ["인천광역시", "강화도", "을왕리", "영종도"], "neighbors": ["SEOUL", "GYEONGGI"]},
+  {"code": "DAEJEON", "name": "대전", "aliases": ["대전광역시"], "neighbors": ["SEJONG", "CHUNGBUK", "CHUNGNAM"]},
+  {"code": "DAEGU", "name": "대구", "aliases": ["대구광역시"], "neighbors": ["GYEONGBUK", "GYEONGNAM"]},
+  {"code": "GWANGJU", "name": "광주", "aliases": ["광주광역시"], "neighbors": ["JEONNAM", "JEONBUK"]},
+  {"code": "BUSAN", "name": "부산", "aliases": ["부산광역시", "해운대", "광안리", "기장", "송정"], "neighbors": ["ULSAN", "GYEONGNAM"]},
+  {"code": "ULSAN", "name": "울산", "aliases": ["울산광역시", "간절곶"], "neighbors": ["BUSAN", "GYEONGBUK", "GYEONGNAM"]},
+  {"code": "SEJONG", "name": "세종", "aliases": ["세종시"], "neighbors": ["DAEJEON", "CHUNGBUK", "CHUNGNAM"]},
+  {"code": "GYEONGGI", "name": "경기", "aliases": ["경기도", "가평", "수원", "양평", "파주", "용인"], "neighbors": ["SEOUL", "INCHEON", "GANGWON", "CHUNGBUK", "CHUNGNAM"]},
+  {"code": "GANGNEUNG", "name": "강릉", "aliases": ["강릉시", "안목", "경포", "주문진", "정동진"], "neighbors": ["GANGWON"]},
+  {"code": "GANGWON", "name": "강원", "aliases": ["강원도", "속초", "양양", "춘천", "평창", "정선", "삼척", "고성"], "neighbors": ["GANGNEUNG", "GYEONGGI", "CHUNGBUK", "GYEONGBUK"]},
+  {"code": "CHUNGBUK", "name": "충북", "aliases": ["충청북도", "단양", "제천", "청주", "충주"], "neighbors": ["GYEONGGI", "GANGWON", "GYEONGBUK", "DAEJEON", "SEJONG", "CHUNGNAM", "JEONBUK"]},
+  {"code": "CHUNGNAM", "name": "충남", "aliases": ["충청남도", "태안", "보령", "공주", "부여", "아산"], "neighbors": ["GYEONGGI", "DAEJEON", "SEJONG", "CHUNGBUK", "JEONBUK"]},
+  {"code": "GYEONGBUK", "name": "경북", "aliases": ["경상북도", "경주", "포항", "안동", "울릉도", "영덕"], "neighbors": ["GANGWON", "CHUNGBUK", "DAEGU", "ULSAN", "GYEONGNAM", "JEONBUK"]},
+  {"code": "GYEONGNAM", "name": "경남", "aliases": ["경상남도", "통영", "거제", "남해", "창원", "진주"], "neighbors": ["BUSAN", "ULSAN", "DAEGU", "GYEONGBUK", "JEONBUK", "JEONNAM"]},
+  {"code": "JEONBUK", "name": "전북", "aliases": ["전라북도", "전북특별자치도", "전주", "군산", "남원", "부안"], "neighbors": ["CHUNGNAM", "CHUNGBUK", "GYEONGBUK", "GYEONGNAM", "JEONNAM", "GWANGJU"]},
+  {"code": "JEONNAM", "name": "전남", "aliases": ["전라남도", "여수", "순천", "목포", "담양", "보성"], "neighbors": ["GWANGJU", "JEONBUK", "GYEONGNAM"]},
+  {"code": "JEJU", "name": "제주", "aliases": ["제주도", "제주특별자치도", "서귀포", "애월", "성산"], "neighbors": []}
+]

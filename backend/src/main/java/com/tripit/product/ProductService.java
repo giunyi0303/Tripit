@@ -7,6 +7,8 @@ import java.util.List;
 
 import com.tripit.member.MemberLoginInfo;
 import com.tripit.member.MemberMapper;
+import com.tripit.region.Region;
+import com.tripit.region.RegionRegistry;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -20,6 +22,8 @@ public class ProductService {
     private final ProductMapper productMapper;
     // 로그인 아이디로 회원 조회
     private final MemberMapper memberMapper;
+    // 이용 장소의 지역 코드 확인
+    private final RegionRegistry regionRegistry;
 
     // 홈에 보여줄 판매 가능 매물과 페이지 정보를 조회
     @Transactional(readOnly = true)
@@ -67,6 +71,22 @@ public class ProductService {
         }
     }
 
+    // 이용 장소는 선택 입력이다. 입력했으면 지역과 좌표가 모두 있어야 한다.
+    private void applyLocation(ProductCreateRequest request) {
+        request.setRegionName(null);
+        if (request.getRegion() == null && request.getLatitude() == null && request.getLongitude() == null) {
+            return;
+        }
+        Region region = regionRegistry.find(request.getRegion()).orElse(null);
+        Double latitude = request.getLatitude();
+        Double longitude = request.getLongitude();
+        if (region == null || latitude == null || longitude == null
+                || !(latitude >= 33 && latitude <= 39) || !(longitude >= 124 && longitude <= 132)) {
+            throw new IllegalArgumentException("이용 장소를 다시 선택해 주세요.");
+        }
+        request.setRegionName(region.name());
+    }
+
     @Transactional
     public void createProduct(ProductCreateRequest request, String loginId) {
         OffsetDateTime saleEndsAt = request.getSaleEndsAt();
@@ -74,6 +94,7 @@ public class ProductService {
                 request.getTitle(), request.getPrice(), request.getCapacity(),
                 request.getUsageStartAt(), request.getUsageEndAt(), saleEndsAt
         );
+        applyLocation(request);
 
         long sellerId = lockActiveSellerId(loginId);
 

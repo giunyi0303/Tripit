@@ -1,15 +1,12 @@
 <script setup>
 import {computed, onMounted, onUnmounted, ref} from 'vue';
 import { discountPercent } from './productPrice.js';
+import { isTourPhoto, tourPhotoCredit } from './photoCredit.js';
 import './Market.css';
 import banner from './assets/coast-banner.png';
 
 const typeLabels = {STAY: '숙박권', EXPERIENCE: '체험권', TICKET: '이용권'};
-const won = new Intl.NumberFormat('ko-KR', {
-  style: 'currency',
-  currency: 'KRW',
-  currencyDisplay: 'name',
-});
+const won = new Intl.NumberFormat('ko-KR');
 
 const listings = ref([]);
 const status = ref('loading');
@@ -107,13 +104,14 @@ onUnmounted(() => request?.abort());
               <p v-if="listing.regionName">{{ listing.regionName }}</p>
               <div class="market-price">
                 <span v-if="discount(listing) !== null">{{ discount(listing) }}%</span>
-                <strong>{{ won.format(listing.price) }}</strong>
-                <del v-if="discount(listing) !== null">{{ won.format(listing.originalPrice) }}</del>
+                <strong>{{ won.format(listing.price) }}원</strong>
+                <del v-if="discount(listing) !== null">{{ won.format(listing.originalPrice) }}원</del>
               </div>
             </div>
           </a>
         </li>
       </ul>
+      <p v-if="filteredListings.some(listing => isTourPhoto(listing.thumbnailUrl))"><small>매물 {{ tourPhotoCredit }} (근처 장소 사진)</small></p>
     </section>
     <section class="market-course-callout">
       <div><h2>AI 맞춤 여행 코스 추천</h2><p>날짜, 인원, 예산에 맞는 여행 일정</p></div>

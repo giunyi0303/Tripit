@@ -1,0 +1,32 @@
+package com.tripit.course.dto;
+
+import com.tripit.condition.CourseConditions;
+import com.tripit.condition.ProductType;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import java.time.LocalDate;
+import java.util.List;
+
+/**
+ * recommend 요청 본문. 모든 값이 선택이고, 비운 조건은 빼고 추천한다.
+ *
+ * @param nights 날짜를 정하지 않았을 때의 여행 길이(박). 비우면 1박
+ */
+public record RecommendRequest(
+        LocalDate startDate,
+        LocalDate endDate,
+        @Min(0) @Max(14) Integer nights,
+        @Min(1) @Max(10) Integer people,
+        @Positive Integer budget,
+        String region,
+        List<@NotNull ProductType> productTypes,
+        List<@NotNull String> preferences,
+        @Min(0) @Max(7) Integer flexibleDays
+) {
+
+    public CourseConditions toConditions() {
+        return new CourseConditions(startDate, endDate, people, budget, region, productTypes, preferences, flexibleDays);
+    }
+}

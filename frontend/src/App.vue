@@ -12,6 +12,8 @@ import MemberProfile from './MemberProfile.vue';
 import MemberWithdrawal from './MemberWithdrawal.vue';
 import MemberPasswordChange from './MemberPasswordChange.vue';
 import TripHeader from './TripHeader.vue';
+import CourseRecommend from './CourseRecommend.vue';
+import SavedCourses from './SavedCourses.vue';
 import PreviewTab from './PreviewTab.vue';
 import { sessionPost } from './security.js';
 import './App.css';
@@ -178,6 +180,8 @@ onUnmounted(() => {
                      @updated="nickname = $event" />
     </template>
   </main>
+  <CourseRecommend v-else-if="currentHash === '#/courses'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
+  <SavedCourses v-else-if="currentHash === '#/courses/saved'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
   <PreviewTab v-else-if="chatRoomId || ['#/courses', '#/courses/saved', '#/chat', '#/trades'].includes(currentHash)"
               :key="currentHash" :route="chatRoomId ? '#/chat' : currentHash" :room="currentRoom" />
   <ProductDetail v-else-if="publicProductId" :key="publicProductId" :product-id="publicProductId"

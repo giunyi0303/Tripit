@@ -1,0 +1,179 @@
+package com.tripit.ai.parse;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.tripit.condition.CourseConditions;
+import com.tripit.condition.ProductType;
+import com.tripit.support.TestFixtures;
+import java.time.LocalDate;
+import org.junit.jupiter.api.Test;
+
+class RuleConditionParserTest {
+
+    /** 2026-12-11은 금요일. */
+    private static final LocalDate TODAY = LocalDate.of(2026, 12, 11);
+
+    private final RuleConditionParser parser = new RuleConditionParser(TestFixtures.REGIONS, TestFixtures.PREFERENCE_TAGS);
+
+    private CourseConditions parse(String sentence) {
+        return parser.parseConditions(sentence, TODAY);
+    }
+
+    @Test
+    void 완전한_문장() {
+        CourseConditions c = parse("12월 26일부터 1박 2일, 친구랑 둘이 30만 원으로 바다 보러 가고 싶어");
+
+        assertThat(c.startDate()).isEqualTo("2026-12-26");
+        assertThat(c.endDate()).isEqualTo("2026-12-27");
+        assertThat(c.people()).isEqualTo(2);
+        assertThat(c.budget()).isEqualTo(300_000);
+        assertThat(c.region()).isNull();
+        assertThat(c.preferences()).containsExactly("바다");
+        assertThat(c.missingFields()).isEmpty();
+    }
+
+    @Test
+    void 빠진_값은_null이고_missingFields로_나온다() {
+        CourseConditions c = parse("혼자 20만 원으로 여행 가고 싶어");
+
+        assertThat(c.people()).isEqualTo(1);
+        assertThat(c.budget()).isEqualTo(200_000);
+        assertThat(c.missingFields()).containsExactly("startDate", "endDate");
+    }
+
+    @Test
+    void 상대_날짜와_요일() {
+        assertThat(parse("내일부터 2박 3일").startDate()).isEqualTo("2026-12-12");
+        assertThat(parse("내일부터 2박 3일").endDate()).isEqualTo("2026-12-14");
+        assertThat(parse("다음 주 금요일 당일치기").startDate()).isEqualTo("2026-12-18");
+        assertThat(parse("다음 주 금요일 당일치기").endDate()).isEqualTo("2026-12-18");
+        assertThat(parse("이번 주말 1박").startDate()).isEqualTo("2026-12-12");
+        assertThat(parse("모레 출발").startDate()).isEqualTo("2026-12-13");
+    }
+
+    @Test
+    void 연말을_넘는_일정은_종료일_연도를_올린다() {
+        CourseConditions c = parse("12월 31일부터 1월 2일까지");
+
+        assertThat(c.startDate()).isEqualTo("2026-12-31");
+        assertThat(c.endDate()).isEqualTo("2027-01-02");
+    }
+
+    @Test
+    void 지난_월일은_다음_해로_본다() {
+        assertThat(parse("1월 9일 출발 3박 4일").startDate()).isEqualTo("2027-01-09");
+        assertThat(parse("1월 9일 출발 3박 4일").endDate()).isEqualTo("2027-01-12");
+    }
+
+    @Test
+    void 월_없이_쓴_종료일은_앞_날짜의_월을_따른다() {
+        CourseConditions c = parse("12월 24일부터 26일까지");
+
+        assertThat(c.startDate()).isEqualTo("2026-12-24");
+        assertThat(c.endDate()).isEqualTo("2026-12-26");
+    }
+
+    @Test
+    void 월_없이_쓴_일자는_다음으로_돌아오는_날이다() {
+        LocalDate today = LocalDate.of(2026, 12, 14);
+        RuleConditionParser rule = new RuleConditionParser(TestFixtures.REGIONS, TestFixtures.PREFERENCE_TAGS);
+
+        assertThat(rule.parseConditions("20일 당일치기 둘이서", today).endDate()).isEqualTo("2026-12-20");
+        assertThat(rule.parseConditions("28일부터 2박 3일", today).endDate()).isEqualTo("2026-12-30");
+        assertThat(rule.parseConditions("3일에 1박", today).startDate()).isEqualTo("2027-01-03");
+        assertThat(rule.parseConditions("26일 토요일 1박", today).startDate()).isEqualTo("2026-12-26");
+        assertThat(rule.parseConditions("19~20일 3명", today).startDate()).isEqualTo("2026-12-19");
+        assertThat(rule.parseConditions("12월 30~31일", today).endDate()).isEqualTo("2026-12-31");
+        assertThat(rule.parseConditions("30일부터 2일까지", today).endDate()).isEqualTo("2027-01-02");
+    }
+
+    @Test
+    void 내일모레는_모레고_1박_26일의_26일은_날짜다() {
+        LocalDate today = LocalDate.of(2026, 12, 14);
+        RuleConditionParser rule = new RuleConditionParser(TestFixtures.REGIONS, TestFixtures.PREFERENCE_TAGS);
+
+        assertThat(rule.parseConditions("내일모레 당일치기", today).startDate()).isEqualTo("2026-12-16");
+        assertThat(rule.parseConditions("내일모레 당일치기", today).endDate()).isEqualTo("2026-12-16");
+        assertThat(rule.parseConditions("가평 1박 26일 토요일", today).startDate()).isEqualTo("2026-12-26");
+        assertThat(rule.parseConditions("20일부터 1박 2일", today).endDate()).isEqualTo("2026-12-21");
+    }
+
+    @Test
+    void 지난주와_앞뒤_일수와_1박당을_날짜나_기간으로_잘못_읽지_않는다() {
+        LocalDate today = LocalDate.of(2026, 12, 14);
+        RuleConditionParser rule = new RuleConditionParser(TestFixtures.REGIONS, TestFixtures.PREFERENCE_TAGS);
+
+        assertThat(rule.parseConditions("지난주 토요일 당일치기", today).startDate()).isNull();
+        assertThat(rule.parseConditions("12월 28일부터 1박, 앞뒤로 10일까지 괜찮아요", today).endDate()).isEqualTo("2026-12-29");
+        assertThat(rule.parseConditions("12월 28일부터 1박, 앞뒤로 3일", today).flexibleDays()).isEqualTo(3);
+        assertThat(rule.parseConditions("1박당 10만원으로 20일부터 2박", today).budget()).isEqualTo(200_000);
+        assertThat(rule.parseConditions("20일 1박당 10만원", today).endDate()).isNull();
+    }
+
+    @Test
+    void 기간을_뜻하는_일수는_날짜로_보지_않는다() {
+        for (String sentence : new String[]{"1박 2일로 강릉", "3일 동안 제주", "3일 여행", "2~3일 정도 쉬고 싶어", "앞뒤 2일 조정 가능"}) {
+            assertThat(parse(sentence).startDate()).as(sentence).isNull();
+        }
+    }
+
+    @Test
+    void 날짜_뒤의_요일은_설명으로_보고_무시한다() {
+        CourseConditions c = parse("1월 2일 토요일에 1박");
+
+        assertThat(c.startDate()).isEqualTo("2027-01-02");
+        assertThat(c.endDate()).isEqualTo("2027-01-03");
+    }
+
+    @Test
+    void 인원_정정_구성_모호함() {
+        assertThat(parse("세 명, 아니 두 명이서").people()).isEqualTo(2);
+        assertThat(parse("성인 2명이랑 아이 1명").people()).isEqualTo(3);
+        assertThat(parse("두세 명이서").people()).isNull();
+        assertThat(parse("가족끼리").people()).isNull();
+        assertThat(parse("넷이서").people()).isEqualTo(4);
+    }
+
+    @Test
+    void 예산_표현() {
+        assertThat(parse("둘이 삼십만 원").budget()).isEqualTo(300_000);
+        assertThat(parse("둘이서 1인당 5만 원").budget()).isEqualTo(100_000);
+        assertThat(parse("1인당 15만 원").budget()).isNull();
+        assertThat(parse("12월 19일 1박, 둘이 1박당 20만 원").budget()).isEqualTo(200_000);
+        assertThat(parse("총 20만~30만 원").budget()).isEqualTo(300_000);
+        assertThat(parse("20만 원 이상").budget()).isNull();
+        assertThat(parse("150,000원").budget()).isEqualTo(150_000);
+        assertThat(parse("예산 150만").budget()).isEqualTo(1_500_000);
+    }
+
+    @Test
+    void 출발지와_제외_지역은_목적지가_아니다() {
+        assertThat(parse("서울에서 출발해서 경주 가고 싶어").region()).isEqualTo("GYEONGBUK");
+        assertThat(parse("부산 말고 속초로").region()).isEqualTo("GANGWON");
+        assertThat(parse("부산이나 제주").region()).isNull();
+        assertThat(parse("제주도 3박 4일").region()).isEqualTo("JEJU");
+    }
+
+    @Test
+    void 지역명_안의_글자는_선호_태그로_잡지_않는다() {
+        assertThat(parse("부산에 가고 싶어").preferences()).isEmpty();
+        assertThat(parse("강릉 가서 서핑").preferences()).containsExactly("바다");
+    }
+
+    @Test
+    void 상품_유형_한정과_날짜_유연성() {
+        assertThat(parse("숙소만 50만 원").productTypes()).containsExactly(ProductType.STAY);
+        assertThat(parse("숙소 빼고 체험이랑 입장권").productTypes()).containsExactly(ProductType.EXPERIENCE, ProductType.TICKET);
+        assertThat(parse("체험 위주로").productTypes()).isEmpty();
+        assertThat(parse("날짜는 앞뒤 하루 정도 조정 가능").flexibleDays()).isEqualTo(1);
+        assertThat(parse("앞뒤 2일").flexibleDays()).isEqualTo(2);
+    }
+
+    @Test
+    void 한글_숫자() {
+        assertThat(RuleConditionParser.koreanNumber("삼십")).isEqualTo(30);
+        assertThat(RuleConditionParser.koreanNumber("이십오")).isEqualTo(25);
+        assertThat(RuleConditionParser.koreanNumber("백오십")).isEqualTo(150);
+        assertThat(RuleConditionParser.koreanNumber("십")).isEqualTo(10);
+    }
+}

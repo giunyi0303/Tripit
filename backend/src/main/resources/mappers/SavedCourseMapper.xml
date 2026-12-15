@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tripit.course.saved.SavedCourseMapper">
+    <sql id="sellable">p.status = #{onSale} AND p.sale_ends_at &gt; #{now}</sql>
+
+    <insert id="insertCourse" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO courses (
+        member_id, title, start_date, end_date, people, budget, total_price, score, reason, fallback, created_at
+        )
+        VALUES (
+        #{memberId}, #{title}, #{startDate}, #{endDate}, #{people}, #{budget}, #{totalPrice}, #{score},
+        #{reason}, #{fallback}, #{createdAt}
+        )
+    </insert>
+
+    <insert id="insertItems">
+        INSERT INTO course_items (course_id, product_id, day_no, seq, price_snapshot, product_version)
+        VALUES
+        <foreach collection="items" item="i" separator=",">
+            (#{courseId}, #{i.productId}, #{i.dayNo}, #{i.seq}, #{i.price}, #{i.version})
+        </foreach>
+    </insert>
+
+    <insert id="insertFillers">
+        INSERT INTO course_fillers (course_id, content_id, content_type, title, lat, lng, day_no, seq)
+        VALUES
+        <foreach collection="fillers" item="f" separator=",">
+            (#{courseId}, #{f.contentId}, #{f.contentType}, #{f.title}, #{f.lat}, #{f.lng}, #{f.dayNo}, #{f.seq})
+        </foreach>
+    </insert>
+
+    <select id="findByMemberId" resultType="com.tripit.course.saved.SavedCourse">
+        SELECT c.id, c.title, c.start_date, c.end_date, c.people, c.total_price, c.created_at,
+        COUNT(i.id) AS item_count,
+        COALESCE(SUM(CASE WHEN <include refid="sellable"/> AND p.version = i.product_version THEN 0 ELSE 1 END), 0) AS changed_item_count
+        FROM courses c
+        JOIN course_items i ON i.course_id = c.id
+        JOIN products p ON p.id = i.product_id
+        WHERE c.member_id = #{memberId}
+        GROUP BY c.id, c.title, c.start_date, c.end_date, c.people, c.total_price, c.created_at
+        ORDER BY c.id DESC
+    </select>
+
+    <select id="findByIdAndMemberId" resultType="com.tripit.course.saved.SavedCourse">
+        SELECT id, title, start_date, end_date, people, budget, total_price, reason, created_at
+        FROM courses
+        WHERE id = #{id}
+        AND member_id = #{memberId}
+    </select>
+
+    <select id="findItems" resultType="com.tripit.course.saved.SavedCourseItem">
+        SELECT i.product_id, i.day_no, i.seq, i.price_snapshot, i.product_version,
+        p.type, p.title, p.usage_start_at AS start_at, p.usage_end_at AS end_at,
+        p.latitude AS lat, p.longitude AS lng,
+        p.price AS current_price, p.version AS current_version,
+        CASE WHEN <include refid="sellable"/> THEN TRUE ELSE FALSE END AS sellable
+        FROM course_items i
+        JOIN products p ON p.id = i.product_id
+        WHERE i.course_id = #{courseId}
+        ORDER BY i.day_no, i.seq
+    </select>
+
+    <resultMap id="filler" type="com.tripit.course.saved.SavedCourseFiller">
+        <constructor>
+            <arg column="content_id" javaType="string"/>
+            <arg column="content_type" javaType="string"/>
+            <arg column="title" javaType="string"/>
+            <arg column="lat" javaType="double"/>
+            <arg column="lng" javaType="double"/>
+            <arg column="day_no" javaType="_int"/>
+            <arg column="seq" javaType="_int"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findFillers" resultMap="filler">
+        SELECT content_id, content_type, title, lat, lng, day_no, seq
+        FROM course_fillers
+        WHERE course_id = #{courseId}
+        ORDER BY day_no, seq
+    </select>
+
+    <delete id="deleteByIdAndMemberId">
+        DELETE FROM courses
+        WHERE id = #{id}
+        AND member_id = #{memberId}
+    </delete>
+</mapper>

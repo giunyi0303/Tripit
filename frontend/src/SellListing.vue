@@ -1,9 +1,10 @@
 <script setup>
 import { computed, ref } from 'vue';
+import LocationPicker from './LocationPicker.vue';
 import { discountPercent } from './productPrice.js';
 import { sessionPost } from './security.js';
 
-const form = ref({ type: '', scheduleMode: 'fixed' });
+const form = ref({ type: '', scheduleMode: 'fixed', location: null });
 const discount = computed(() => discountPercent(form.value.originalPrice, form.value.price));
 
 const saving = ref(false);
@@ -58,6 +59,9 @@ async function submitListing() {
         usageStartAt,
         usageEndAt,
         saleEndsAt,
+        region: values.location?.region ?? null,
+        latitude: values.location?.latitude ?? null,
+        longitude: values.location?.longitude ?? null,
       }),
     });
 
@@ -106,6 +110,12 @@ async function submitListing() {
           <output v-if="discount !== null" class="sell-wide sell-discount">{{ discount }}% 할인</output>
           <label>이용 가능 인원<input v-model="form.capacity" type="number" required min="1" max="2147483647"></label>
         </div>
+      </fieldset>
+
+      <fieldset :disabled="saving">
+        <legend>이용 장소 (선택)</legend>
+        <p>장소를 선택하면 AI 코스 추천에도 매물이 나와요.</p>
+        <LocationPicker v-model="form.location" />
       </fieldset>
 
       <fieldset :disabled="saving">

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tripit.course.product.CourseProductMapper">
+    <!-- 원가가 없거나 판매가보다 낮으면 할인 없는 매물로 본다 -->
+    <sql id="originPrice">
+        CASE WHEN original_price &gt; price THEN original_price ELSE price END
+    </sql>
+
+    <!-- 위치가 없는 매물은 이동시간을 계산할 수 없어 제외한다 -->
+    <sql id="candidateConditions">
+        WHERE status = #{status}
+        AND sale_ends_at &gt; #{now}
+        AND region IS NOT NULL AND latitude IS NOT NULL AND longitude IS NOT NULL
+        AND usage_start_at &gt;= #{from}
+        AND usage_end_at &lt;= #{to}
+        AND capacity &gt;= #{people}
+        AND price &lt;= #{maxPrice}
+        <if test="excludedSellerId != null">AND (seller_id IS NULL OR seller_id &lt;&gt; #{excludedSellerId})</if>
+        <if test="regionCode != null">AND region = #{regionCode}</if>
+        <if test="types != null and !types.isEmpty()">
+            AND type IN
+            <foreach collection="types" item="t" open="(" separator="," close=")">#{t}</foreach>
+        </if>
+    </sql>
+
+    <select id="findCandidates" resultType="com.tripit.course.product.Product">
+        SELECT id, type, title, region AS region_code, status, version,
+        usage_start_at AS start_at, usage_end_at AS end_at,
+        latitude AS lat, longitude AS lng, capacity AS people, thumbnail_url,
+        <include refid="originPrice"/> AS origin_price, price AS transfer_price
+        FROM products
+        <include refid="candidateConditions"/>
+        ORDER BY price * 1.0 / (<include refid="originPrice"/>), price, id
+        LIMIT #{limit}
+    </select>
+
+    <select id="findTopRegions" resultType="com.tripit.course.product.RegionCandidateStat">
+        SELECT region AS region_code,
+        COUNT(*) AS candidate_count,
+        AVG(1 - price * 1.0 / (<include refid="originPrice"/>)) AS avg_discount
+        FROM products
+        <include refid="candidateConditions"/>
+        GROUP BY region
+        ORDER BY candidate_count DESC, avg_discount DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="countSellable" resultType="int">
+        SELECT COUNT(*) FROM products
+        WHERE seller_id = #{sellerId} AND status = #{status} AND sale_ends_at &gt; #{now}
+    </select>
+
+    <select id="findSellableVersions" resultType="com.tripit.course.product.Product">
+        SELECT id, version
+        FROM products
+        WHERE status = #{status}
+        AND sale_ends_at &gt; #{now}
+        AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+</mapper>
