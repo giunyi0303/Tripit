@@ -20,6 +20,12 @@
 .course-anchor p { margin: 0; font-size: .92rem; overflow-wrap: anywhere; }
 .course-anchor p span { display: block; color: #7a3a1d; font-size: .82rem; font-weight: 700; }
 .course-anchor p b { display: block; }
+.course-repair { margin: 0 0 12px; padding: 12px; border: 1px solid #e2c3b3; border-radius: 10px; background: #fff7f2; }
+.course-repair p { margin: 0 0 8px; }
+.course-repair-table { width: 100%; margin: 0 0 10px; border-collapse: collapse; font-size: .88rem; }
+.course-repair-table th, .course-repair-table td { padding: 6px 4px; border-bottom: 1px solid #eee0d8; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.course-repair-table thead th { color: #526071; font-weight: 650; }
+.course-repair-new td { color: #8a3517; font-weight: 650; }
 .course-anchor-tag { display: inline-block; width: fit-content; padding: 0 6px; border-radius: 6px; background: #aa431f; color: #fff; font-size: .75rem; font-weight: 700; }
 .course-pick-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .course-pick-heading h3, .market-conditions .course-hint, .course-submit p { margin: 0; }

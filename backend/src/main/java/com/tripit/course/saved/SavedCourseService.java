@@ -1,7 +1,13 @@
 package com.tripit.course.saved;
 
 import com.tripit.ai.reason.ReasonService;
+import com.tripit.common.error.InvalidRequestException;
 import com.tripit.common.error.NotFoundException;
+import com.tripit.condition.CourseConditions;
+import com.tripit.condition.ProductType;
+import com.tripit.course.CourseRecommendService;
+import com.tripit.course.dto.CourseItemDto;
+import com.tripit.course.dto.RecommendResponse;
 import com.tripit.course.cache.RecommendResultStore;
 import com.tripit.course.cache.RecommendSession;
 import com.tripit.course.dto.CourseDto;
@@ -21,6 +27,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,15 +42,17 @@ public class SavedCourseService {
 
     private final SavedCourseMapper mapper;
     private final RecommendResultStore recommendStore;
+    private final CourseRecommendService recommendService;
     private final ReasonService reasonService;
     private final ScheduleTravel scheduleTravel;
     private final RegionRegistry regions;
     private final Clock clock;
 
-    public SavedCourseService(SavedCourseMapper mapper, RecommendResultStore recommendStore, ReasonService reasonService,
-                              ScheduleTravel scheduleTravel, RegionRegistry regions, Clock clock) {
+    public SavedCourseService(SavedCourseMapper mapper, RecommendResultStore recommendStore, CourseRecommendService recommendService,
+                              ReasonService reasonService, ScheduleTravel scheduleTravel, RegionRegistry regions, Clock clock) {
         this.mapper = mapper;
         this.recommendStore = recommendStore;
+        this.recommendService = recommendService;
         this.reasonService = reasonService;
         this.scheduleTravel = scheduleTravel;
         this.regions = regions;
@@ -135,6 +145,56 @@ public class SavedCourseService {
             result.put(order.get(i), travels.get(i));
         }
         return result;
+    }
+
+    /**
+     * 판매가 끝난 매물이 있는 저장 코스의 대체 코스. 남은 매물과 날짜·지역·인원·예산은 그대로 두고 빈 자리만 다시 찾는다.
+     */
+    public RepairResponse repair(long id, long memberId) {
+        SavedCourse c = mapper.findByIdAndMemberId(id, memberId);
+        if (c == null) {
+            throw courseNotFound();
+        }
+        List<SavedCourseItem> items = mapper.findItems(id, ProductStatus.ON_SALE, nowUtc());
+        List<SavedCourseItem> sold = items.stream().filter(i -> !i.isSellable()).toList();
+        if (sold.isEmpty()) {
+            throw new InvalidRequestException("판매가 끝난 매물이 없어요.");
+        }
+        List<Long> kept = items.stream().filter(SavedCourseItem::isSellable).map(SavedCourseItem::getProductId).toList();
+        Set<ProductType> soldTypes = sold.stream().map(SavedCourseItem::getType).collect(Collectors.toSet());
+        CourseConditions conditions = new CourseConditions(c.getStartDate(), c.getEndDate(),
+                c.getPeople() > 0 ? c.getPeople() : null, c.getBudget() > 0 ? c.getBudget() : null,
+                items.get(0).getRegionCode(), List.of(), List.of(), 0, List.of(), null, List.of("dates", "region"));
+        RecommendResponse found = recommendService.repair(conditions, kept, soldTypes, memberId);
+        return new RepairResponse(id, sold.stream().map(SavedCourseItem::getTitle).toList(), c.getTotalPrice(),
+                found.requestId(), found.courses());
+    }
+
+    /** 대체 코스로 저장 코스의 일정과 금액을 바꾼다. 남겨야 할 매물이 빠진 결과는 적용하지 않는다. */
+    @Transactional
+    public void applyRepair(long id, long memberId, String requestId, int rank) {
+        SavedCourse c = mapper.findByIdAndMemberId(id, memberId);
+        if (c == null) {
+            throw courseNotFound();
+        }
+        RecommendSession session = recommendStore.findSession(requestId).filter(s -> requestId.startsWith("fix-"))
+                .orElseThrow(this::resultNotFound);
+        CourseDto course = session.response().courses().stream().filter(x -> x.rank() == rank).findFirst()
+                .orElseThrow(this::resultNotFound);
+        Set<Long> courseIds = course.items().stream().map(CourseItemDto::productId).collect(Collectors.toSet());
+        List<Long> kept = mapper.findItems(id, ProductStatus.ON_SALE, nowUtc()).stream()
+                .filter(SavedCourseItem::isSellable).map(SavedCourseItem::getProductId).toList();
+        if (!courseIds.containsAll(kept) || !course.startDate().equals(c.getStartDate())) {
+            throw new InvalidRequestException("이 저장 코스의 대체 코스가 아니에요. 다시 찾아 주세요.");
+        }
+        mapper.deleteFillers(id);
+        mapper.deleteItems(id);
+        mapper.insertItems(id, course.items());
+        if (!course.fillers().isEmpty()) {
+            mapper.insertFillers(id, course.fillers());
+        }
+        mapper.updateRepaired(id, course.totalPrice(), BigDecimal.valueOf(course.score()),
+                reasonService.reasonOf(session, course), session.response().fallback());
     }
 
     @Transactional

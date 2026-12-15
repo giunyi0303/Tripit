@@ -22,7 +22,7 @@ import lombok.With;
  * @param requiredActivities 꼭 할 활동. 코스마다 하나씩은 담는다
  * @param allNights 모든 밤을 숙박으로 채운 코스만 낸다
  * @param travelStyle 여행 스타일 (VALUE, REST, ACTIVE). 점수 가중치와 빈 일정 채우기를 바꾼다. null이면 보통
- * @param anchorProductId 코스에 꼭 넣을 중심 매물. null이면 없음
+ * @param keptProductIds 코스에 꼭 넣을 매물 (중심 매물, 저장 코스를 고칠 때 남길 매물)
  */
 @With(AccessLevel.PACKAGE)
 public record SearchSpec(
@@ -43,8 +43,12 @@ public record SearchSpec(
         List<String> requiredActivities,
         boolean allNights,
         String travelStyle,
-        Long anchorProductId
+        List<Long> keptProductIds
 ) {
+
+    public SearchSpec {
+        keptProductIds = keptProductIds == null ? List.of() : List.copyOf(keptProductIds);
+    }
 
     static final int NO_BUDGET_LIMIT = Integer.MAX_VALUE;
     /** 날짜를 정하지 않으면 오늘부터 이 기간 안의 매물로 찾는다. */
@@ -73,7 +77,7 @@ public record SearchSpec(
                 c.budget() == null ? NO_BUDGET_LIMIT : c.budget(), c.region(), false,
                 c.productTypes(), c.preferences(), open ? 0 : c.flexibleDays(), excludedSellerId, openNights,
                 c.avoid(), c.pace(), c.fixedFields(), c.requiredActivities(), CourseConditions.ALL_NIGHTS.equals(c.stayPolicy()),
-                c.travelStyle(), null);
+                c.travelStyle(), List.of());
     }
 
     public boolean hasOpenDates() {

@@ -14,6 +14,8 @@ import com.tripit.course.dto.CourseDto;
 import com.tripit.course.dto.RecommendResponse;
 import com.tripit.course.dto.ReplaceItemRequest;
 import com.tripit.course.dto.ReplaceItemResponse;
+import com.tripit.course.saved.ApplyRepairRequest;
+import com.tripit.course.saved.RepairResponse;
 import com.tripit.course.saved.SaveCourseRequest;
 import com.tripit.course.saved.SavedCourseDetail;
 import com.tripit.course.saved.SavedCourseIdResponse;
@@ -132,6 +134,19 @@ public class CourseController {
     @GetMapping("/{id}")
     public SavedCourseDetail myCourse(@PathVariable("id") long id, Principal principal) {
         return savedCourseService.findDetail(id, activeMemberId(principal));
+    }
+
+    /** 저장 코스에서 판매가 끝난 매물을 다른 매물로 채운 대체 코스를 찾는다. LLM은 부르지 않는다. */
+    @PostMapping("/{id}/repair")
+    public RepairResponse repair(@PathVariable("id") long id, Principal principal) {
+        return savedCourseService.repair(id, activeMemberId(principal));
+    }
+
+    /** 찾은 대체 코스 하나를 저장 코스에 적용한다. */
+    @PostMapping("/{id}/repair/apply")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void applyRepair(@PathVariable("id") long id, @Valid @RequestBody ApplyRepairRequest request, Principal principal) {
+        savedCourseService.applyRepair(id, activeMemberId(principal), request.requestId(), request.rank());
     }
 
     @DeleteMapping("/{id}")

@@ -1,5 +1,5 @@
 <script setup>
-import { onUnmounted, ref, watch } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 import { productTypes, travelLabel } from './courseOptions.js';
 import { sessionRequest } from './security.js';
 import CourseMap from './CourseMap.vue';
@@ -20,6 +20,57 @@ const deleting = ref(false);
 const deleteError = ref('');
 let listRequest;
 let detailRequest;
+// 판매가 끝난 매물을 다른 매물로 바꾼 대체 코스
+const repair = ref(null);
+const repairIndex = ref(0);
+const repairStatus = ref('');
+const repairCourse = computed(() => repair.value?.courses[repairIndex.value] ?? null);
+const hasEnded = computed(() => Boolean(detail.value?.items.some(item => item.availability === 'ENDED')));
+// 대체 코스에서 원래 코스에 없던 매물
+const addedItems = computed(() => {
+  if (!repairCourse.value || !detail.value) return [];
+  const before = new Set(detail.value.items.map(item => item.productId));
+  return repairCourse.value.items.filter(item => !before.has(item.productId));
+});
+
+function resetRepair() {
+  repair.value = null;
+  repairIndex.value = 0;
+  repairStatus.value = '';
+}
+
+async function findRepair(id) {
+  if (repairStatus.value === 'finding') return;
+  resetRepair();
+  repairStatus.value = 'finding';
+  try {
+    const response = await sessionRequest(`/api/courses/${id}/repair`);
+    if (!response.ok) throw new Error('Repair request failed');
+    repair.value = await response.json();
+    repairStatus.value = '';
+  } catch {
+    repairStatus.value = '대체 코스를 찾지 못했어요. 다시 시도해 주세요.';
+  }
+}
+
+async function applyRepair(id) {
+  if (!repairCourse.value || repairStatus.value === 'applying') return;
+  repairStatus.value = 'applying';
+  try {
+    const response = await sessionRequest(`/api/courses/${id}/repair/apply`, {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requestId: repair.value.requestId, rank: repairCourse.value.rank }),
+    });
+    if (!response.ok) throw new Error('Repair apply failed');
+    const total = repairCourse.value.totalPrice;
+    resetRepair();
+    courses.value = courses.value.map(course => course.id === id ? { ...course, totalPrice: total, changedItemCount: 0 } : course);
+    await loadDetail(id);
+    repairStatus.value = 'applied';
+  } catch {
+    repairStatus.value = '대체 코스를 적용하지 못했어요. 다시 찾아 주세요.';
+  }
+}
 
 async function loadCourses() {
   listRequest?.abort();
@@ -44,6 +95,7 @@ async function loadDetail(id) {
   detailRequest = controller;
   detail.value = null;
   detailFailed.value = false;
+  if (repairStatus.value !== 'applying') resetRepair();
   try {
     const response = await fetch(`/api/courses/${id}`, { cache: 'no-store', signal: controller.signal });
     if (!response.ok) throw new Error('Saved course request failed');
@@ -167,6 +219,46 @@ onUnmounted(() => {
           <p v-if="detailFailed" class="signup-error" role="alert">일정을 불러오지 못했어요.</p>
           <p v-else-if="!detail" role="status">일정을 불러오는 중이에요.</p>
           <template v-else>
+            <section v-if="hasEnded || repair || repairStatus === 'applied'" class="course-repair" aria-live="polite">
+              <p v-if="repairStatus === 'applied'">대체 코스로 바꿨어요. 금액과 일정을 새 매물 기준으로 고쳤어요.</p>
+              <template v-else-if="!repair">
+                <p>판매가 끝난 매물이 있어요. 나머지 일정은 그대로 두고 빈 자리만 다른 양도 매물로 채울 수 있어요.</p>
+                <button type="button" :disabled="repairStatus === 'finding'" @click="findRepair(course.id)">{{ repairStatus === 'finding' ? '찾는 중…' : '대체 코스 찾기' }}</button>
+              </template>
+              <template v-else-if="!repairCourse">
+                <p>같은 날짜와 지역에서 {{ repair.soldTitles.join(', ') }} 대신 넣을 매물을 찾지 못했어요.</p>
+                <a href="#/courses">코스 추천에서 다시 찾기</a>
+              </template>
+              <template v-else>
+                <p><b>{{ repair.soldTitles.join(', ') }}</b> 판매가 끝나 대체 코스를 찾았어요.</p>
+                <table class="course-repair-table">
+                  <thead><tr><th scope="col">항목</th><th scope="col">기존 코스</th><th scope="col">대체 코스</th></tr></thead>
+                  <tbody>
+                    <tr v-for="item in detail.items" :key="item.productId">
+                      <th scope="row">{{ productTypes[item.type] }}</th>
+                      <td>{{ item.title }}</td>
+                      <td>{{ item.availability === 'ENDED' ? '판매 종료 → 아래 새 매물로' : '유지' }}</td>
+                    </tr>
+                    <tr v-for="item in addedItems" :key="`new-${item.productId}`" class="course-repair-new">
+                      <th scope="row">{{ productTypes[item.type] }}</th>
+                      <td>—</td>
+                      <td><a :href="`#/products/${item.productId}`" target="_blank" rel="noopener">{{ item.title }}</a> {{ won.format(item.price) }}원</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">금액</th>
+                      <td>{{ won.format(repair.previousPrice) }}원</td>
+                      <td><b>{{ won.format(repairCourse.totalPrice) }}원</b></td>
+                    </tr>
+                  </tbody>
+                </table>
+                <div class="course-actions">
+                  <button type="button" :disabled="repairStatus === 'applying'" @click="applyRepair(course.id)">{{ repairStatus === 'applying' ? '적용하는 중…' : '대체 코스 적용하기' }}</button>
+                  <button v-if="repair.courses.length > 1" type="button" class="course-secondary" :disabled="repairStatus === 'applying'"
+                          @click="repairIndex = (repairIndex + 1) % repair.courses.length">다른 대안 보기 ({{ repairIndex + 1 }}/{{ repair.courses.length }})</button>
+                </div>
+              </template>
+              <p v-if="repairStatus && !['finding', 'applying', 'applied'].includes(repairStatus)" class="signup-error" role="alert">{{ repairStatus }}</p>
+            </section>
             <p v-if="detail.reason" class="course-reason">{{ detail.reason }}</p>
             <CourseMap :days="schedule(detail)" />
             <section v-for="(day, dayIndex) in schedule(detail)" :key="day.dayNo">

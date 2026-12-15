@@ -323,6 +323,38 @@ class CourseApiIntegrationTest {
     }
 
     @Test
+    void 판매가_끝난_매물은_남은_일정을_두고_다른_매물로_바꿔_적용한다() throws Exception {
+        int id = recommendAndSave();
+        jdbc.update("UPDATE products SET status = 'STOPPED', version = version + 1 WHERE title = '아쿠아리움'");
+        insert(ProductType.TICKET, "야경 전망대", day1.plusDays(1).atTime(16, 0), day1.plusDays(1).atTime(18, 0), 15_000, 30_000);
+        // 더 싸고 할인도 크지만 판 매물(이용권)과 유형이 달라 뒤로 간다
+        insert(ProductType.EXPERIENCE, "도자기 공방", day1.plusDays(1).atTime(16, 0), day1.plusDays(1).atTime(18, 0), 5_000, 30_000);
+
+        String found = mvc.perform(post("/api/courses/" + id + "/repair"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.soldTitles[0]").value("아쿠아리움"))
+                .andExpect(jsonPath("$.previousPrice").value(200000))
+                .andExpect(jsonPath("$.courses[0].items[*].title",
+                        org.hamcrest.Matchers.containsInAnyOrder("강릉 오션뷰 호텔", "서핑 체험", "야경 전망대")))
+                .andExpect(jsonPath("$.courses[0].totalPrice").value(195000))
+                .andExpect(jsonPath("$.courses[1].items[*].title", org.hamcrest.Matchers.hasItem("도자기 공방")))
+                .andReturn().getResponse().getContentAsString();
+
+        mvc.perform(post("/api/courses/" + id + "/repair/apply").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"requestId\": \"%s\", \"rank\": 1}"
+                                .formatted((String) com.jayway.jsonpath.JsonPath.read(found, "$.requestId"))))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/courses/" + id, "buyer"))
+                .andExpect(jsonPath("$.totalPrice").value(195000))
+                .andExpect(jsonPath("$.items[*].title",
+                        org.hamcrest.Matchers.containsInAnyOrder("강릉 오션뷰 호텔", "서핑 체험", "야경 전망대")))
+                .andExpect(jsonPath("$.items[*].availability", everyItem(org.hamcrest.Matchers.is("ON_SALE"))));
+        mvc.perform(get("/api/courses/me", "buyer")).andExpect(jsonPath("$[0].changedItemCount").value(0));
+        // 판매가 끝난 매물이 없으면 찾지 않는다
+        mvc.perform(post("/api/courses/" + id + "/repair")).andExpect(status().isBadRequest());
+    }
+
+    @Test
     void 다른_회원의_코스는_조회도_삭제도_할_수_없다() throws Exception {
         int id = recommendAndSave();
         if (jdbc.queryForObject("SELECT COUNT(*) FROM members WHERE login_id = 'other'", Integer.class) == 0) {

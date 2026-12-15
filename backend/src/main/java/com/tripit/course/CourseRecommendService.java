@@ -127,7 +127,7 @@ public class CourseRecommendService {
         String requestId = "rec-" + today.format(REQUEST_DATE) + "-" + UUID.randomUUID().toString().substring(0, 8);
 
         Long excludedSellerId = excludedSellerId(memberId);
-        SearchSpec spec = SearchSpec.from(conditions, nights, today, excludedSellerId).withAnchorProductId(anchorProductId);
+        SearchSpec spec = SearchSpec.from(conditions, nights, today, excludedSellerId).withKeptProductIds(idsOf(anchorProductId));
         if (spec.endDate().isBefore(spec.startDate())) {
             throw new InvalidRequestException("endDate가 기준일(" + today + ")보다 과거");
         }
@@ -249,7 +249,7 @@ public class CourseRecommendService {
 
         // 추천할 때 넓힌 조건까지 그대로 적용해야 지금 코스의 매물이 후보에 들어온다
         SearchSpec spec = SearchSpec.from(session.conditions(), null, LocalDate.now(clock), excludedSellerId(memberId))
-                .withAnchorProductId(session.anchorProductId());
+                .withKeptProductIds(idsOf(session.anchorProductId()));
         for (String relaxed : response.relaxed() == null ? List.<String>of() : response.relaxed()) {
             spec = Relaxation.valueOf(relaxed).apply(spec);
         }
@@ -280,6 +280,58 @@ public class CourseRecommendService {
                 response.fallback() || travel.failed() || fill.failed(), response.relaxed(), response.nextAction()),
                 session.anchorProductId()));
         return changed;
+    }
+
+    /**
+     * 저장한 코스에서 판매가 끝난 매물만 다른 매물로 채운 코스. 남은 매물은 모두 그대로 담고, 같은 날짜·지역에서 다시 찾는다.
+     * 판 매물과 같은 유형을 새로 넣은 코스를 먼저, 최대 3개를 돌려준다. 결과는 requestId로 보관해 저장 코스에 적용할 수 있다.
+     * LLM은 부르지 않는다.
+     *
+     * @param conditions 저장 코스의 날짜·지역·인원·예산
+     * @param keptIds 그대로 둘 매물 (아직 판매 중)
+     * @param soldTypes 판매가 끝난 매물의 유형
+     */
+    public RecommendResponse repair(CourseConditions conditions, List<Long> keptIds, Set<ProductType> soldTypes, Long memberId) {
+        LocalDate today = LocalDate.now(clock);
+        validate(conditions, today);
+        String requestId = "fix-" + today.format(REQUEST_DATE) + "-" + UUID.randomUUID().toString().substring(0, 8);
+        SearchSpec spec = SearchSpec.from(conditions, null, today, excludedSellerId(memberId)).withKeptProductIds(keptIds);
+        Set<Long> kept = Set.copyOf(keptIds);
+        List<CourseCandidate> sameType = new ArrayList<>();
+        List<CourseCandidate> other = new ArrayList<>();
+        for (CourseCandidate course : search(spec, today, false).ranked()) {
+            List<Product> added = course.products().stream().filter(p -> !kept.contains(p.getId())).toList();
+            if (added.stream().anyMatch(p -> soldTypes.contains(p.getType()))) {
+                sameType.add(course);
+            } else if (!added.isEmpty()) {
+                other.add(course);
+            }
+        }
+        // 같은 유형으로 채운 코스를 먼저 고르고, 모자라면 다른 유형으로 채운 코스를 더한다
+        TravelTimeVerifier.Verification first = verifier.select(sameType, props.courseCount());
+        List<TravelTimeVerifier.Verification> verifications = new ArrayList<>(List.of(first));
+        if (first.selected().size() < props.courseCount()) {
+            verifications.add(verifier.select(other, props.courseCount() - first.selected().size()));
+        }
+        List<CourseSelector.Selected> picked = new ArrayList<>();
+        verifications.forEach(v -> picked.addAll(v.selected()));
+        ScheduleFiller.Result fill = filler.fillAll(picked.stream().map(CourseSelector.Selected::course).toList(),
+                conditions.preferences(), conditions.travelStyle());
+        List<CourseDto> courses = new ArrayList<>();
+        boolean fallback = false;
+        for (TravelTimeVerifier.Verification verification : verifications) {
+            boolean routeApiOk = verification.stats().failures() == 0;
+            for (CourseSelector.Selected selected : verification.selected()) {
+                TravelTimeVerifier.CourseTravel travel = verification.travelOf(selected.course());
+                ScheduleFiller.CourseFill courseFill = fill.fillOf(selected.course());
+                fallback |= travel.failed() || courseFill.failed();
+                courses.add(toDto(courses.size() + 1, selected, travel, courseFill, routeApiOk));
+            }
+        }
+        RecommendResponse response = new RecommendResponse(requestId, courses, fallback, null, null);
+        store.saveSession(new RecommendSession(requestId, conditions, response));
+        log.info("repair requestId={} kept={} soldTypes={} courses={}", requestId, keptIds.size(), soldTypes, courses.size());
+        return response;
     }
 
     /**
@@ -323,9 +375,11 @@ public class CourseRecommendService {
      */
     private List<Product> candidates(SearchSpec spec, String region) {
         List<Product> found = new ArrayList<>(candidateFilter.findCandidates(spec, region));
-        Long anchorId = spec.anchorProductId();
-        if (anchorId != null && found.stream().noneMatch(p -> p.getId().equals(anchorId))) {
-            candidateFilter.findSellable(List.of(anchorId), spec.excludedSellerId()).stream()
+        List<Long> kept = spec.keptProductIds();
+        Set<Long> foundIds = found.stream().map(Product::getId).collect(Collectors.toSet());
+        List<Long> missing = kept.stream().filter(id -> !foundIds.contains(id)).toList();
+        if (!missing.isEmpty()) {
+            candidateFilter.findSellable(missing, spec.excludedSellerId()).stream()
                     .filter(p -> p.getRegionCode().equals(region))
                     .forEach(found::add);
         }
@@ -340,17 +394,21 @@ public class CourseRecommendService {
             return found;
         }
         return found.stream()
-                .filter(p -> p.getId().equals(anchorId) || spec.avoid().stream().noneMatch(tag -> p.matches(tag, preferenceTags)))
+                .filter(p -> kept.contains(p.getId()) || spec.avoid().stream().noneMatch(tag -> p.matches(tag, preferenceTags)))
                 .toList();
     }
 
     /** 코스가 꼭 담아야 하는 묶음: 꼭 할 활동마다 하나, 중심 매물이 있으면 그 매물. */
     private List<Set<Long>> mustGroups(SearchSpec spec, List<Product> candidates) {
         List<Set<Long>> groups = new ArrayList<>(tagGroups(candidates, spec.requiredActivities()));
-        if (spec.anchorProductId() != null) {
-            groups.add(Set.of(spec.anchorProductId()));
+        for (Long id : spec.keptProductIds()) {
+            groups.add(Set.of(id));
         }
         return groups;
+    }
+
+    private static List<Long> idsOf(Long id) {
+        return id == null ? List.of() : List.of(id);
     }
 
     /**

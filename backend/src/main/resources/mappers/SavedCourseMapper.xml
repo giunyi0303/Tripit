@@ -50,7 +50,7 @@
 
     <select id="findItems" resultType="com.tripit.course.saved.SavedCourseItem">
         SELECT i.product_id, i.day_no, i.seq, i.price_snapshot, i.product_version,
-        p.type, p.title, p.usage_start_at AS start_at, p.usage_end_at AS end_at,
+        p.type, p.title, p.region AS region_code, p.usage_start_at AS start_at, p.usage_end_at AS end_at,
         p.latitude AS lat, p.longitude AS lng,
         p.price AS current_price, p.version AS current_version,
         CASE WHEN <include refid="sellable"/> THEN TRUE ELSE FALSE END AS sellable
@@ -78,6 +78,20 @@
         WHERE course_id = #{courseId}
         ORDER BY day_no, seq
     </select>
+
+    <update id="updateRepaired">
+        UPDATE courses
+        SET total_price = #{totalPrice}, score = #{score}, reason = #{reason}, fallback = #{fallback}
+        WHERE id = #{id}
+    </update>
+
+    <delete id="deleteItems">
+        DELETE FROM course_items WHERE course_id = #{courseId}
+    </delete>
+
+    <delete id="deleteFillers">
+        DELETE FROM course_fillers WHERE course_id = #{courseId}
+    </delete>
 
     <delete id="deleteByIdAndMemberId">
         DELETE FROM courses
