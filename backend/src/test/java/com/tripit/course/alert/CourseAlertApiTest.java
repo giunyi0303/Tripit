@@ -107,7 +107,7 @@ class CourseAlertApiTest {
         assertThat(notifications("seller")).isZero();
         // 매물을 등록하면 제목으로 규칙 태그를 붙인다
         assertThat(jdbc.queryForList("SELECT t.tags FROM product_tags t JOIN products p ON p.id = t.product_id ORDER BY p.id",
-                String.class)).containsExactly("바다", "바다");
+                String.class)).containsExactly("바다,요트", "바다,서핑");
 
         mvc.perform(get("/api/notifications").with(user("waiter")))
                 .andExpect(status().isOk())

@@ -33,6 +33,37 @@ class RuleConditionParserTest {
     }
 
     @Test
+    void 꼭_하고_싶은_활동과_싫은_활동을_취향과_따로_읽는다() {
+        CourseConditions must = parse("12월 18일부터 강릉 1박 2일 둘이 30만원, 서핑은 꼭 하고 싶어");
+        assertThat(must.preferences()).containsExactly("바다");
+        assertThat(must.requiredActivities()).containsExactly("서핑");
+        assertThat(must.avoid()).isEmpty();
+
+        CourseConditions dislike = parse("12월 18일부터 강릉 1박 2일 둘이 30만원, 바다는 좋은데 서핑은 싫어");
+        assertThat(dislike.preferences()).containsExactly("바다");
+        assertThat(dislike.avoid()).containsExactly("서핑");
+        assertThat(dislike.requiredActivities()).isEmpty();
+
+        assertThat(parse("꼭 요트 타 보고 싶어").requiredActivities()).containsExactly("요트");
+        assertThat(parse("요트 투어는 무조건 넣어줘").requiredActivities()).containsExactly("요트");
+        assertThat(parse("서핑 강습은 별로야").avoid()).containsExactly("서핑");
+        assertThat(parse("서핑 하고 싶어").requiredActivities()).isEmpty();
+        assertThat(parse("등산은 싫어").avoid()).containsExactly("산");
+    }
+
+    @Test
+    void 숙소_조건을_읽는다() {
+        assertThat(parse("숙소는 무조건 있어야 해").stayPolicy()).isEqualTo(CourseConditions.ALL_NIGHTS);
+        assertThat(parse("매일 숙소 필요해").stayPolicy()).isEqualTo(CourseConditions.ALL_NIGHTS);
+        CourseConditions booked = parse("숙소는 이미 예약했어");
+        assertThat(booked.productTypes()).containsExactly(ProductType.EXPERIENCE, ProductType.TICKET);
+        assertThat(booked.stayPolicy()).isNull();
+        assertThat(parse("이미 호텔 잡아 놨어").productTypes()).containsExactly(ProductType.EXPERIENCE, ProductType.TICKET);
+        assertThat(parse("숙소는 있어야 해").productTypes()).isEmpty();
+        assertThat(parse("강릉 1박 2일 둘이 30만원").stayPolicy()).isNull();
+    }
+
+    @Test
     void 싫다고_한_취향은_선호가_아니라_피할_취향이다() {
         assertThat(parse("강릉 1박 2일 등산은 싫어").preferences()).isEmpty();
         assertThat(parse("강릉 1박 2일 등산은 싫어").avoid()).containsExactly("산");

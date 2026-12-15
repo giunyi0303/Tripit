@@ -22,9 +22,10 @@ class WishEvaluatorTest {
         System.out.println(report.toTable());
 
         WishEvaluator.Row rule = report.rows().get(0);
-        assertThat(cases).hasSize(40);
+        assertThat(cases).hasSize(51);
         assertThat(rule.count(WishEvaluator.Answer::dislikeAsLike)).isZero();
         assertThat(rule.rate(WishEvaluator.Answer::avoidRight)).isGreaterThanOrEqualTo(90);
         assertThat(rule.rate(WishEvaluator.Answer::paceRight)).isGreaterThanOrEqualTo(90);
+        assertThat(rule.rate(WishEvaluator.Answer::mustsRight)).isGreaterThanOrEqualTo(90);
     }
 }

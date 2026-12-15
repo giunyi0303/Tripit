@@ -87,7 +87,17 @@ public class RuleConditionParser implements ConditionParser {
     private static final Pattern ONLY_STAY = Pattern.compile("(숙소|숙박|호텔|펜션|리조트)\\s*만");
     private static final Pattern ONLY_ACTIVITY = Pattern.compile("(체험|액티비티)\\s*만");
     private static final Pattern ONLY_TICKET = Pattern.compile("(입장권|티켓)\\s*만");
-    private static final Pattern NO_STAY = Pattern.compile("(숙소|숙박)\\s*(은|는)?\\s*(빼고|말고|없이|제외|필요\\s*없)");
+    /** 숙소가 필요 없다는 말. "숙소는 빼고", "숙소는 이미 예약했어", "이미 호텔 잡았어" */
+    private static final Pattern NO_STAY = Pattern.compile(
+            "(숙소|숙박)\\s*(은|는)?\\s*(빼고|말고|없이|제외|필요\\s*없)"
+                    + "|(?:숙소|숙박|호텔|펜션)\\s*(?:은|는)?\\s*(?:이미\\s*|벌써\\s*)?"
+                    + "(?:예약\\s*했|예약\\s*해\\s*(?:놨|뒀)|잡았|잡아\\s*(?:놨|뒀)|구했|있어(?!야)|따로)"
+                    + "|(?:이미|벌써)\\s*(?:숙소|숙박|호텔|펜션)\\s*(?:은|는|을|를)?\\s*(?:예약|잡|구)");
+    /** 모든 밤에 숙소가 있어야 한다는 말. "숙소는 무조건 있어야 해", "매일 숙소 필요해" */
+    private static final Pattern ALL_NIGHTS_STAY = Pattern.compile(
+            "(?:숙소|숙박)\\s*(?:은|는|도)?\\s*(?:무조건|꼭|반드시)\\s*(?:있어야|필요|잡아|포함|넣어|있었으면)"
+                    + "|(?:숙소|숙박)\\s*(?:은|는)?\\s*(?:필수|빠지면\\s*안|빼면\\s*안|매일|모든\\s*(?:밤|날))"
+                    + "|(?:매일|모든)\\s*(?:밤\\s*)?(?:숙소|숙박)");
     private static final Pattern FLEX_DIGIT = Pattern.compile("(?:앞뒤로?|전후로?|±)\\s*(\\d+)\\s*일");
     private static final Pattern FLEX_WORD = Pattern.compile("(?:앞뒤|전후)(?:로)?\\s*(하루|이틀|사흘)");
     private static final Pattern FLEX_LOOSE = Pattern.compile("날짜\\s*(?:는|가)?\\s*(?:조정|변경|유연|바꿔도)");
@@ -145,11 +155,21 @@ public class RuleConditionParser implements ConditionParser {
         Integer budget = parseBudget(text, people, effectiveNights);
         String region = parseRegion(text, regionMentions);
         List<ProductType> productTypes = parseProductTypes(text);
-        PreferenceTagRegistry.Split tastes = preferenceTags.split(blankOut(text, regionMentions));
+        String withoutRegions = blankOut(text, regionMentions);
+        PreferenceTagRegistry.Split tastes = preferenceTags.split(withoutRegions);
+        PreferenceTagRegistry.Activities activities = preferenceTags.readActivities(withoutRegions);
         int flexibleDays = parseFlexibleDays(text);
+        List<String> avoid = new ArrayList<>(tastes.disliked());
+        avoid.addAll(activities.disliked());
 
         return new CourseConditions(start, end, people, budget, region, productTypes, tastes.liked(), flexibleDays,
-                tastes.disliked(), parsePace(text), parseFixedFields(text));
+                avoid, parsePace(text), parseFixedFields(text), activities.required(), parseStayPolicy(text, productTypes));
+    }
+
+    /** 모든 밤에 숙소가 있어야 한다고 했으면 ALL_NIGHTS. 숙소를 뺀 조건이면 null. */
+    public static String parseStayPolicy(String text, List<ProductType> productTypes) {
+        boolean noStay = !productTypes.isEmpty() && !productTypes.contains(ProductType.STAY);
+        return !noStay && ALL_NIGHTS_STAY.matcher(text).find() ? CourseConditions.ALL_NIGHTS : null;
     }
 
     /** 일정 밀도. 말하지 않았으면 null(보통). */

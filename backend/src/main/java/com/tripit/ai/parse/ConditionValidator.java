@@ -1,6 +1,7 @@
 package com.tripit.ai.parse;
 
 import com.tripit.condition.CourseConditions;
+import com.tripit.condition.ProductType;
 import com.tripit.region.RegionRegistry;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -81,6 +82,18 @@ public class ConditionValidator {
         }
         if (!CourseConditions.FIXABLE_FIELDS.containsAll(c.fixedFields())) {
             errors.add(new Violation("fixedFields는 dates, region, budget 중에서", List.of("fixedFields")));
+        }
+        if (c.requiredActivities().stream().anyMatch(c.avoid()::contains)) {
+            errors.add(new Violation("같은 활동이 requiredActivities와 avoid에 함께 있음", List.of("requiredActivities")));
+        }
+        boolean onlyStay = c.productTypes().equals(List.of(ProductType.STAY));
+        if (!c.requiredActivities().isEmpty() && onlyStay) {
+            errors.add(new Violation("숙박권만 찾으면서 requiredActivities가 있음", List.of("requiredActivities")));
+        }
+        if (c.stayPolicy() != null && !CourseConditions.STAY_POLICIES.contains(c.stayPolicy())) {
+            errors.add(new Violation("stayPolicy는 ALL_NIGHTS 또는 null", List.of("stayPolicy")));
+        } else if (c.stayPolicy() != null && !c.productTypes().isEmpty() && !c.productTypes().contains(ProductType.STAY)) {
+            errors.add(new Violation("숙박권을 빼면서 stayPolicy가 ALL_NIGHTS", List.of("stayPolicy")));
         }
         return errors;
     }

@@ -69,7 +69,18 @@ public class CandidateFilter {
 
     /** 할인율 순 후보. 날짜를 정하지 않았으면 여러 날짜의 매물이 섞이므로 더 많이 읽는다. */
     public List<Product> findCandidates(SearchSpec spec, String regionCode) {
-        int limit = spec.hasOpenDates() ? OPEN_DATE_LIMIT : props.candidateLimit();
+        return find(spec, regionCode, spec.hasOpenDates() ? OPEN_DATE_LIMIT : props.candidateLimit());
+    }
+
+    /**
+     * 후보 개수 제한 없이 읽어 조건에 맞는 것만 할인율 순으로 max개. 꼭 할 활동의 매물이 할인율이 낮아
+     * {@link #findCandidates}의 제한에 잘렸을 때 채워 넣는다.
+     */
+    public List<Product> findMatching(SearchSpec spec, String regionCode, java.util.function.Predicate<Product> wanted, int max) {
+        return find(spec, regionCode, Integer.MAX_VALUE).stream().filter(wanted).limit(max).toList();
+    }
+
+    private List<Product> find(SearchSpec spec, String regionCode, int limit) {
         List<Product> candidates = productMapper.findCandidates(query(spec, regionCode, limit));
         // DB는 UTC, 조합 엔진은 여행지 현지(한국) 시간으로 계산한다
         for (Product p : candidates) {

@@ -65,16 +65,27 @@ public class ConditionResolver {
     /**
      * LLM 답에 규칙으로 찾은 희망사항을 더한다. parse_v2와 고치는 말의 출력 형식에는 희망사항 칸이 없고,
      * parse_v3도 놓칠 수 있어서다. 싫다고 한 취향은 선호에서 뺀다 ("등산은 싫어"가 선호 산이 되지 않게).
+     * 규칙이 좋다고 읽은 취향은 LLM이 피할 것에 넣었어도 뺀다 ("바다는 좋은데 서핑은 싫어"에서 바다를 빼지 않게).
      */
     public static CourseConditions withRuleWishes(CourseConditions llm, CourseConditions rule) {
         Set<String> avoid = new LinkedHashSet<>(llm.avoid());
+        Set<String> liked = new LinkedHashSet<>(llm.preferences());
+        for (String tag : rule.preferences()) {
+            if (avoid.remove(tag)) {
+                liked.add(tag);
+            }
+        }
         avoid.addAll(rule.avoid());
+        Set<String> required = new LinkedHashSet<>(llm.requiredActivities());
+        required.addAll(rule.requiredActivities());
+        required.removeAll(avoid);
         Set<String> fixed = new LinkedHashSet<>(llm.fixedFields());
         fixed.addAll(rule.fixedFields());
-        List<String> preferences = llm.preferences().stream().filter(tag -> !avoid.contains(tag)).toList();
+        List<String> preferences = liked.stream().filter(tag -> !avoid.contains(tag)).toList();
         return new CourseConditions(llm.startDate(), llm.endDate(), llm.people(), llm.budget(), llm.region(),
                 llm.productTypes(), preferences, llm.flexibleDays(), List.copyOf(avoid),
-                llm.pace() != null ? llm.pace() : rule.pace(), List.copyOf(fixed));
+                llm.pace() != null ? llm.pace() : rule.pace(), List.copyOf(fixed), List.copyOf(required),
+                llm.stayPolicy() != null ? llm.stayPolicy() : rule.stayPolicy());
     }
 
     public Resolution resolve(String sentence, LocalDate today, ParseStrategy strategy, Supplier<List<ParseAttempt>> llm) {

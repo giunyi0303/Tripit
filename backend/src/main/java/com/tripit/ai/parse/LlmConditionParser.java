@@ -44,6 +44,7 @@ public class LlmConditionParser implements ConditionParser {
     private final ConditionSchemaValidator schemaValidator;
     private final ConditionSchemaValidator editSchemaValidator = ConditionSchemaValidator.forEdit();
     private final ConditionSchemaValidator wishSchemaValidator = ConditionSchemaValidator.forWishes();
+    private final ConditionSchemaValidator mustSchemaValidator = ConditionSchemaValidator.forMusts();
     private final ConditionValidator conditionValidator;
     private final ObjectMapper objectMapper;
     private final ParseProperties props;
@@ -103,17 +104,20 @@ public class LlmConditionParser implements ConditionParser {
     /** 고치는 말의 출력 형식에는 희망사항 칸이 없어서 이전 조건에서도 뺀다. 희망사항은 규칙 편집기가 이어받는다. */
     private String previousJson(CourseConditions previous) {
         ObjectNode json = objectMapper.valueToTree(previous);
-        json.remove(List.of("avoid", "pace", "fixedFields"));
+        json.remove(List.of("avoid", "pace", "fixedFields", "requiredActivities", "stayPolicy"));
         return json.toString();
     }
 
-    /** 고치는 말은 바꿀 필드만 받는다. parse_v3부터는 희망사항 필드가 있는 스키마를 쓴다. */
+    /**
+     * 고치는 말은 바꿀 필드만 받는다. parse_v3부터는 희망사항 필드가, parse_v4부터는 꼭 할 활동과 숙소 조건이
+     * 있는 스키마를 쓴다.
+     */
     private ConditionSchemaValidator schemaFor(String promptVersion, CourseConditions previous) {
         if (previous != null) {
             return editSchemaValidator;
         }
-        return promptVersion.matches("parse_v\\d+") && Integer.parseInt(promptVersion.substring(7)) >= 3
-                ? wishSchemaValidator : schemaValidator;
+        int version = promptVersion.matches("parse_v\\d+") ? Integer.parseInt(promptVersion.substring(7)) : 0;
+        return version >= 4 ? mustSchemaValidator : version >= 3 ? wishSchemaValidator : schemaValidator;
     }
 
     private LlmRequest correction(LlmRequest request, ParseAttempt failed, Duration timeout) {
@@ -131,6 +135,7 @@ public class LlmConditionParser implements ConditionParser {
                 "previousConditions", previous == null ? "" : previousJson(previous),
                 "regionCodes", regionRegistry.toPromptText(),
                 "preferenceTags", preferenceTags.toPromptText(),
+                "activities", preferenceTags.activitiesPromptText(),
                 "jsonSchema", schemaFor(promptVersion, previous).schemaText()));
         return new LlmRequest(previous == null ? LlmTask.PARSE : LlmTask.EDIT, systemPrompt, sentence, props.maxOutputTokens(), props.timeout(), true);
     }

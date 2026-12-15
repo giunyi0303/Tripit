@@ -76,11 +76,21 @@ public class RuleConditionEditor {
         String pace = RuleConditionParser.parsePace(text);
         Set<String> fixed = new LinkedHashSet<>(previous.fixedFields());
         fixed.addAll(RuleConditionParser.parseFixedFields(text));
+        List<ProductType> types = productTypes(text, previous.productTypes());
+        String stayPolicy = RuleConditionParser.parseStayPolicy(text, List.of());
+        if (stayPolicy != null && !types.isEmpty() && !types.contains(ProductType.STAY)) {
+            // "숙소는 무조건 있어야 해"라고 다시 말했으면 숙소를 다시 넣는다
+            Set<ProductType> withStay = new LinkedHashSet<>(types);
+            withStay.add(ProductType.STAY);
+            types = withStay.size() == ProductType.values().length ? List.of() : List.copyOf(withStay);
+        }
+        boolean noStay = !types.isEmpty() && !types.contains(ProductType.STAY);
+        stayPolicy = noStay ? null : stayPolicy != null ? stayPolicy : previous.stayPolicy();
         CourseConditions edited = new CourseConditions(dates[0], dates[1], people,
                 budget(values, people, moved.nights(), previous.budget()), region(text, previous.region()),
-                productTypes(text, previous.productTypes()), tastes.preferences(),
+                types, tastes.preferences(),
                 flexibleDays(values, previous.flexibleDays()),
-                tastes.avoid(), pace == null ? previous.pace() : pace, List.copyOf(fixed));
+                tastes.avoid(), pace == null ? previous.pace() : pace, List.copyOf(fixed), tastes.required(), stayPolicy);
         return clearInvalid(edited, today);
     }
 
@@ -176,7 +186,7 @@ public class RuleConditionEditor {
         }
     }
 
-    private record Tastes(List<String> preferences, List<String> avoid) {
+    private record Tastes(List<String> preferences, List<String> avoid, List<String> required) {
     }
 
     /**
@@ -192,10 +202,17 @@ public class RuleConditionEditor {
         Set<String> tags = new LinkedHashSet<>(previous.preferences());
         tags.addAll(split.liked());
         tags.removeAll(removed);
+        PreferenceTagRegistry.Activities activities = preferenceTags.readActivities(withoutRegions);
         Set<String> avoid = new LinkedHashSet<>(previous.avoid());
         avoid.removeAll(split.liked());
+        avoid.removeAll(activities.liked());
+        avoid.removeAll(activities.required());
         avoid.addAll(split.disliked());
-        return new Tastes(new ArrayList<>(tags), new ArrayList<>(avoid));
+        avoid.addAll(activities.disliked());
+        Set<String> required = new LinkedHashSet<>(previous.requiredActivities());
+        required.addAll(activities.required());
+        required.removeAll(activities.disliked());
+        return new Tastes(new ArrayList<>(tags), new ArrayList<>(avoid), new ArrayList<>(required));
     }
 
     private static int flexibleDays(String text, int previous) {
@@ -218,7 +235,9 @@ public class RuleConditionEditor {
                 invalid.contains("people") ? null : c.people(), invalid.contains("budget") ? null : c.budget(),
                 invalid.contains("region") ? null : c.region(), c.productTypes(), c.preferences(),
                 invalid.contains("flexibleDays") ? 0 : c.flexibleDays(),
-                invalid.contains("avoid") ? List.of() : c.avoid(), c.pace(), c.fixedFields());
+                invalid.contains("avoid") ? List.of() : c.avoid(), c.pace(), c.fixedFields(),
+                invalid.contains("requiredActivities") ? List.of() : c.requiredActivities(),
+                invalid.contains("stayPolicy") ? null : c.stayPolicy());
     }
 
     private static int days(String token) {

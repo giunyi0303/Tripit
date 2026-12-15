@@ -141,6 +141,57 @@ class CourseRecommendServiceTest {
     }
 
     @Test
+    void 꼭_할_활동은_모든_코스에_들어간다() {
+        Product hotel = stay(DAY1.atTime(15, 0), DAY2.atTime(11, 0), 100_000, 150_000);
+        Product surf = activity(DAY2.atTime(13, 0), DAY2.atTime(15, 0), 70_000, 80_000);
+        surf.setTitle("경포 서핑 강습 2인");
+        Product museum = activity(DAY2.atTime(9, 0), DAY2.atTime(11, 0), 10_000, 40_000);
+        museum.setTitle("사천 목공예 미술관 입장권");
+        stubFilter(Map.of("GANGNEUNG", List.of(hotel, surf, museum)), List.of());
+
+        RecommendResponse normal = service.recommend(conditions("GANGNEUNG", 300_000));
+        RecommendResponse required = service.recommend(conditions("GANGNEUNG", 300_000).withMusts(List.of("서핑"), null));
+
+        assertThat(normal.courses()).anySatisfy(course ->
+                assertThat(course.items()).extracting(CourseItemDto::productId).doesNotContain(surf.getId()));
+        assertThat(required.courses()).isNotEmpty().allSatisfy(course ->
+                assertThat(course.items()).extracting(CourseItemDto::productId).contains(surf.getId()));
+    }
+
+    @Test
+    void 바다는_좋은데_서핑만_싫으면_서핑만_뺀다() {
+        Product surf = activity(DAY2.atTime(13, 0), DAY2.atTime(15, 0), 30_000, 80_000);
+        surf.setTitle("경포 서핑 강습 2인");
+        Product yacht = activity(DAY2.atTime(9, 0), DAY2.atTime(11, 0), 40_000, 60_000);
+        yacht.setTitle("주문진 바다 요트 투어 2인");
+        stubFilter(Map.of("GANGNEUNG", List.of(surf, yacht)), List.of());
+
+        RecommendResponse response = service.recommend(new CourseConditions(DAY1, DAY2, 2, 300_000, "GANGNEUNG",
+                List.of(), List.of("바다"), 0, List.of("서핑"), null, null));
+
+        assertThat(response.courses()).flatExtracting(CourseDto::items).extracting(CourseItemDto::productId)
+                .doesNotContain(surf.getId()).contains(yacht.getId());
+    }
+
+    @Test
+    void 모든_밤에_숙소가_필요하면_숙소_없는_코스는_내지_않는다() {
+        // 숙박권이 예산을 넘어 숙소 없는 코스만 만들 수 있음
+        Product hotel = stay(DAY1.atTime(15, 0), DAY2.atTime(11, 0), 280_000, 300_000);
+        Product morning = activity(DAY2.atTime(12, 0), DAY2.atTime(13, 0), 20_000, 40_000);
+        Product afternoon = activity(DAY2.atTime(14, 0), DAY2.atTime(15, 0), 20_000, 40_000);
+        stubFilter(Map.of("GANGNEUNG", List.of(hotel, morning, afternoon)), List.of());
+
+        CourseConditions tight = conditions("GANGNEUNG", 290_000).withWishes(List.of(), null, List.of("budget"));
+        RecommendResponse normal = service.recommend(tight);
+        RecommendResponse allNights = service.recommend(tight.withMusts(List.of(), CourseConditions.ALL_NIGHTS));
+
+        assertThat(normal.courses()).anySatisfy(course ->
+                assertThat(course.items()).extracting(CourseItemDto::productId).doesNotContain(hotel.getId()));
+        assertThat(allNights.courses()).allSatisfy(course ->
+                assertThat(course.items()).extracting(CourseItemDto::productId).contains(hotel.getId()));
+    }
+
+    @Test
     void 여유롭게는_하루에_체험을_하나만_넣는다() {
         Product hotel = stay(DAY1.atTime(15, 0), DAY2.atTime(11, 0), 100_000, 150_000);
         Product morning = activity(DAY2.atTime(12, 0), DAY2.atTime(13, 0), 20_000, 40_000);

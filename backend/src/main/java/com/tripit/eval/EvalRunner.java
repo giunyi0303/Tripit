@@ -71,7 +71,7 @@ public class EvalRunner implements ApplicationRunner {
                       @Value("${tripit.eval.new-cases:classpath:eval/strategy_cases.jsonl}") Resource newCasesFile,
                       @Value("${tripit.eval.edit-cases:classpath:eval/edit_cases.jsonl}") Resource editCasesFile,
                       @Value("${tripit.eval.wish-cases:classpath:eval/wish_cases.jsonl}") Resource wishCasesFile,
-                      @Value("${tripit.eval.wish-versions:rule,parse_v2,parse_v3}") List<String> wishVersions) {
+                      @Value("${tripit.eval.wish-versions:rule,parse_v3,parse_v4}") List<String> wishVersions) {
         this.parseEvaluator = parseEvaluator;
         this.qualityEvaluator = qualityEvaluator;
         this.urgencyEvaluator = urgencyEvaluator;

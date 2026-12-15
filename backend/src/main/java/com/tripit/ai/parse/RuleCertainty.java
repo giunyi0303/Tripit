@@ -28,7 +28,9 @@ public class RuleCertainty {
      * "등산은 싫어"가 선호 산으로 들어가던 문제도 여기서 막는다.
      */
     private static final Pattern WISHES = Pattern.compile(
-            "싫|질렸|질려|지겨|지겹|별로|피하|피해|위주|좋겠|선호|빼줘|없는\\s*(?:곳|데)|여유|느긋|천천히|알차|빡빡|고정|꼭|반드시");
+            "싫|질렸|질려|지겨|지겹|별로|피하|피해|위주|좋겠|선호|빼줘|없는\\s*(?:곳|데)|여유|느긋|천천히|알차|빡빡|고정|꼭|반드시"
+                    // 꼭 할 것과 숙소 조건
+                    + "|무조건|필수|빠지면|빼면|빼먹|예약|잡았|잡아\\s*놨|따로|매일|모든\\s*밤");
     private static final Pattern MONEY = Pattern.compile("(?:\\d[\\d,.]*|[일이삼사오육칠팔구십백]+)\\s*(?:만|천\\s*원|원)");
     private static final Pattern PEOPLE = Pattern.compile(
             "(\\d+)\\s*(?:명|인)(?!\\s*당)|(한|두|세|네|다섯|여섯)\\s*명(?!\\s*당)|(혼자|둘|셋|넷|다섯|커플|연인|부부)");

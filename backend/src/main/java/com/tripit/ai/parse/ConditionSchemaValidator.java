@@ -27,6 +27,8 @@ public class ConditionSchemaValidator {
     private static final String EDIT_SCHEMA_PATH = "schema/parse-edit-output.schema.json";
     /** parse_v3부터: 희망사항(avoid, pace, fixedFields, unsupported)을 더한 출력 */
     private static final String V3_SCHEMA_PATH = "schema/parse-output-v3.schema.json";
+    /** parse_v4부터: 꼭 할 활동(requiredActivities)과 숙소 조건(stayPolicy)을 더한 출력 */
+    private static final String V4_SCHEMA_PATH = "schema/parse-output-v4.schema.json";
 
     private final String schemaText;
     private final Schema schema;
@@ -41,6 +43,10 @@ public class ConditionSchemaValidator {
 
     static ConditionSchemaValidator forWishes() {
         return new ConditionSchemaValidator(V3_SCHEMA_PATH);
+    }
+
+    static ConditionSchemaValidator forMusts() {
+        return new ConditionSchemaValidator(V4_SCHEMA_PATH);
     }
 
     private ConditionSchemaValidator(String path) {

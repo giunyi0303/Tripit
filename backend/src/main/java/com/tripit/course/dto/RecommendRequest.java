@@ -7,6 +7,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -27,7 +28,9 @@ public record RecommendRequest(
         @Min(0) @Max(7) Integer flexibleDays,
         List<@NotNull String> avoid,
         @Pattern(regexp = "RELAXED|PACKED") String pace,
-        List<@NotNull @Pattern(regexp = "dates|region|budget") String> fixedFields
+        List<@NotNull @Pattern(regexp = "dates|region|budget") String> fixedFields,
+        @Size(max = 5) List<@NotNull String> requiredActivities,
+        @Pattern(regexp = "ALL_NIGHTS") String stayPolicy
 ) {
 
     /** 희망사항(제외, 일정 밀도, 고정 조건) 없이 만든다. */
@@ -36,8 +39,16 @@ public record RecommendRequest(
         this(startDate, endDate, nights, people, budget, region, productTypes, preferences, flexibleDays, null, null, null);
     }
 
+    /** 꼭 할 활동과 숙소 조건 없이 만든다. */
+    public RecommendRequest(LocalDate startDate, LocalDate endDate, Integer nights, Integer people, Integer budget,
+                            String region, List<ProductType> productTypes, List<String> preferences, Integer flexibleDays,
+                            List<String> avoid, String pace, List<String> fixedFields) {
+        this(startDate, endDate, nights, people, budget, region, productTypes, preferences, flexibleDays, avoid, pace,
+                fixedFields, null, null);
+    }
+
     public CourseConditions toConditions() {
         return new CourseConditions(startDate, endDate, people, budget, region, productTypes, preferences, flexibleDays,
-                avoid, pace, fixedFields);
+                avoid, pace, fixedFields, requiredActivities, stayPolicy);
     }
 }

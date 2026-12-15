@@ -39,7 +39,7 @@ public class TradeOffAdvisor {
     private static final long TIME_LIMIT_MS = 3_000;
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("M/d");
     private static final Map<String, Integer> KIND_ORDER =
-            Map.of("DATES", 0, "NIGHTS", 1, "REGION", 2, "BUDGET", 3, "PACE", 4, "AVOID", 5);
+            Map.of("DATES", 0, "NIGHTS", 1, "REGION", 2, "BUDGET", 3, "PACE", 4, "AVOID", 5, "REQUIRED", 6, "STAY", 7);
 
     private final CourseRecommendService recommendService;
     private final CourseSelector selector;
@@ -153,18 +153,26 @@ public class TradeOffAdvisor {
             kinds.add(List.of(new Option("AVOID", "'" + String.join(", ", c.avoid()) + " 빼고'를 풀면",
                     c.withWishes(List.of(), c.pace(), c.fixedFields()), nights)));
         }
+        if (!c.requiredActivities().isEmpty()) {
+            kinds.add(List.of(new Option("REQUIRED", "'" + String.join(", ", c.requiredActivities()) + " 꼭'을 풀면",
+                    c.withMusts(List.of(), c.stayPolicy()), nights)));
+        }
+        if (c.stayPolicy() != null) {
+            kinds.add(List.of(new Option("STAY", "숙소 없는 밤도 괜찮으면",
+                    c.withMusts(c.requiredActivities(), null), nights)));
+        }
         return kinds;
     }
 
     private static CourseConditions withRegion(CourseConditions c, String region) {
-        return new CourseConditions(c.startDate(), c.endDate(), c.people(), c.budget(), region, c.productTypes(),
-                c.preferences(), c.flexibleDays(), c.avoid(), c.pace(), c.fixedFields());
+        return c.withRegion(region);
     }
 
     private static RecommendRequest requestOf(Option option) {
         CourseConditions c = option.conditions();
         return new RecommendRequest(c.startDate(), c.endDate(), option.nights(), c.people(), c.budget(), c.region(),
-                c.productTypes(), c.preferences(), c.flexibleDays(), c.avoid(), c.pace(), c.fixedFields());
+                c.productTypes(), c.preferences(), c.flexibleDays(), c.avoid(), c.pace(), c.fixedFields(),
+                c.requiredActivities(), c.stayPolicy());
     }
 
     private String regionName(String code) {

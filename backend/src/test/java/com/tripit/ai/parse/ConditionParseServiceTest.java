@@ -389,6 +389,52 @@ class ConditionParseServiceTest {
         assertThat(lastLog().getValidationError()).startsWith("BUSINESS_INVALID").contains("avoid");
     }
 
+    private static final String MUSTS = "12월 18일부터 강릉 1박 2일 둘이 30만원, 바다는 좋은데 서핑은 싫고 요트는 꼭 타고 싶어";
+
+    @Test
+    void parse_v4는_꼭_할_활동과_숙소_조건을_받는다() {
+        promptVersion = "parse_v4";
+        String json = """
+                {"startDate":"2026-12-18","endDate":"2026-12-19","people":2,"budget":300000,"region":"GANGNEUNG",
+                 "productTypes":[],"preferences":["바다"],"flexibleDays":0,"avoid":["서핑"],"pace":null,"fixedFields":[],
+                 "unsupported":[],"requiredActivities":["요트"],"stayPolicy":"ALL_NIGHTS","missingFields":[]}""";
+        ParseResult result = service(r -> ok(json)).parse(MUSTS, null);
+
+        assertThat(requests.get(0).systemPrompt()).contains("\"requiredActivities\"").contains("서핑, 요트");
+        assertThat(result.fallback()).isFalse();
+        assertThat(result.conditions().preferences()).containsExactly("바다");
+        assertThat(result.conditions().avoid()).containsExactly("서핑");
+        assertThat(result.conditions().requiredActivities()).containsExactly("요트");
+        assertThat(result.conditions().stayPolicy()).isEqualTo(CourseConditions.ALL_NIGHTS);
+    }
+
+    @Test
+    void LLM이_활동을_싫다는_말을_취향_전체로_읽어도_규칙으로_바로잡는다() {
+        promptVersion = "parse_v3";
+        String json = """
+                {"startDate":"2026-12-18","endDate":"2026-12-19","people":2,"budget":300000,"region":"GANGNEUNG",
+                 "productTypes":[],"preferences":[],"flexibleDays":0,"avoid":["바다"],"pace":null,"fixedFields":[],
+                 "unsupported":[],"missingFields":[]}""";
+        ParseResult result = service(r -> ok(json)).parse(MUSTS, null);
+
+        assertThat(result.conditions().preferences()).containsExactly("바다");
+        assertThat(result.conditions().avoid()).containsExactly("서핑");
+        assertThat(result.conditions().requiredActivities()).containsExactly("요트");
+    }
+
+    @Test
+    void 매물이_없는_활동을_꼭_하라고_하면_빼고_반영하지_못했다고_알린다() {
+        promptVersion = "parse_v4";
+        String json = """
+                {"startDate":"2026-12-18","endDate":"2026-12-19","people":2,"budget":300000,"region":"GANGNEUNG",
+                 "productTypes":[],"preferences":["바다"],"flexibleDays":0,"avoid":[],"pace":null,"fixedFields":[],
+                 "unsupported":[],"requiredActivities":["스노클링"],"stayPolicy":null,"missingFields":[]}""";
+        ParseResult result = service(r -> ok(json)).parse("12월 18일부터 강릉 1박 2일 둘이 30만원, 스노클링은 꼭 할래", null);
+
+        assertThat(result.conditions().requiredActivities()).isEmpty();
+        assertThat(result.unsupported()).contains("스노클링 꼭 하기");
+    }
+
     @Test
     void 규칙_우선은_확실한_문장에_LLM을_부르지_않고_기록은_남긴다() {
         strategy = ParseStrategy.RULE_FIRST;
@@ -417,7 +463,10 @@ class ConditionParseServiceTest {
                 "12월 26일부터 1박 2일 강릉 15명 30만원",                 // 허용 범위를 벗어남
                 "12월 26일부터 1박 2일 강릉 2명 30만원 등산은 싫어",        // 싫다는 취향
                 "12월 26일부터 1박 2일 강릉 2명 30만원 여유롭게",           // 일정 밀도
-                "12월 26일부터 1박 2일 강릉 2명 30만원 부모님 모시고"};      // 반영하지 못하는 희망사항
+                "12월 26일부터 1박 2일 강릉 2명 30만원 부모님 모시고",       // 반영하지 못하는 희망사항
+                "12월 26일부터 1박 2일 강릉 2명 30만원 서핑은 꼭 하고 싶어",  // 꼭 할 활동
+                "12월 26일부터 1박 2일 강릉 2명 30만원 숙소는 무조건 있어야 해", // 숙소 조건
+                "12월 26일부터 1박 2일 강릉 2명 30만원 숙소는 이미 예약했어"};  // 숙소 제외
         for (String sentence : uncertain) {
             llmCalls.set(0);
             service(r -> ok(VALID_JSON)).parse(sentence, 1L);

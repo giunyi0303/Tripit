@@ -227,6 +227,12 @@ public class CourseAlertService {
         if (r.pace() != null) {
             parts.add(CourseConditions.RELAXED.equals(r.pace()) ? "여유롭게" : "알차게");
         }
+        if (r.requiredActivities() != null) {
+            r.requiredActivities().forEach(activity -> parts.add(activity + " 꼭"));
+        }
+        if (r.stayPolicy() != null) {
+            parts.add("매일 숙소");
+        }
         return truncate(String.join(" · ", parts), 200);
     }
 

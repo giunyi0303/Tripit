@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import SearchProcess from './SearchProcess.vue';
 import CourseTradeOffs from './CourseTradeOffs.vue';
-import { budgets, changedFields, fieldLabels, fixableFields, mainRegions, paces, preferenceTags, productTypes, regions, relaxedLabels, travelLabel, tripLength, tripLengths } from './courseOptions.js';
+import { activities, budgets, changedFields, fieldLabels, fixableFields, mainRegions, paces, preferenceTags, productTypes, regions, relaxedLabels, travelLabel, tripLength, tripLengths } from './courseOptions.js';
 import { discountPercent } from './productPrice.js';
 import { isTourPhoto, tourPhotoCredit } from './photoCredit.js';
 import { dayColor, stopNo } from './kakaoMap.js';
@@ -29,6 +29,7 @@ const sentence = ref('');
 const emptyForm = () => ({
   startDate: '', endDate: '', nights: '', people: '', budget: '', region: '',
   productTypes: [], preferences: [], flexibleDays: 0, avoid: [], pace: '', fixedFields: [],
+  requiredActivities: [], stayPolicy: '',
 });
 const form = ref(emptyForm());
 // 정한 조건이 하나라도 있으면 다음 문장은 그 조건을 고치는 말로 본다.
@@ -53,6 +54,7 @@ const summary = computed(() => {
     regions[region], dates, people && `${people}명`, budget && `${won.format(budget)}원 이하`,
     ...form.value.productTypes.map(type => productTypes[type]), ...form.value.preferences,
     ...form.value.avoid.map(tag => `${tag} 빼고`), paces[form.value.pace],
+    ...form.value.requiredActivities.map(activity => `${activity} 꼭`), form.value.stayPolicy ? '매일 밤 숙소' : '',
     form.value.fixedFields.length ? `${form.value.fixedFields.map(field => fixableFields[field]).join('·')} 고정` : '',
   ].filter(Boolean).join(' · ');
 });
@@ -71,8 +73,11 @@ const courseEdit = reactive({ sentence: '', busy: false, message: '', error: '' 
 function wishesOf(conditions) {
   return {
     avoid: [...(conditions.avoid ?? [])], pace: conditions.pace ?? '', fixedFields: [...(conditions.fixedFields ?? [])],
+    requiredActivities: [...(conditions.requiredActivities ?? [])], stayPolicy: conditions.stayPolicy ?? '',
   };
 }
+// 빼고 싶은 것: 취향 태그와, 문장에서 싫다고 한 활동 ("서핑은 싫어")
+const avoidOptions = computed(() => [...preferenceTags, ...form.value.avoid.filter(name => !preferenceTags.includes(name))]);
 const searching = ref(false);
 const feedback = ref('');
 const result = ref(null);
@@ -121,10 +126,11 @@ function failureMessage(status) {
 }
 
 // 비운 조건은 null로 보내면 서버가 그 조건을 빼고 추천한다.
-function conditionsOf({ nights, startDate, endDate, people, budget, region, pace, ...rest }) {
+function conditionsOf({ nights, startDate, endDate, people, budget, region, pace, stayPolicy, ...rest }) {
   return {
     ...rest,
     pace: pace || null,
+    stayPolicy: stayPolicy || null,
     startDate: startDate || null,
     endDate: endDate || null,
     people: people || null,
@@ -668,8 +674,22 @@ onUnmounted(() => {
               </div>
               <div role="group" aria-labelledby="course-avoid">
                 <span id="course-avoid" class="course-group-label">빼고 싶은 것</span>
-                <label v-for="tag in preferenceTags" :key="tag" class="course-chip course-chip-avoid">
-                  <input v-model="form.avoid" type="checkbox" :value="tag" :disabled="form.preferences.includes(tag)">{{ tag }}
+                <label v-for="tag in avoidOptions" :key="tag" class="course-chip course-chip-avoid">
+                  <input v-model="form.avoid" type="checkbox" :value="tag"
+                    :disabled="form.preferences.includes(tag) || form.requiredActivities.includes(tag)">{{ tag }}
+                </label>
+              </div>
+              <div role="group" aria-labelledby="course-required">
+                <span id="course-required" class="course-group-label">꼭 할 것</span>
+                <label v-for="activity in activities" :key="activity" class="course-chip">
+                  <input v-model="form.requiredActivities" type="checkbox" :value="activity" :disabled="form.avoid.includes(activity)">{{ activity }}
+                </label>
+              </div>
+              <div role="group" aria-labelledby="course-stay">
+                <span id="course-stay" class="course-group-label">숙소</span>
+                <label class="course-chip">
+                  <input v-model="form.stayPolicy" type="checkbox" true-value="ALL_NIGHTS" false-value=""
+                    :disabled="form.productTypes.length > 0 && !form.productTypes.includes('STAY')">매일 밤 숙소 필요
                 </label>
               </div>
               <div role="radiogroup" aria-labelledby="course-pace">

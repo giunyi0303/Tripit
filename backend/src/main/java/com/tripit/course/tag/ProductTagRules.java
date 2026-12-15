@@ -19,7 +19,8 @@ public class ProductTagRules {
     public record Rule(String tag, List<String> keywords) {
     }
 
-    record RuleFile(int version, String description, List<Rule> rules) {
+    /** @param activities 활동 태그 (서핑, 요트 등). 이름은 activities.json의 활동 이름과 같다 */
+    record RuleFile(int version, String description, List<Rule> rules, List<Rule> activities) {
     }
 
     private final int version;
@@ -32,7 +33,9 @@ public class ProductTagRules {
 
     ProductTagRules(RuleFile file) {
         this.version = file.version();
-        this.rules = List.copyOf(file.rules());
+        List<Rule> all = new java.util.ArrayList<>(file.rules());
+        all.addAll(file.activities() == null ? List.of() : file.activities());
+        this.rules = List.copyOf(all);
     }
 
     private static RuleFile load(ObjectMapper objectMapper) {
@@ -48,7 +51,7 @@ public class ProductTagRules {
         return version;
     }
 
-    /** 제목에 키워드가 있는 태그. 규칙 순서대로, 중복 없이. */
+    /** 제목에 키워드가 있는 태그. 취향 태그 다음에 활동 태그, 규칙 순서대로, 중복 없이. */
     public List<String> tagsOf(String title) {
         if (title == null || title.isBlank()) {
             return List.of();

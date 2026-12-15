@@ -63,6 +63,8 @@ public class CourseRecommendService {
     public static final String NEXT_ACTION_WANTED_POST = "WRITE_WANTED_POST";
     private static final int RANDOM_PER_TRIP = 5;
     private static final int RANDOM_POOL = 20;
+    /** 꼭 할 활동의 매물이 후보 제한에 잘렸을 때 더 넣는 개수 */
+    private static final int REQUIRED_EXTRA = 5;
     private static final DateTimeFormatter REQUEST_DATE = DateTimeFormatter.ofPattern("yyyyMMdd");
 
     private final CandidateFilter candidateFilter;
@@ -241,7 +243,7 @@ public class CourseRecommendService {
                 .toList();
         EngineInput input = new EngineInput(course.startDate(), course.endDate(), spec.budget(), candidates,
                 !spec.preferences().isEmpty(), preferenceMatches(candidates, spec.preferences()), props.maxNodes(),
-                LocalDate.now(clock));
+                LocalDate.now(clock), requiredGroups(candidates, spec.requiredActivities()), spec.allNights());
         List<CourseCandidate> replaced = engineFor(spec.pace()).replace(input, courseIds, productId, excludedIds);
         if (replaced == null) {
             throw new NotFoundException("COURSE_CHANGED", "코스의 매물이 바뀌었습니다. 다시 추천받아 주세요.");
@@ -297,14 +299,31 @@ public class CourseRecommendService {
         return !courses.isEmpty() && !verifier.select(courses, 1).selected().isEmpty();
     }
 
-    /** 피하고 싶은 취향과 맞는 매물을 뺀 후보. */
+    /**
+     * 피하고 싶은 취향과 맞는 매물을 뺀 후보. 꼭 할 활동의 매물이 후보 개수 제한에 잘렸으면 몇 개를 더 읽어 넣는다.
+     */
     private List<Product> candidates(SearchSpec spec, String region) {
-        List<Product> found = candidateFilter.findCandidates(spec, region);
+        List<Product> found = new ArrayList<>(candidateFilter.findCandidates(spec, region));
+        for (String activity : spec.requiredActivities()) {
+            if (found.stream().noneMatch(p -> p.matches(activity, preferenceTags))) {
+                Set<Long> ids = found.stream().map(Product::getId).collect(Collectors.toSet());
+                found.addAll(candidateFilter.findMatching(spec, region,
+                        p -> !ids.contains(p.getId()) && p.matches(activity, preferenceTags), REQUIRED_EXTRA));
+            }
+        }
         if (spec.avoid().isEmpty()) {
             return found;
         }
         return found.stream()
                 .filter(p -> spec.avoid().stream().noneMatch(tag -> p.matches(tag, preferenceTags)))
+                .toList();
+    }
+
+    /** 꼭 할 활동마다 그 활동인 후보 id. */
+    private List<Set<Long>> requiredGroups(List<Product> candidates, List<String> activities) {
+        return activities.stream()
+                .map(activity -> candidates.stream().filter(p -> p.matches(activity, preferenceTags))
+                        .map(Product::getId).collect(Collectors.toSet()))
                 .toList();
     }
 
@@ -348,9 +367,11 @@ public class CourseRecommendService {
         String preferences = c.preferences().stream().sorted().collect(Collectors.joining(","));
         String avoid = c.avoid().stream().sorted().collect(Collectors.joining(","));
         String fixed = c.fixedFields().stream().sorted().collect(Collectors.joining(","));
+        String required = c.requiredActivities().stream().sorted().collect(Collectors.joining(","));
         return String.join("|", today.toString(), String.valueOf(c.startDate()), String.valueOf(c.endDate()),
                 String.valueOf(c.people()), String.valueOf(c.budget()), String.valueOf(c.region()),
-                types, preferences, String.valueOf(c.flexibleDays()), avoid, String.valueOf(c.pace()), fixed);
+                types, preferences, String.valueOf(c.flexibleDays()), avoid, String.valueOf(c.pace()), fixed,
+                required, String.valueOf(c.stayPolicy()));
     }
 
     // ------------------------------------------------------------------
@@ -443,7 +464,7 @@ public class CourseRecommendService {
         for (Trip trip : trips) {
             EngineResult result = engineFor(spec.pace()).search(new EngineInput(trip.start(), trip.end(), spec.budget(), trip.candidates(),
                     !spec.preferences().isEmpty(), preferenceMatches(trip.candidates(), spec.preferences()), nodesPerRun,
-                    today));
+                    today, requiredGroups(trip.candidates(), spec.requiredActivities()), spec.allNights()));
             all.addAll(result.courses());
             nodes += result.exploredNodes();
             truncated |= result.truncated();
