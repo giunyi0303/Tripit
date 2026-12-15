@@ -142,6 +142,13 @@ class CourseApiIntegrationTest {
         mvc.perform(guestPost("/api/courses/replace")
                         .content("{\"requestId\": \"%s\", \"rank\": 1, \"productId\": %d}".formatted(requestId, productId)))
                 .andExpect(status().is(org.hamcrest.Matchers.oneOf(200, 404)));
+        mvc.perform(guestPost("/api/courses/edit")
+                        .content("{\"requestId\": \"%s\", \"rank\": 1, \"sentence\": \"숙소 더 싼 걸로\"}".formatted(requestId)))
+                .andExpect(status().is(org.hamcrest.Matchers.oneOf(200, 404)));
+        mvc.perform(guestPost("/api/courses/edit")
+                        .content("{\"requestId\": \"%s\", \"rank\": 1, \"sentence\": \"고마워\"}".formatted(requestId)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("예:")));
         mvc.perform(guestPost("/api/courses/tradeoffs").content(body))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currentCourses").value(3))

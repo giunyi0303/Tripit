@@ -40,6 +40,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -212,6 +213,14 @@ public class CourseRecommendService {
      * @param excludedIds 이미 보여줘서 다시 나오면 안 되는 매물
      */
     public CourseDto replaceItem(String requestId, int rank, long productId, Set<Long> excludedIds, Long memberId) {
+        return replaceItem(requestId, rank, productId, excludedIds, memberId, p -> true);
+    }
+
+    /**
+     * @param allowed 바꿀 매물의 조건 ("더 싼 것", "실내"). 코스에 이미 있는 매물에는 적용하지 않는다
+     */
+    public CourseDto replaceItem(String requestId, int rank, long productId, Set<Long> excludedIds, Long memberId,
+                                 Predicate<Product> allowed) {
         RecommendSession session = store.findSession(requestId).orElseThrow(CourseRecommendService::resultNotFound);
         RecommendResponse response = session.response();
         CourseDto course = response.courses().stream().filter(c -> c.rank() == rank).findFirst()
@@ -227,7 +236,9 @@ public class CourseRecommendService {
             spec = Relaxation.valueOf(relaxed).apply(spec);
         }
         spec = spec.withTrip(course.startDate(), course.endDate());
-        List<Product> candidates = candidates(spec, course.region());
+        List<Product> candidates = candidates(spec, course.region()).stream()
+                .filter(p -> courseIds.contains(p.getId()) || allowed.test(p))
+                .toList();
         EngineInput input = new EngineInput(course.startDate(), course.endDate(), spec.budget(), candidates,
                 !spec.preferences().isEmpty(), preferenceMatches(candidates, spec.preferences()), props.maxNodes(),
                 LocalDate.now(clock));

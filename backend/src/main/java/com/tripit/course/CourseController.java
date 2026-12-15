@@ -16,6 +16,9 @@ import com.tripit.course.saved.SavedCourseDetail;
 import com.tripit.course.saved.SavedCourseIdResponse;
 import com.tripit.course.saved.SavedCourseService;
 import com.tripit.course.saved.SavedCourseSummary;
+import com.tripit.course.edit.CourseEditRequest;
+import com.tripit.course.edit.CourseEditResponse;
+import com.tripit.course.edit.CourseEditService;
 import com.tripit.course.tradeoff.TradeOffAdvisor;
 import com.tripit.course.tradeoff.TradeOffResponse;
 import com.tripit.member.MemberLoginInfo;
@@ -49,11 +52,13 @@ public class CourseController {
     private final SavedCourseService savedCourseService;
     private final MemberMapper memberMapper;
     private final TradeOffAdvisor tradeOffAdvisor;
+    private final CourseEditService courseEditService;
 
     public CourseController(ConditionParseService parseService, CourseRecommendService recommendService,
                             ReasonService reasonService, SavedCourseService savedCourseService,
-                            MemberMapper memberMapper, TradeOffAdvisor tradeOffAdvisor) {
+                            MemberMapper memberMapper, TradeOffAdvisor tradeOffAdvisor, CourseEditService courseEditService) {
         this.tradeOffAdvisor = tradeOffAdvisor;
+        this.courseEditService = courseEditService;
         this.parseService = parseService;
         this.recommendService = recommendService;
         this.reasonService = reasonService;
@@ -77,6 +82,12 @@ public class CourseController {
     @PostMapping("/tradeoffs")
     public TradeOffResponse tradeOffs(@Valid @RequestBody RecommendRequest request, Principal principal) {
         return tradeOffAdvisor.suggest(request, memberIdOrNull(principal));
+    }
+
+    /** "2번 코스에서 숙소만 더 싼 걸로"처럼 말로 코스를 고친다. 규칙으로 읽고 LLM은 부르지 않는다. */
+    @PostMapping("/edit")
+    public CourseEditResponse edit(@Valid @RequestBody CourseEditRequest request, Principal principal) {
+        return courseEditService.edit(request, memberIdOrNull(principal));
     }
 
     /** 추천 코스에서 매물 하나만 다른 것으로 바꾼다. LLM은 부르지 않는다. */

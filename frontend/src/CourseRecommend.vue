@@ -66,6 +66,8 @@ const parseFeedback = ref('');
 const unsupported = ref([]);
 // 코스가 적게 나왔을 때 조건 하나를 바꾸면 더 나오는 대안
 const tradeOffs = ref(null);
+// 말로 코스 고치기 ("2번 코스에서 숙소만 더 싼 걸로")
+const courseEdit = reactive({ sentence: '', busy: false, message: '', error: '' });
 function wishesOf(conditions) {
   return {
     avoid: [...(conditions.avoid ?? [])], pace: conditions.pace ?? '', fixedFields: [...(conditions.fixedFields ?? [])],
@@ -231,6 +233,7 @@ async function recommend() {
   feedback.value = '';
   result.value = null;
   tradeOffs.value = null;
+  Object.assign(courseEdit, { sentence: '', busy: false, message: '', error: '' });
   reasons.value = {};
   reasonStatus.value = 'idle';
   saveStatus.value = {};
@@ -337,6 +340,43 @@ async function replaceItem(rank, productId) {
     if (!signal.aborted) replaceError.value[rank] = '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.';
   } finally {
     if (!signal.aborted) replacingId.value = null;
+  }
+}
+
+async function editCourse() {
+  const sentenceText = courseEdit.sentence.trim();
+  if (courseEdit.busy || !sentenceText || replacingId.value !== null) return;
+  const { requestId } = result.value;
+  const { signal } = controller;
+  const rank = result.value.courses[current.value]?.rank ?? 1;
+  courseEdit.busy = true;
+  courseEdit.message = '';
+  courseEdit.error = '';
+  try {
+    const response = await postJson('/api/courses/edit', {
+      requestId, rank, sentence: sentenceText, excludedProductIds: Object.values(shownIds).flat().slice(-100),
+    }, signal);
+    const data = await response.json().catch(() => ({}));
+    if (signal.aborted) return;
+    if (response.ok) {
+      shownIds[data.rank] = [...(shownIds[data.rank] ?? []), data.replacedProductId].slice(-100);
+      result.value.courses = result.value.courses.map(course => course.rank === data.rank ? data.course : course);
+      reasons.value[data.rank] = data.reason;
+      delete saveStatus.value[data.rank];
+      current.value = Math.max(0, result.value.courses.findIndex(course => course.rank === data.rank));
+      courseEdit.message = data.message;
+      courseEdit.sentence = '';
+    } else if (response.status === 400 || data.code === 'REPLACEMENT_NOT_FOUND') {
+      courseEdit.error = data.message ?? failureMessage(response.status);
+    } else if (response.status === 404) {
+      courseEdit.error = '추천한 매물이 바뀌었어요. 다시 추천받아 주세요.';
+    } else {
+      courseEdit.error = failureMessage(response.status);
+    }
+  } catch {
+    if (!signal.aborted) courseEdit.error = '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.';
+  } finally {
+    if (!signal.aborted) courseEdit.busy = false;
   }
 }
 
@@ -713,6 +753,17 @@ onUnmounted(() => {
             </div>
             <button type="button" class="course-arrow" aria-label="다음 코스" @click="showCourse(current + 1)">›</button>
           </nav>
+
+          <form v-if="!randomResult" class="course-edit" @submit.prevent="editCourse">
+            <label for="course-edit-input">말로 코스 고치기</label>
+            <div>
+              <input id="course-edit-input" v-model="courseEdit.sentence" maxlength="200" autocomplete="off"
+                     :placeholder="`예: ${result.courses.length > 1 ? '2번 코스에서 ' : ''}숙소만 더 싼 걸로, 체험은 실내로`">
+              <button type="submit" :disabled="courseEdit.busy || !courseEdit.sentence.trim()">{{ courseEdit.busy ? '고치는 중…' : '고치기' }}</button>
+            </div>
+            <p v-if="courseEdit.message" role="status">{{ courseEdit.message }}</p>
+            <p v-if="courseEdit.error" class="signup-error" role="alert">{{ courseEdit.error }}</p>
+          </form>
 
           <section v-if="view === 'compare'" class="market-panel course-compare">
             <div class="course-compare-scroll">

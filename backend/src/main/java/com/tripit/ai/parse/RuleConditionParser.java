@@ -181,7 +181,7 @@ public class RuleConditionParser implements ConditionParser {
         return UNSUPPORTED.stream().filter(e -> e.getKey().matcher(text).find()).map(Map.Entry::getValue).toList();
     }
 
-    static String normalize(String sentence) {
+    public static String normalize(String sentence) {
         return Normalizer.normalize(sentence == null ? "" : sentence, Normalizer.Form.NFC)
                 .replace('～', '~')
                 .replace('〜', '~')

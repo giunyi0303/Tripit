@@ -199,3 +199,13 @@
 
 /* 매물 규칙 태그 */
 .course-item-tags { display: block; color: #8a6d55; font-size: .78rem; }
+
+/* 말로 코스 고치기 */
+.course-edit { margin: 0 0 12px; }
+.course-edit label { display: block; margin-bottom: 4px; color: #5c4b3d; font-size: .9rem; font-weight: 650; }
+.course-edit div { display: flex; gap: 6px; }
+.course-edit input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid #ded6cf; border-radius: 8px; font: inherit; }
+.course-edit input:focus-visible { outline: 2px solid #ad471e; outline-offset: 1px; }
+.course-edit button { flex: none; padding: 8px 14px; border: 0; border-radius: 8px; background: #a53f1a; color: white; font: inherit; cursor: pointer; }
+.course-edit button:disabled { opacity: .5; cursor: not-allowed; }
+.course-edit p { margin: 6px 0 0; font-size: .88rem; word-break: keep-all; }
