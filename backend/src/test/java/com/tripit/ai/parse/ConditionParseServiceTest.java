@@ -333,7 +333,7 @@ class ConditionParseServiceTest {
         assertThat(result.conditions().budget()).isEqualTo(290_000);
     }
 
-    private static final String DISLIKE = "12월 26일부터 1박 2일 강릉 둘이 30만원, 등산은 싫고 아이랑 여유롭게";
+    private static final String DISLIKE = "12월 26일부터 1박 2일 강릉 둘이 30만원, 등산은 싫고 부모님 모시고 여유롭게";
 
     @Test
     void parse_v3는_희망사항_필드를_받고_반영_못_하는_말을_돌려준다() {
@@ -341,7 +341,7 @@ class ConditionParseServiceTest {
         String json = """
                 {"startDate":"2026-12-26","endDate":"2026-12-27","people":2,"budget":300000,"region":"GANGNEUNG",
                  "productTypes":[],"preferences":[],"flexibleDays":0,"avoid":["산"],"pace":"RELAXED","fixedFields":[],
-                 "unsupported":["아이 동반"],"missingFields":[]}""";
+                 "unsupported":["부모님 동반"],"missingFields":[]}""";
         ParseResult result = service(r -> ok(json)).parse(DISLIKE, null);
 
         assertThat(requests.get(0).systemPrompt()).contains("\"avoid\"").contains("\"unsupported\"");
@@ -349,7 +349,7 @@ class ConditionParseServiceTest {
         assertThat(result.conditions().avoid()).containsExactly("산");
         assertThat(result.conditions().preferences()).isEmpty();
         assertThat(result.conditions().pace()).isEqualTo("RELAXED");
-        assertThat(result.unsupported()).containsExactly("아이 동반");
+        assertThat(result.unsupported()).containsExactly("부모님 동반");
     }
 
     @Test
@@ -361,7 +361,7 @@ class ConditionParseServiceTest {
         assertThat(result.fallback()).isTrue();
         assertThat(result.conditions().avoid()).containsExactly("산");
         assertThat(result.conditions().preferences()).doesNotContain("산");
-        assertThat(result.unsupported()).containsExactly("아이 동반");
+        assertThat(result.unsupported()).containsExactly("부모님 동반");
     }
 
     @Test
@@ -417,7 +417,7 @@ class ConditionParseServiceTest {
                 "12월 26일부터 1박 2일 강릉 15명 30만원",                 // 허용 범위를 벗어남
                 "12월 26일부터 1박 2일 강릉 2명 30만원 등산은 싫어",        // 싫다는 취향
                 "12월 26일부터 1박 2일 강릉 2명 30만원 여유롭게",           // 일정 밀도
-                "12월 26일부터 1박 2일 강릉 2명 30만원 아이랑"};            // 반영하지 못하는 희망사항
+                "12월 26일부터 1박 2일 강릉 2명 30만원 부모님 모시고"};      // 반영하지 못하는 희망사항
         for (String sentence : uncertain) {
             llmCalls.set(0);
             service(r -> ok(VALID_JSON)).parse(sentence, 1L);

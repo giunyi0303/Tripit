@@ -3,6 +3,7 @@ package com.tripit.course.dto;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.tripit.condition.ProductType;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 코스에 들어간 양도 상품. version은 구매 직전 재검증용 (노션 9장).
@@ -31,6 +32,19 @@ public record CourseItemDto(
         int capacity,
         String thumbnailUrl,
         double lat,
-        double lng
+        double lng,
+        List<String> tags
 ) {
+
+    public CourseItemDto {
+        tags = tags == null ? List.of() : List.copyOf(tags);
+    }
+
+    /** 태그 없이 만든다. */
+    public CourseItemDto(Long productId, int version, ProductType type, String title, LocalDateTime startAt,
+                         LocalDateTime endAt, int price, int originPrice, int dayNo, int seq, Integer travelMinutesFromPrev,
+                         boolean travelMinutesEstimated, int capacity, String thumbnailUrl, double lat, double lng) {
+        this(productId, version, type, title, startAt, endAt, price, originPrice, dayNo, seq, travelMinutesFromPrev,
+                travelMinutesEstimated, capacity, thumbnailUrl, lat, lng, null);
+    }
 }

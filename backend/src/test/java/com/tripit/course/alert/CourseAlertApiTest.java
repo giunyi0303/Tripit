@@ -64,6 +64,7 @@ class CourseAlertApiTest {
         jdbc.update("DELETE FROM course_alert_runs");
         jdbc.update("DELETE FROM notifications");
         jdbc.update("DELETE FROM courses");
+        jdbc.update("DELETE FROM product_tags");
         jdbc.update("DELETE FROM products");
     }
 
@@ -104,6 +105,9 @@ class CourseAlertApiTest {
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
                 assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM course_alert_runs", Integer.class)).isEqualTo(2));
         assertThat(notifications("seller")).isZero();
+        // 매물을 등록하면 제목으로 규칙 태그를 붙인다
+        assertThat(jdbc.queryForList("SELECT t.tags FROM product_tags t JOIN products p ON p.id = t.product_id ORDER BY p.id",
+                String.class)).containsExactly("바다", "바다");
 
         mvc.perform(get("/api/notifications").with(user("waiter")))
                 .andExpect(status().isOk())

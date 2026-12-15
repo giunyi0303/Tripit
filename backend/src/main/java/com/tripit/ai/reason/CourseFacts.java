@@ -70,7 +70,7 @@ public record CourseFacts(
     }
 
     private static boolean contains(CourseDto course, String tag, PreferenceTagRegistry preferenceTags) {
-        return course.items().stream().anyMatch(i -> preferenceTags.matches(tag, i.title()))
+        return course.items().stream().anyMatch(i -> i.tags().contains(tag) || preferenceTags.matches(tag, i.title()))
                 || course.fillers().stream().anyMatch(f -> preferenceTags.matches(tag, f.title())
                         || "맛집".equals(tag) && "RESTAURANT".equals(f.contentType()));
     }

@@ -4,7 +4,7 @@ export const regions = {
   DAEGU: '대구', GWANGJU: '광주', ULSAN: '울산', SEJONG: '세종', GYEONGGI: '경기', GANGWON: '강원',
   CHUNGBUK: '충북', CHUNGNAM: '충남', GYEONGBUK: '경북', GYEONGNAM: '경남', JEONBUK: '전북', JEONNAM: '전남',
 };
-export const preferenceTags = ['바다', '산', '맛집', '카페', '온천', '야경', '캠핑', '힐링', '역사', '쇼핑', '축제'];
+export const preferenceTags = ['바다', '산', '맛집', '카페', '온천', '야경', '캠핑', '힐링', '역사', '쇼핑', '축제', '실내', '아이랑'];
 export const productTypes = { STAY: '숙박권', EXPERIENCE: '체험권', TICKET: '이용권' };
 // 먼저 보여줄 지역. 나머지는 더 보기로 펼친다.
 export const mainRegions = ['GANGNEUNG', 'BUSAN', 'JEJU', 'SEOUL'];

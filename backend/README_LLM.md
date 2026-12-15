@@ -31,6 +31,7 @@
 [전체 README](../README.md)의 순서(`mysql-dev.sql`, `mysql-planned-features.sql`, `mysql-demo-seed.sql`)대로 DB를 만든 뒤 아래를 더 한다. 프론트엔드와 백엔드에 새 패키지를 추가하지 않았으므로 원래대로 `npm install`과 Gradle 빌드만 하면 된다.
 
 1. 코스 알림 테이블: `mysql -u root -p --default-character-set=utf8mb4 < backend/db/mysql-course-alerts.sql` ([코스 알림](#코스-알림))
+1. 매물 태그 테이블: `mysql -u root -p --default-character-set=utf8mb4 < backend/db/mysql-product-tags.sql` ([매물 규칙 태그](#매물-규칙-태그)). 없어도 추천은 되고, 그때마다 제목으로 계산한다
 2. 시연용 매물(선택): `backend/db/mysql-course-seed.sql`, `backend/db/mysql-demo-photos.sql` ([시연용 매물](#시연용-매물))
 3. 키(선택): `backend/.env`에 GMS·카카오·TourAPI 키와 `TRIPIT_DEV_IDS`, `frontend/.env.local`에 `VITE_KAKAO_MAP_KEY` ([키 설정](#키-설정)). `.env.example` 그대로(`LLM_PROVIDER=mock`)면 키 없이 뜨고 LLM 대신 모의 응답을 쓴다. 키가 없으면 이동시간은 직선거리로 추정하고, 주변 장소는 비우고, 지도 자리에는 안내 문구가 나온다. `LLM_PROVIDER=openai`로 바꾸면 GMS 키가 꼭 있어야 한다.
 
@@ -124,6 +125,7 @@
 | 탐색 과정 보기 (개발자) | 구현, MySQL 확인 |
 | 사용일 임박 가산점 | 구현, 가중치별 비교 측정 |
 | 대안 제안 (무엇을 바꾸면 코스가 더 나오는지) | 구현, MySQL 확인. LLM을 부르지 않음 |
+| 매물 규칙 태그 (실내, 아이랑 등) | 구현, MySQL 확인. LLM을 부르지 않음 |
 | 희망사항 (싫은 것, 일정 밀도, 고정 조건, 반영 못 하는 말 안내) | 구현, 규칙 파서와 모의 LLM으로 확인. `parse_v3`는 GMS 측정 전이라 아직 `parse_v2` 사용 |
 | Vue 화면 (`#/courses`, `#/courses/saved`, `#/courses/alerts`, 헤더 종 아이콘) | 연결 |
 
@@ -330,7 +332,7 @@ DELETE p FROM products p JOIN members m ON m.id = p.seller_id WHERE m.login_id I
 | `pace` | "여유롭게", "이동 적게" → `RELAXED`, "알차게" → `PACKED` | `RELAXED`는 하루 체험 1개, 이동 감점 2배. `PACKED`는 하루 체험 3개, 목표 매물 수 4개 |
 | `fixedFields` | "날짜는 고정이야" → `["dates"]` | 코스가 없을 때 그 조건은 넓히지 않는다 |
 
-"아이랑", "강아지 데리고", "실내 위주로", "부모님 모시고"처럼 지금 매물 정보로 확인할 수 없는 말은 조건에 넣지 않는다. 대신 `parse` 응답의 `unsupported`에 담아 화면에 "‘아이 동반’은 아직 매물 정보로 확인할 수 없어서 추천에 반영하지 못했어요"라고 알린다. 못 알아들은 척하지 않고, 알아들었지만 반영하지 못한다고 말하는 것이다.
+"강아지 데리고", "부모님 모시고", "사람 많은 곳은 싫어"처럼 지금 매물 정보로 확인할 수 없는 말은 조건에 넣지 않는다. 대신 `parse` 응답의 `unsupported`에 담아 화면에 "‘반려동물 동반’은 아직 매물 정보로 확인할 수 없어서 추천에 반영하지 못했어요"라고 알린다. 못 알아들은 척하지 않고, 알아들었지만 반영하지 못한다고 말하는 것이다. "아이랑"과 "실내 위주로"는 [매물 규칙 태그](#매물-규칙-태그)로 확인할 수 있어 선호 `아이랑`, `실내`로 받는다.
 
 - **규칙 파서**: 취향 키워드 바로 뒤에 `싫`·`질렸`·`별로`·`빼고`·`말고`·`피하`가 오면 `avoid`로 넣는다(`PreferenceTagRegistry.split`). 일정 밀도, 고정 조건, 반영하지 못하는 말도 정해 둔 표현으로 찾는다.
 - **LLM**: `prompts/parse_v3.txt`와 `schema/parse-output-v3.schema.json`에 네 칸(`avoid`, `pace`, `fixedFields`, `unsupported`)을 더했다. 스키마는 프롬프트 버전으로 고르므로 `parse_v1`, `parse_v2`는 전과 같다.
@@ -402,7 +404,7 @@ DB의 UTC 시각은 조회할 때 한국 시간으로 바꿔 계산한다.
 | 밤 커버율 | 0.20 | 숙박으로 채운 밤의 비율 |
 | 낮 일정 커버율 | 0.20 | 체험·이용권이 있는 날의 비율 |
 | 구성 적정도 | 0.15 | 매물 수가 3개에 가까울수록 높음 |
-| 선호 일치 | 0.10 | 선호 태그와 제목이 맞는 매물의 비율 |
+| 선호 일치 | 0.10 | 선호 태그와 맞는 매물의 비율. [매물 규칙 태그](#매물-규칙-태그)나 제목으로 맞춘다 |
 | 예산 여유 | 0.05 | 남은 예산의 비율 |
 | 이동 부담 | -0.20 | 하루 평균 이동시간 |
 | 다양성 감점 | -0.30 | 먼저 고른 코스와 겹치는 매물의 비율 |
@@ -415,6 +417,17 @@ DB의 UTC 시각은 조회할 때 한국 시간으로 바꿔 계산한다.
 ### 조건 완화
 
 코스가 없으면 날짜 ±1일, 가까운 지역, 예산 +10% 순으로 조건을 누적해 넓힌다. 사용자가 정하지 않은 조건과 바꾸면 안 된다고 한 조건(`fixedFields`)은 넓히지 않는다. 적용한 단계는 응답의 `relaxed`에 담기고 화면에도 표시된다.
+
+### 매물 규칙 태그
+
+매물에는 설명 없이 제목만 있어서, 전에는 선호 태그를 제목 글자로만 맞췄다. "아쿠아리움"은 실내인데 제목에 "실내"가 없고, "서핑"은 바다인데 "바다"가 없어 놓쳤다. 지금은 매물마다 제목으로 규칙 태그를 붙여 `product_tags`에 남기고, 선호·빼고 싶은 것을 이 태그로 맞춘다.
+
+- 규칙은 `data/product-tag-rules.json`이다. 태그 이름은 문장을 읽는 `data/preference-tags.json`과 같고, 키워드는 매물 제목에 맞췄다. 예: `아쿠아리움` → `실내`, `아이랑` / `서핑`·`요트`·`오션` → `바다` / `숲길`·`트레킹` → `산` / `글램핑` → `캠핑`. "부산"의 "산"처럼 지명에 든 글자로 붙지 않게 `산` 자체는 키워드로 쓰지 않는다.
+- 선호 태그에 `실내`와 `아이랑`을 더했다. "아이랑", "아기 데리고", "실내 위주로", "비 와도"를 이 태그로 읽는다. 반려동물은 시연용 매물에 단서가 없어 태그로 만들지 않고 계속 [반영하지 못하는 말](#희망사항-싫은-것-일정-바꾸면-안-되는-조건)로 안내한다.
+- 서버를 켤 때 태그가 없거나 규칙 번호(`version`)가 다른 매물을, 매물을 등록할 때 새 매물을 태그한다(`ProductTagService`). 판매자가 제목을 고치면 다음에 서버를 켤 때까지 예전 태그가 남는다.
+- 추천 후보를 읽을 때 태그를 채운다. 테이블이 없거나 아직 태그하지 않은 매물은 규칙으로 바로 계산하므로 SQL을 실행하지 않아도 추천은 같다.
+- 매물이 태그와 맞거나 제목에 취향 키워드가 있으면 맞는 것으로 본다. 점수의 선호 일치, 빼고 싶은 것 거르기, 추천 이유의 사실 대조에 같이 쓴다. 코스 화면의 매물 아래에 `#실내 #아이랑`처럼 보여준다.
+- 시연용 매물 223건 중 204건에 태그가 붙었다(바다 90, 실내 52, 아이랑 27). LLM을 쓰지 않는다.
 
 ### 대안 제안 (무엇을 바꾸면 코스가 더 나오는지)
 
@@ -718,7 +731,7 @@ cd backend
 
 ### 희망사항 읽기
 
-`eval/wish_cases.jsonl`의 40문장이다. 싫은 취향 8, 일정 밀도 9, 고정 조건 6, 반영하지 못하는 말 15문장에 희망사항이 없는 문장 4개를 섞었고(한 문장에 여러 개가 있기도 하다), 정답은 실행 전에 정했다. `--tripit.eval.targets=wish`로 재며 규칙 파서, `parse_v2`, `parse_v3`를 비교한다. LLM 버전마다 [보정](#희망사항-싫은-것-일정-바꾸면-안-되는-조건)을 한 줄 더 보여주는데, 같은 답으로 계산하므로 LLM을 더 부르지 않는다(LLM 80회).
+`eval/wish_cases.jsonl`의 40문장이다. 싫은 취향 8, 일정 밀도 9, 고정 조건 6, 반영하지 못하는 말 10, 아이·실내 5문장에 희망사항이 없는 문장 4개를 섞었고(한 문장에 여러 개가 있기도 하다). 아이·실내는 처음에 반영하지 못하는 말이었는데 [매물 규칙 태그](#매물-규칙-태그)를 만든 뒤 선호로 정답을 바꿨다, 정답은 실행 전에 정했다. `--tripit.eval.targets=wish`로 재며 규칙 파서, `parse_v2`, `parse_v3`를 비교한다. LLM 버전마다 [보정](#희망사항-싫은-것-일정-바꾸면-안-되는-조건)을 한 줄 더 보여주는데, 같은 답으로 계산하므로 LLM을 더 부르지 않는다(LLM 80회).
 
 | 항목 | 규칙 파서 |
 | --- | ---: |
@@ -762,13 +775,14 @@ cd backend
 | `external` | 카카오모빌리티, 카카오 로컬(장소 검색), TourAPI 호출 |
 | `course/saved` | 코스 저장·조회·삭제 |
 | `course/tradeoff` | 대안 제안 (조건을 하나씩 바꿔 코스가 더 나오는지 확인) |
+| `course/tag` | 매물 규칙 태그 (제목으로 태그를 붙여 `product_tags`에 저장) |
 | `course/alert`, `notification` | 코스 알림, 헤더 알림 조회와 읽음 처리 |
 | `eval` | 변환 정확도, 추천 품질, 사용일 임박 가산점, LLM 실패 상황 측정. `eval` 프로필로 실행할 때만 동작 |
 | `region`, `condition` | 지역 목록, 여행 조건, 선호 태그 |
 | `common/cache`, `common/config` | 캐시 구현과 설정, `tripit.*` 설정값 등록, 호출 기록용 비동기 스레드, 기준 시각(한국 시간) |
 | `common/error` | 코스 API 전용 오류 응답. 회원·매물 API에는 적용되지 않는다 |
 
-프롬프트·스키마·지역 데이터는 `src/main/resources`의 `prompts`, `schema`, `data`에 있고, SQL은 `mappers`의 `CourseProductMapper.xml`(후보 조회), `SavedCourseMapper.xml`(코스 저장), `AiCallLogMapper.xml`(호출 기록), `EvalMapper.xml`(측정 결과), `CourseAlertMapper.xml`·`NotificationMapper.xml`(코스 알림)에 있다. 평가 문장은 `eval`에 한 줄에 하나씩 있다. `parse_cases.jsonl`은 새 문장, `strategy_cases.jsonl`은 합치는 방식 비교, `retry_cases.jsonl`은 허용 범위를 벗어난 문장, `edit_cases.jsonl`은 이전 조건과 후속 문장, `wish_cases.jsonl`은 희망사항 문장이다. 화면은 `frontend/src`의 `CourseRecommend.vue`, `CourseTradeOffs.vue`, `SavedCourses.vue`, `CourseAlerts.vue`, `NotificationPanel.vue`, `SearchProcess.vue`, `CourseRecommend.css`, `courseOptions.js`다.
+프롬프트·스키마·지역 데이터는 `src/main/resources`의 `prompts`, `schema`, `data`에 있고, SQL은 `mappers`의 `CourseProductMapper.xml`(후보 조회), `SavedCourseMapper.xml`(코스 저장), `AiCallLogMapper.xml`(호출 기록), `EvalMapper.xml`(측정 결과), `CourseAlertMapper.xml`·`NotificationMapper.xml`(코스 알림), `ProductTagMapper.xml`(매물 태그)에 있다. 평가 문장은 `eval`에 한 줄에 하나씩 있다. `parse_cases.jsonl`은 새 문장, `strategy_cases.jsonl`은 합치는 방식 비교, `retry_cases.jsonl`은 허용 범위를 벗어난 문장, `edit_cases.jsonl`은 이전 조건과 후속 문장, `wish_cases.jsonl`은 희망사항 문장이다. 화면은 `frontend/src`의 `CourseRecommend.vue`, `CourseTradeOffs.vue`, `SavedCourses.vue`, `CourseAlerts.vue`, `NotificationPanel.vue`, `SearchProcess.vue`, `CourseRecommend.css`, `courseOptions.js`다.
 
 프롬프트를 고칠 때는 기존 파일을 덮어쓰지 않고 `parse_v3.txt`처럼 새 버전을 만든 뒤 `prompt-version`을 바꾼다. 버전이 호출 기록에 남아 결과를 비교할 수 있다.
 

@@ -103,12 +103,13 @@ public class RuleConditionParser implements ConditionParser {
             "예산\\s*(?:은|이)?\\s*(?:고정|꼭|반드시|빠듯|넘으면\\s*안|넘기면\\s*안|넘지\\s*않게|절대)|(?:넘으면|넘기면)\\s*안\\s*돼");
     private static final Pattern FIXED_REGION_WISH = Pattern.compile(
             "지역\\s*(?:은|이)?\\s*(?:고정|꼭|반드시)|다른\\s*(?:지역|데|곳)\\s*(?:은|는)?\\s*(?:싫|안\\s*돼|별로)");
-    /** 지금 엔진이 반영할 수 없는 희망사항. 알아들었지만 반영하지 못했다고 화면에 알린다 */
+    /**
+     * 지금 엔진이 반영할 수 없는 희망사항. 알아들었지만 반영하지 못했다고 화면에 알린다.
+     * 아이 동반과 실내는 매물 태그(아이랑, 실내)로 반영하므로 여기 없다.
+     */
     private static final List<Map.Entry<Pattern, String>> UNSUPPORTED = List.of(
             Map.entry(Pattern.compile("반려|강아지|애견|댕댕|고양이|펫"), "반려동물 동반"),
-            Map.entry(Pattern.compile("아이랑|아이와|아이들|아이\\s*(?:\\d|한|둘|셋|데리|동반)|아기|애들|애기|유아|키즈|어린이|초등"), "아이 동반"),
             Map.entry(Pattern.compile("부모님|어르신|할머니|할아버지|효도"), "부모님 동반"),
-            Map.entry(Pattern.compile("실내|비\\s*(?:와도|오면|올\\s*때)|우천"), "실내 위주"),
             Map.entry(Pattern.compile("조용|한적|사람\\s*(?:없|적|많지\\s*않)|북적"), "한적한 곳"),
             Map.entry(Pattern.compile("유모차|휠체어|거동"), "이동 편의"),
             Map.entry(Pattern.compile("주차"), "주차"),

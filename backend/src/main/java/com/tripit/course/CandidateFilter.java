@@ -2,6 +2,7 @@ package com.tripit.course;
 
 import com.tripit.course.product.CandidateQuery;
 import com.tripit.course.product.Product;
+import com.tripit.course.tag.ProductTagService;
 import com.tripit.course.product.CourseProductMapper;
 import com.tripit.course.product.ProductStatus;
 import com.tripit.course.product.RegionCandidateStat;
@@ -28,9 +29,11 @@ public class CandidateFilter {
     private final RegionRegistry regionRegistry;
     private final CourseProperties props;
     private final Clock clock;
+    private final ProductTagService productTags;
 
     public CandidateFilter(CourseProductMapper productMapper, RegionRegistry regionRegistry, CourseProperties props,
-                           Clock clock) {
+                           Clock clock, ProductTagService productTags) {
+        this.productTags = productTags;
         this.productMapper = productMapper;
         this.regionRegistry = regionRegistry;
         this.props = props;
@@ -73,6 +76,7 @@ public class CandidateFilter {
             p.setStartAt(toLocal(p.getStartAt()));
             p.setEndAt(toLocal(p.getEndAt()));
         }
+        productTags.fill(candidates);
         return candidates;
     }
 

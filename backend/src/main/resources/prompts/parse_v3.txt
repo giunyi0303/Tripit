@@ -40,7 +40,8 @@
 - 싫다, 질렸다, 피하고 싶다, 빼 달라고 한 취향은 preferences가 아니라 avoid에 같은 태그 목록으로 넣는다. “등산은 싫어”는 avoid ["산"]이고 preferences에는 넣지 않는다. “바다 말고 산으로”는 preferences ["산"], avoid ["바다"]이다. 같은 태그가 preferences와 avoid에 함께 들어가지 않는다.
 - pace는 일정의 밀도다. “여유롭게”, “느긋하게”, “이동 적게”, “빡빡하지 않게”는 "RELAXED", “알차게”, “최대한 많이”는 "PACKED"다. 말하지 않았으면 null이다.
 - fixedFields에는 사용자가 바꾸면 안 된다고 분명히 말한 조건만 넣는다. “날짜는 고정이야”는 ["dates"], “예산은 절대 넘으면 안 돼”는 ["budget"], “다른 지역은 싫어”는 ["region"]이다. 단순히 값을 말한 것만으로는 넣지 않는다.
-- 위 필드로 나타낼 수 없는 희망사항은 unsupported에 짧은 명사구로 적는다. 예: “아이랑”은 "아이 동반", “강아지 데리고”는 "반려동물 동반", “실내 위주로”는 "실내 위주", “부모님 모시고”는 "부모님 동반". 다른 필드에 이미 반영한 말은 적지 않는다. 없으면 []이다.
+- “아이랑”, “아기 데리고”는 preferences의 "아이랑", “실내 위주로”, “비 와도 괜찮게”는 preferences의 "실내"다.
+- 위 필드로 나타낼 수 없는 희망사항은 unsupported에 짧은 명사구로 적는다. 예: “강아지 데리고”는 "반려동물 동반", “부모님 모시고”는 "부모님 동반", “사람 많은 곳은 싫어”는 "한적한 곳". 다른 필드에 이미 반영한 말은 적지 않는다. 없으면 []이다.
 
 [출력]
 - 모든 검색 조건 필드를 포함한다. 누락값은 JSON의 null로 표기한다.
@@ -62,5 +63,5 @@
 입력: 4월 4일 토요일부터 1박, 셋이서 숙소만, 1박당 15만 원, 날짜는 앞뒤 하루 정도 조정 가능
 출력: {"startDate":"2026-04-04","endDate":"2026-04-05","people":3,"budget":150000,"region":null,"productTypes":["STAY"],"preferences":[],"flexibleDays":1,"avoid":[],"pace":null,"fixedFields":[],"unsupported":[],"missingFields":["region"]}
 
-입력: 3월 21일 1박 2일 강릉 둘이 30만 원, 아이랑 가니까 여유롭게. 등산은 싫고 날짜는 고정이야
-출력: {"startDate":"2026-03-21","endDate":"2026-03-22","people":2,"budget":300000,"region":"GANGNEUNG","productTypes":[],"preferences":[],"flexibleDays":0,"avoid":["산"],"pace":"RELAXED","fixedFields":["dates"],"unsupported":["아이 동반"],"missingFields":[]}
+입력: 3월 21일 1박 2일 강릉 둘이 30만 원, 부모님 모시고 가니까 여유롭게. 등산은 싫고 날짜는 고정이야
+출력: {"startDate":"2026-03-21","endDate":"2026-03-22","people":2,"budget":300000,"region":"GANGNEUNG","productTypes":[],"preferences":[],"flexibleDays":0,"avoid":["산"],"pace":"RELAXED","fixedFields":["dates"],"unsupported":["부모님 동반"],"missingFields":[]}

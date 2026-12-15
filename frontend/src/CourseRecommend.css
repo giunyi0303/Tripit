@@ -196,3 +196,6 @@
 @media (max-width: 600px) {
   .course-tradeoffs li, .course-tradeoffs button { width: 100%; }
 }
+
+/* 매물 규칙 태그 */
+.course-item-tags { display: block; color: #8a6d55; font-size: .78rem; }

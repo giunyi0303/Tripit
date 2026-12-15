@@ -132,3 +132,11 @@ CREATE TABLE IF NOT EXISTS course_alert_runs (
     elapsed_ms INT NOT NULL,
     created_at DATETIME(6) NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS product_tags (
+    product_id BIGINT NOT NULL PRIMARY KEY,
+    tags VARCHAR(300) NOT NULL,
+    rule_version INT NOT NULL,
+    tagged_at DATETIME(6) NOT NULL,
+    FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+);

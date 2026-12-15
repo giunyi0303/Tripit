@@ -794,6 +794,7 @@ onUnmounted(() => {
                         <span class="type">{{ entry.filler ? (entry.contentType === 'RESTAURANT' ? '주변 음식점' : '주변 관광지') : productTypes[entry.type] }}</span>
                         <b v-if="entry.filler">{{ entry.title }}</b>
                         <a v-else :href="`#/products/${entry.productId}`" target="_blank" rel="noopener" :aria-label="`${entry.title} 상세 보기 (새 창)`">{{ entry.title }}</a>
+                        <small v-if="!entry.filler && entry.tags?.length" class="course-item-tags">{{ entry.tags.map(tag => `#${tag}`).join(' ') }}</small>
                         <small v-if="entry.travelMinutesFromPrev != null" class="course-travel">{{ travelLabel(entry, index === 0) }}</small>
                       </div>
                     </div>

@@ -293,7 +293,7 @@ public class CourseRecommendService {
             return found;
         }
         return found.stream()
-                .filter(p -> spec.avoid().stream().noneMatch(tag -> preferenceTags.matches(tag, p.searchableText())))
+                .filter(p -> spec.avoid().stream().noneMatch(tag -> p.matches(tag, preferenceTags)))
                 .toList();
     }
 
@@ -462,7 +462,7 @@ public class CourseRecommendService {
             return Set.of();
         }
         return candidates.stream()
-                .filter(p -> preferences.stream().anyMatch(pref -> preferenceTags.matches(pref, p.searchableText())))
+                .filter(p -> preferences.stream().anyMatch(pref -> p.matches(pref, preferenceTags)))
                 .map(Product::getId)
                 .collect(Collectors.toUnmodifiableSet());
     }
@@ -520,7 +520,7 @@ public class CourseRecommendService {
                     start, engine.effectiveEnd(p), p.getTransferPrice(), p.getOriginPrice(),
                     dayNo(course, start), itemSeq[i],
                     itemTravel[i].minutes(), itemTravel[i].estimated(), p.getPeople(), p.getThumbnailUrl(),
-                    p.getLat(), p.getLng()));
+                    p.getLat(), p.getLng(), p.getTags()));
         }
         List<FillerDto> fillers = new ArrayList<>();
         for (int i = 0; i < fill.fills().size(); i++) {

@@ -55,8 +55,10 @@ class RuleConditionParserTest {
 
     @Test
     void 반영하지_못하는_희망사항() {
-        assertThat(RuleConditionParser.unsupported("아이랑 강아지 데리고 실내 위주로"))
-                .containsExactly("반려동물 동반", "아이 동반", "실내 위주");
+        assertThat(RuleConditionParser.unsupported("아이랑 강아지 데리고 실내 위주로 부모님도"))
+                .containsExactly("반려동물 동반", "부모님 동반");
+        // 아이 동반과 실내는 매물 태그로 반영한다
+        assertThat(parse("아이랑 실내 위주로").preferences()).containsExactly("실내", "아이랑");
         assertThat(RuleConditionParser.unsupported("부산 1박 2일 바다")).isEmpty();
     }
 
