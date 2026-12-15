@@ -142,6 +142,10 @@ class CourseApiIntegrationTest {
         mvc.perform(guestPost("/api/courses/replace")
                         .content("{\"requestId\": \"%s\", \"rank\": 1, \"productId\": %d}".formatted(requestId, productId)))
                 .andExpect(status().is(org.hamcrest.Matchers.oneOf(200, 404)));
+        mvc.perform(guestPost("/api/courses/tradeoffs").content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.currentCourses").value(3))
+                .andExpect(jsonPath("$.suggestions.length()").value(0));
         mvc.perform(guestPost("/api/courses").content("{\"requestId\": \"%s\", \"rank\": 1}".formatted(requestId)))
                 .andExpect(status().isUnauthorized());
         mvc.perform(MockMvcRequestBuilders.get("/api/courses/me")).andExpect(status().isUnauthorized());

@@ -16,6 +16,8 @@ import com.tripit.course.saved.SavedCourseDetail;
 import com.tripit.course.saved.SavedCourseIdResponse;
 import com.tripit.course.saved.SavedCourseService;
 import com.tripit.course.saved.SavedCourseSummary;
+import com.tripit.course.tradeoff.TradeOffAdvisor;
+import com.tripit.course.tradeoff.TradeOffResponse;
 import com.tripit.member.MemberLoginInfo;
 import com.tripit.member.MemberMapper;
 import jakarta.validation.Valid;
@@ -46,10 +48,12 @@ public class CourseController {
     private final ReasonService reasonService;
     private final SavedCourseService savedCourseService;
     private final MemberMapper memberMapper;
+    private final TradeOffAdvisor tradeOffAdvisor;
 
     public CourseController(ConditionParseService parseService, CourseRecommendService recommendService,
                             ReasonService reasonService, SavedCourseService savedCourseService,
-                            MemberMapper memberMapper) {
+                            MemberMapper memberMapper, TradeOffAdvisor tradeOffAdvisor) {
+        this.tradeOffAdvisor = tradeOffAdvisor;
         this.parseService = parseService;
         this.recommendService = recommendService;
         this.reasonService = reasonService;
@@ -67,6 +71,12 @@ public class CourseController {
     @PostMapping("/recommend")
     public RecommendResponse recommend(@Valid @RequestBody RecommendRequest request, Principal principal) {
         return recommendService.recommend(request.toConditions(), request.nights(), memberIdOrNull(principal));
+    }
+
+    /** 코스가 3개보다 적게 나오는 조건이면 하나씩 바꿔 보고 코스가 더 나오는 대안을 알려 준다. LLM은 부르지 않는다. */
+    @PostMapping("/tradeoffs")
+    public TradeOffResponse tradeOffs(@Valid @RequestBody RecommendRequest request, Principal principal) {
+        return tradeOffAdvisor.suggest(request, memberIdOrNull(principal));
     }
 
     /** 추천 코스에서 매물 하나만 다른 것으로 바꾼다. LLM은 부르지 않는다. */

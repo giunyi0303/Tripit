@@ -191,6 +191,22 @@ public class CourseRecommendService {
     }
 
     /**
+     * 조건 하나를 바꿔 보는 탐색 (대안 제안용). 조건 완화, 이동시간 검증, 주변 장소 채우기 없이 엔진이 고른 순서만 돌려준다.
+     * LLM과 외부 API를 부르지 않는다.
+     */
+    public List<CourseCandidate> probe(CourseConditions conditions, Integer nights, Long memberId) {
+        LocalDate today = LocalDate.now(clock);
+        if (!conditionValidator.validate(conditions, today).isEmpty()) {
+            return List.of();
+        }
+        SearchSpec spec = SearchSpec.from(conditions, nights, today, excludedSellerId(memberId));
+        if (spec.endDate().isBefore(spec.startDate())) {
+            return List.of();
+        }
+        return search(spec, today, false).ranked();
+    }
+
+    /**
      * 추천한 코스에서 매물 하나만 다른 것으로 바꾼다. 바꾼 결과를 보관하므로 이어서 저장하거나 또 바꿀 수 있다.
      *
      * @param excludedIds 이미 보여줘서 다시 나오면 안 되는 매물

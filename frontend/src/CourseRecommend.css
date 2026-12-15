@@ -182,3 +182,17 @@
 .course-alert-hits { margin: 0 0 12px; color: #39485a; font-size: 14px; }
 .course-actions .course-alert-search { display: inline-flex; align-items: center; padding: 8px 14px; border-radius: 10px; background: #a53f1a; color: white; font-weight: 700; text-decoration: none; }
 .course-alert-offer a, .course-notice a { color: #a53f1a; font-weight: 700; }
+
+/* 조건 하나를 바꾸면 코스가 더 나오는 대안 */
+.course-tradeoffs { flex-basis: 100%; margin: 10px 0 4px; padding: 12px 14px; border: 1px solid #ecd9c8; border-radius: 10px; background: #fffaf5; text-align: left; }
+.course-results-heading .course-tradeoffs { grid-column: 1 / -1; }
+.course-tradeoffs-title { word-break: keep-all; margin: 0 0 8px; color: #5c4b3d; font-size: .92rem; }
+.course-tradeoffs ul { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.course-tradeoffs button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 12px; border: 1px solid #d9b79c; border-radius: 8px; background: white; color: #3d3833; font: inherit; text-align: left; cursor: pointer; }
+.course-tradeoffs button:hover { border-color: #a53f1a; }
+.course-tradeoffs button:focus-visible { outline: 2px solid #ad471e; outline-offset: 2px; }
+.course-tradeoffs strong { color: #a53f1a; font-size: .95rem; }
+.course-tradeoffs span { color: #6f655c; font-size: .85rem; }
+@media (max-width: 600px) {
+  .course-tradeoffs li, .course-tradeoffs button { width: 100%; }
+}

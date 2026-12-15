@@ -123,6 +123,7 @@
 | 코스 알림 (조건에 맞는 매물이 올라오면 알림) | 구현, MySQL 확인. LLM을 부르지 않음 |
 | 탐색 과정 보기 (개발자) | 구현, MySQL 확인 |
 | 사용일 임박 가산점 | 구현, 가중치별 비교 측정 |
+| 대안 제안 (무엇을 바꾸면 코스가 더 나오는지) | 구현, MySQL 확인. LLM을 부르지 않음 |
 | 희망사항 (싫은 것, 일정 밀도, 고정 조건, 반영 못 하는 말 안내) | 구현, 규칙 파서와 모의 LLM으로 확인. `parse_v3`는 GMS 측정 전이라 아직 `parse_v2` 사용 |
 | Vue 화면 (`#/courses`, `#/courses/saved`, `#/courses/alerts`, 헤더 종 아이콘) | 연결 |
 
@@ -149,12 +150,13 @@
 
 ## API
 
-문장 변환(`parse`), 추천(`recommend`), 매물 바꾸기(`replace`), 추천 이유(`reasons`)는 로그인하지 않아도 쓸 수 있다. 코스 저장, 저장한 코스 조회와 삭제, 코스 알림과 알림 조회는 로그인이 필요하고, 하지 않으면 `401`이다. 비회원 요청도 CSRF 토큰은 필요하다. 오류는 `{ "code": "...", "message": "...", "fieldErrors": [] }` 형식이며 입력 오류는 `400 INVALID_REQUEST`다.
+문장 변환(`parse`), 추천(`recommend`), 매물 바꾸기(`replace`), 추천 이유(`reasons`), 대안 제안(`tradeoffs`)은 로그인하지 않아도 쓸 수 있다. 코스 저장, 저장한 코스 조회와 삭제, 코스 알림과 알림 조회는 로그인이 필요하고, 하지 않으면 `401`이다. 비회원 요청도 CSRF 토큰은 필요하다. 오류는 `{ "code": "...", "message": "...", "fieldErrors": [] }` 형식이며 입력 오류는 `400 INVALID_REQUEST`다.
 
 | 메서드와 경로 | 요청 본문 | 성공 응답 |
 | --- | --- | --- |
 | `POST /api/courses/parse` | `sentence` (500자 이하), `previousConditions` (선택) | `200`, `conditions`, `missingFields`, `nights`, `fallback`, `promptVersion`, `unsupported` |
 | `POST /api/courses/recommend` | 아래 조건 | `200`, `requestId`, `courses`, `fallback`, `relaxed`, `nextAction` |
+| `POST /api/courses/tradeoffs` | `recommend`와 같은 조건 | `200`, `currentCourses`, `suggestions` (`kind`, `label`, `request`, `courseCount`, `lowestPrice`), `probes` |
 | `POST /api/courses/reasons` | `requestId` | `200`, `requestId`, `promptVersion`, `reasons` (`rank`, `text`, `reasonSource`) |
 | `POST /api/courses` | `requestId`, `rank` | `201`, `id` |
 | `GET /api/courses/me` | 없음 | `200`, 코스 배열 (`id`, `title`, `startDate`, `endDate`, `people`, `totalPrice`, `itemCount`, `changedItemCount`, `savedAt`) |
@@ -413,6 +415,25 @@ DB의 UTC 시각은 조회할 때 한국 시간으로 바꿔 계산한다.
 ### 조건 완화
 
 코스가 없으면 날짜 ±1일, 가까운 지역, 예산 +10% 순으로 조건을 누적해 넓힌다. 사용자가 정하지 않은 조건과 바꾸면 안 된다고 한 조건(`fixedFields`)은 넓히지 않는다. 적용한 단계는 응답의 `relaxed`에 담기고 화면에도 표시된다.
+
+### 대안 제안 (무엇을 바꾸면 코스가 더 나오는지)
+
+코스가 3개보다 적게 나오면 화면이 `tradeoffs`를 따로 부른다. 조건을 하나씩 바꿔 엔진을 다시 돌리고, 코스가 더 나오는 대안을 버튼으로 보여준다. 누르면 그 조건으로 다시 추천받는다(`TradeOffAdvisor`).
+
+| 종류 | 바꿔 보는 값 (적게 바꾸는 것부터, 코스가 늘면 멈춤) | 화면 문구 예 |
+| --- | --- | --- |
+| 날짜 | 하루 늦추기, 하루 당기기, 이틀, 사흘 (지난 날짜 제외) | 하루 늦추면 (12/19~12/20) |
+| 기간 | 하루 짧게 | 하루 짧게 당일로 다녀오면 |
+| 지역 | 이웃 지역 각각 | 강원으로 바꾸면 |
+| 예산 | +10%, +20%, +30%, +50% (만 원 단위 올림) | 예산을 6만 원 늘리면 (36만 원) |
+| 일정 밀도 | 여유롭게·알차게 → 보통 | 일정을 '보통'으로 하면 |
+| 빼고 싶은 것 | 모두 풀기 | '산 빼고'를 풀면 |
+
+- 지금 조건 그대로(완화 없이) 나오는 코스 수보다 많이 나오는 대안만 보여준다. 많이 나오는 순, 같으면 위 표 순서로 3개까지다.
+- 사용자가 정하지 않은 조건과 [고정한 조건](#희망사항-싫은-것-일정-바꾸면-안-되는-조건)(`fixedFields`)은 바꾸지 않는다. 인원은 바꾸자고 하지 않는다.
+- 자동 [조건 완화](#조건-완화)는 정해진 순서로 넓혀서 코스를 보여주고, 대안 제안은 무엇을 양보하면 무엇을 얻는지 보여주고 고르게 한다. 완화로 코스가 나왔어도 대안은 원래 조건 기준으로 찾는다.
+- 이동시간 검증과 주변 장소 채우기 없이 조합 엔진만 다시 돌리고, LLM과 외부 API는 부르지 않는다. 확인은 3초까지만 한다. 시연용 매물에서 5~10번 탐색에 0.1~0.7초 걸렸다.
+- 대안을 찾지 못하거나 요청이 실패하면 아무것도 보여주지 않는다. 코스가 없을 때는 원래 안내 문구를 보여준다.
 
 ### 이동시간 표시
 
@@ -740,13 +761,14 @@ cd backend
 | `course/travel`, `course/filler`, `course/cache` | 이동시간 검증, 주변 장소, 추천 캐시 |
 | `external` | 카카오모빌리티, 카카오 로컬(장소 검색), TourAPI 호출 |
 | `course/saved` | 코스 저장·조회·삭제 |
+| `course/tradeoff` | 대안 제안 (조건을 하나씩 바꿔 코스가 더 나오는지 확인) |
 | `course/alert`, `notification` | 코스 알림, 헤더 알림 조회와 읽음 처리 |
 | `eval` | 변환 정확도, 추천 품질, 사용일 임박 가산점, LLM 실패 상황 측정. `eval` 프로필로 실행할 때만 동작 |
 | `region`, `condition` | 지역 목록, 여행 조건, 선호 태그 |
 | `common/cache`, `common/config` | 캐시 구현과 설정, `tripit.*` 설정값 등록, 호출 기록용 비동기 스레드, 기준 시각(한국 시간) |
 | `common/error` | 코스 API 전용 오류 응답. 회원·매물 API에는 적용되지 않는다 |
 
-프롬프트·스키마·지역 데이터는 `src/main/resources`의 `prompts`, `schema`, `data`에 있고, SQL은 `mappers`의 `CourseProductMapper.xml`(후보 조회), `SavedCourseMapper.xml`(코스 저장), `AiCallLogMapper.xml`(호출 기록), `EvalMapper.xml`(측정 결과), `CourseAlertMapper.xml`·`NotificationMapper.xml`(코스 알림)에 있다. 평가 문장은 `eval`에 한 줄에 하나씩 있다. `parse_cases.jsonl`은 새 문장, `strategy_cases.jsonl`은 합치는 방식 비교, `retry_cases.jsonl`은 허용 범위를 벗어난 문장, `edit_cases.jsonl`은 이전 조건과 후속 문장, `wish_cases.jsonl`은 희망사항 문장이다. 화면은 `frontend/src`의 `CourseRecommend.vue`, `SavedCourses.vue`, `CourseAlerts.vue`, `NotificationPanel.vue`, `SearchProcess.vue`, `CourseRecommend.css`, `courseOptions.js`다.
+프롬프트·스키마·지역 데이터는 `src/main/resources`의 `prompts`, `schema`, `data`에 있고, SQL은 `mappers`의 `CourseProductMapper.xml`(후보 조회), `SavedCourseMapper.xml`(코스 저장), `AiCallLogMapper.xml`(호출 기록), `EvalMapper.xml`(측정 결과), `CourseAlertMapper.xml`·`NotificationMapper.xml`(코스 알림)에 있다. 평가 문장은 `eval`에 한 줄에 하나씩 있다. `parse_cases.jsonl`은 새 문장, `strategy_cases.jsonl`은 합치는 방식 비교, `retry_cases.jsonl`은 허용 범위를 벗어난 문장, `edit_cases.jsonl`은 이전 조건과 후속 문장, `wish_cases.jsonl`은 희망사항 문장이다. 화면은 `frontend/src`의 `CourseRecommend.vue`, `CourseTradeOffs.vue`, `SavedCourses.vue`, `CourseAlerts.vue`, `NotificationPanel.vue`, `SearchProcess.vue`, `CourseRecommend.css`, `courseOptions.js`다.
 
 프롬프트를 고칠 때는 기존 파일을 덮어쓰지 않고 `parse_v3.txt`처럼 새 버전을 만든 뒤 `prompt-version`을 바꾼다. 버전이 호출 기록에 남아 결과를 비교할 수 있다.
 
@@ -774,7 +796,7 @@ Java, Spring Boot, MyBatis, Vue 버전과 기존 DB 테이블 구조는 바꾸�
 | `ProductService` | 매물을 등록한 뒤 코스 알림용 `ProductRegisteredEvent`를 냄 (3줄) |
 | `frontend/src/TripHeader.vue` | 종 아이콘 패널의 "준비 중" 문구 대신 `NotificationPanel.vue`, 안 읽은 수 표시 |
 | `frontend/src/SellListing.vue` | 이용 장소 입력(`LocationPicker.vue`) 연결 |
-| `SecurityConfig.java` | 코스 추천 API 4개를 로그인 없이 허용 (저장은 그대로 로그인 필요) |
+| `SecurityConfig.java` | 코스 추천 API 5개(`parse`, `recommend`, `replace`, `reasons`, `tradeoffs`)를 로그인 없이 허용 (저장은 그대로 로그인 필요) |
 | `frontend/src/ListingHome.vue` | 가격을 `27,000 대한민국 원` 대신 `27,000원`으로 표시, 사진 출처 한 줄 |
 | `frontend/src/ProductDetail.vue` | 관광공사 사진이면 사진 위에 출처 표시 |
 

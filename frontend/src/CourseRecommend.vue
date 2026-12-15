@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import SearchProcess from './SearchProcess.vue';
+import CourseTradeOffs from './CourseTradeOffs.vue';
 import { budgets, changedFields, fieldLabels, fixableFields, mainRegions, paces, preferenceTags, productTypes, regions, relaxedLabels, travelLabel, tripLength, tripLengths } from './courseOptions.js';
 import { discountPercent } from './productPrice.js';
 import { isTourPhoto, tourPhotoCredit } from './photoCredit.js';
@@ -63,6 +64,8 @@ const parsing = ref(false);
 const parseFeedback = ref('');
 // 문장에서 알아들었지만 추천에 반영하지 못한 희망사항 ("아이 동반" 등)
 const unsupported = ref([]);
+// 코스가 적게 나왔을 때 조건 하나를 바꾸면 더 나오는 대안
+const tradeOffs = ref(null);
 function wishesOf(conditions) {
   return {
     avoid: [...(conditions.avoid ?? [])], pace: conditions.pace ?? '', fixedFields: [...(conditions.fixedFields ?? [])],
@@ -227,6 +230,7 @@ async function recommend() {
   randomResult.value = !summary.value;
   feedback.value = '';
   result.value = null;
+  tradeOffs.value = null;
   reasons.value = {};
   reasonStatus.value = 'idle';
   saveStatus.value = {};
@@ -248,6 +252,7 @@ async function recommend() {
     if (signal.aborted) return;
     result.value = data;
     if (data.courses.length) void loadReasons(data.requestId, signal);
+    if (!randomResult.value && data.courses.length < 3) void loadTradeOffs(lastRequest, signal);
     await nextTick();
     resultHeading.value?.focus();
   } catch {
@@ -255,6 +260,33 @@ async function recommend() {
   } finally {
     searching.value = false;
   }
+}
+
+// 대안은 코스를 먼저 보여준 뒤 찾는다. 실패해도 코스에는 영향이 없어 조용히 넘어간다.
+async function loadTradeOffs(request, signal) {
+  try {
+    const response = await postJson('/api/courses/tradeoffs', request, signal);
+    if (!response.ok || signal.aborted) return;
+    const data = await response.json();
+    if (!signal.aborted && data.suggestions.length) tradeOffs.value = data;
+  } catch {
+    // 대안 없이 그대로 둔다
+  }
+}
+
+function applyTradeOff(option) {
+  const request = option.request;
+  form.value = {
+    startDate: request.startDate ?? '', endDate: request.endDate ?? '',
+    nights: request.nights ?? '', people: request.people ?? '', budget: request.budget ?? '',
+    region: request.region ?? '', productTypes: [...(request.productTypes ?? [])],
+    preferences: [...(request.preferences ?? [])], flexibleDays: request.flexibleDays ?? 0,
+    ...wishesOf(request),
+  };
+  picksDates.value = Boolean(request.startDate || request.endDate);
+  parseFeedback.value = `‘${option.label}’ 대안으로 다시 찾았어요.`;
+  asked.value = [];
+  void recommend();
 }
 
 // 추천 이유는 오래 걸릴 수 있어 코스를 먼저 보여준 뒤 채운다.
@@ -640,7 +672,8 @@ onUnmounted(() => {
         </div>
         <div v-else-if="!result.courses.length" class="market-panel market-empty">
           <h2 ref="resultHeading" tabindex="-1">조건에 맞는 코스가 없어요</h2>
-          <p>날짜나 지역, 예산을 비우거나 바꿔 다시 찾아보세요.</p>
+          <CourseTradeOffs v-if="tradeOffs" :trade-offs="tradeOffs" @apply="applyTradeOff" />
+          <p v-else>날짜나 지역, 예산을 비우거나 바꿔 다시 찾아보세요.</p>
           <div class="course-alert-offer">
             <template v-if="alertStatus === 'saved'">
               <p>알림을 만들었어요. 이 조건으로 코스를 만들 수 있는 매물이 올라오면 위의 종 아이콘으로 알려 드릴게요.</p>
@@ -667,6 +700,7 @@ onUnmounted(() => {
                 <span v-if="alertStatus && !['saving', 'saved'].includes(alertStatus)" class="signup-error">{{ alertStatus }}</span>
               </template>
             </p>
+            <CourseTradeOffs v-if="tradeOffs" :trade-offs="tradeOffs" @apply="applyTradeOff" />
           </div>
 
           <nav v-if="view === 'one' && result.courses.length > 1" class="course-pager" aria-label="추천 코스 넘기기">
