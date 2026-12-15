@@ -69,6 +69,9 @@ const parseFeedback = ref('');
 const unsupported = ref([]);
 // 코스가 적게 나왔을 때 조건 하나를 바꾸면 더 나오는 대안
 const tradeOffs = ref(null);
+// 매물 상세에서 "이 매물로 여행 코스 만들기"로 들어오면 그 매물을 모든 코스에 넣는다
+const anchor = ref(null);
+const anchorError = ref('');
 // 말로 코스 고치기 ("2번 코스에서 숙소만 더 싼 걸로")
 const courseEdit = reactive({ sentence: '', busy: false, message: '', error: '' });
 function wishesOf(conditions) {
@@ -254,17 +257,20 @@ async function recommend() {
   replaceError.value = {};
   shownIds = {};
   lastRequest = { ...conditionsOf(form.value), nights: form.value.nights === '' ? null : form.value.nights };
+  const request = { ...lastRequest, anchorProductId: anchor.value?.productId ?? null };
   try {
-    const response = await postJson('/api/courses/recommend', lastRequest, signal);
+    const response = await postJson('/api/courses/recommend', request, signal);
     if (!response.ok) {
-      feedback.value = failureMessage(response.status);
+      // 중심 매물과 맞지 않는 조건이면 서버가 무엇이 안 맞는지 알려 준다
+      const error = anchor.value && [400, 404].includes(response.status) ? await response.json().catch(() => ({})) : {};
+      feedback.value = error.message ?? failureMessage(response.status);
       return;
     }
     const data = await response.json();
     if (signal.aborted) return;
     result.value = data;
     if (data.courses.length) void loadReasons(data.requestId, signal);
-    if (!randomResult.value && data.courses.length < 3) void loadTradeOffs(lastRequest, signal);
+    if (!randomResult.value && !anchor.value && data.courses.length < 3) void loadTradeOffs(lastRequest, signal);
     await nextTick();
     resultHeading.value?.focus();
   } catch {
@@ -561,15 +567,54 @@ async function openAlertFromHash() {
   }
 }
 
-onMounted(() => {
-  window.addEventListener('hashchange', openAlertFromHash);
+// #/courses?product=번호로 들어오면 그 매물의 지역과 날짜를 채우고, 문장은 사용자가 이어서 말한다.
+async function openAnchorFromHash() {
+  const id = window.location.hash.match(/^#\/courses\?product=([1-9][0-9]*)$/)?.[1];
+  if (!id) return;
+  history.replaceState(null, '', '#/courses');
+  anchorError.value = '';
+  try {
+    const response = await postJson('/api/courses/anchor', { productId: Number(id) });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      anchorError.value = data.message ?? '이 매물을 불러오지 못했어요.';
+      return;
+    }
+    anchor.value = data;
+    controller.abort();
+    result.value = null;
+    tradeOffs.value = null;
+    form.value = { ...emptyForm(), region: data.region, startDate: data.startDate, endDate: data.endDate };
+    picksDates.value = true;
+    unsupported.value = [];
+    asked.value = [];
+    sentence.value = '';
+    parseFeedback.value = '';
+  } catch {
+    anchorError.value = '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.';
+  }
+}
+
+function dropAnchor() {
+  anchor.value = null;
+  result.value = null;
+  tradeOffs.value = null;
+}
+
+function openFromHash() {
   void openAlertFromHash();
+  void openAnchorFromHash();
+}
+
+onMounted(() => {
+  window.addEventListener('hashchange', openFromHash);
+  openFromHash();
 });
 watch(() => props.signedInAs, () => void openAlertFromHash());
 
 onUnmounted(() => {
   controller.abort();
-  window.removeEventListener('hashchange', openAlertFromHash);
+  window.removeEventListener('hashchange', openFromHash);
 });
 </script>
 
@@ -589,10 +634,17 @@ onUnmounted(() => {
     <div class="market-split course-split">
       <section class="market-panel course-panel">
         <h2>어떤 여행을 찾으세요?</h2>
+        <div v-if="anchor" class="course-anchor" role="note">
+          <p><span>이 매물을 넣은 코스를 만들어요</span>
+            <b>{{ anchor.title }}</b>
+            {{ productTypes[anchor.type] }} · {{ won.format(anchor.price) }}원 · {{ anchor.startDate }}{{ anchor.endDate !== anchor.startDate ? ` ~ ${anchor.endDate}` : '' }} · {{ anchor.people }}명까지</p>
+          <button type="button" class="course-link" :disabled="searching" @click="dropAnchor">빼고 찾기</button>
+        </div>
+        <p v-if="anchorError" class="signup-error" role="alert">{{ anchorError }}</p>
         <form class="course-sentence" @submit.prevent="parseSentence">
           <label>{{ editing ? '이어서 고치기' : '말로 찾기' }}
             <textarea v-model="sentence" rows="2" maxlength="500" @keydown.enter.exact="submitOnEnter"
-                      :placeholder="editing ? '예: 예산은 40만 원으로 하고 하루 더 있을래' : '예: 다음 주 금요일부터 1박 2일, 둘이서 30만 원으로 강릉 바다'"></textarea>
+                      :placeholder="anchor ? '예: 이 숙소 포함해서 둘이 총 20만 원, 야경도 보고 싶어' : editing ? '예: 예산은 40만 원으로 하고 하루 더 있을래' : '예: 다음 주 금요일부터 1박 2일, 둘이서 30만 원으로 강릉 바다'"></textarea>
           </label>
           <div v-if="!editing" class="course-examples" role="group" aria-label="예시 문장">
             <button v-for="example in examples" :key="example" type="button" :disabled="parsing || searching" @click="sentence = example">{{ example }}</button>
@@ -744,7 +796,7 @@ onUnmounted(() => {
           <h2 ref="resultHeading" tabindex="-1">조건에 맞는 코스가 없어요</h2>
           <CourseTradeOffs v-if="tradeOffs" :trade-offs="tradeOffs" @apply="applyTradeOff" />
           <p v-else>날짜나 지역, 예산을 비우거나 바꿔 다시 찾아보세요.</p>
-          <div class="course-alert-offer">
+          <div v-if="!anchor" class="course-alert-offer">
             <template v-if="alertStatus === 'saved'">
               <p>알림을 만들었어요. 이 조건으로 코스를 만들 수 있는 매물이 올라오면 위의 종 아이콘으로 알려 드릴게요.</p>
               <a href="#/courses/alerts">코스 알림 보기</a>
@@ -764,7 +816,7 @@ onUnmounted(() => {
                     @click="view = view === 'compare' ? 'one' : 'compare'">{{ view === 'compare' ? '하나씩 보기' : `${result.courses.length}개 비교하기` }}</button>
             <p v-if="alertNotice" class="course-notice course-alert-notice">{{ alertNotice }}</p>
             <p v-if="relaxed.length" class="course-notice">조건에 딱 맞는 코스가 없어 {{ relaxed.join(', ') }}.
-              <template v-if="canSave">
+              <template v-if="canSave && !anchor">
                 <span v-if="alertStatus === 'saved'"> 딱 맞는 코스가 생기면 알려 드릴게요. <a href="#/courses/alerts">코스 알림 보기</a></span>
                 <button v-else type="button" class="course-link" :disabled="alertStatus === 'saving'" @click="createAlert">딱 맞는 코스가 생기면 알림 받기</button>
                 <span v-if="alertStatus && !['saving', 'saved'].includes(alertStatus)" class="signup-error">{{ alertStatus }}</span>
@@ -875,13 +927,14 @@ onUnmounted(() => {
                         <span class="type">{{ entry.filler ? (entry.contentType === 'RESTAURANT' ? '주변 음식점' : '주변 관광지') : productTypes[entry.type] }}</span>
                         <b v-if="entry.filler">{{ entry.title }}</b>
                         <a v-else :href="`#/products/${entry.productId}`" target="_blank" rel="noopener" :aria-label="`${entry.title} 상세 보기 (새 창)`">{{ entry.title }}</a>
+                        <small v-if="!entry.filler && entry.productId === anchor?.productId" class="course-anchor-tag">중심 매물</small>
                         <small v-if="!entry.filler && entry.tags?.length" class="course-item-tags">{{ entry.tags.map(tag => `#${tag}`).join(' ') }}</small>
                         <small v-if="entry.travelMinutesFromPrev != null" class="course-travel">{{ travelLabel(entry, index === 0) }}</small>
                       </div>
                     </div>
                     <div v-if="!entry.filler" class="course-price">
                       <span>{{ won.format(entry.price) }}원</span>
-                      <button type="button" class="course-replace" :aria-label="`${entry.title} 다른 매물로 바꾸기`"
+                      <button v-if="entry.productId !== anchor?.productId" type="button" class="course-replace" :aria-label="`${entry.title} 다른 매물로 바꾸기`"
                               :disabled="replacingId !== null || reasonStatus === 'loading' || saveStatus[course.rank] === 'saving'"
                               @click="replaceItem(course.rank, entry.productId)">{{ replacingId === entry.productId ? '찾는 중…' : '바꾸기' }}</button>
                     </div>

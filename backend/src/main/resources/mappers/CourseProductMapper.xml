@@ -56,6 +56,22 @@
         WHERE seller_id = #{sellerId} AND status = #{status} AND sale_ends_at &gt; #{now}
     </select>
 
+    <!-- 추천에 쓸 수 있는 판매 중 매물을 id로 (중심 매물, 저장 코스 복구용) -->
+    <select id="findSellable" resultType="com.tripit.course.product.Product">
+        SELECT id, type, title, region AS region_code, status, version,
+        usage_start_at AS start_at, usage_end_at AS end_at,
+        latitude AS lat, longitude AS lng, capacity AS people, thumbnail_url,
+        <include refid="originPrice"/> AS origin_price, price AS transfer_price
+        FROM products
+        WHERE status = #{status}
+        AND sale_ends_at &gt; #{now}
+        AND region IS NOT NULL AND latitude IS NOT NULL AND longitude IS NOT NULL
+        AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        <if test="excludedSellerId != null">AND (seller_id IS NULL OR seller_id &lt;&gt; #{excludedSellerId})</if>
+        ORDER BY id
+    </select>
+
     <select id="findSellableVersions" resultType="com.tripit.course.product.Product">
         SELECT id, version
         FROM products

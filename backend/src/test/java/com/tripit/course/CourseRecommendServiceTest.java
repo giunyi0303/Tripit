@@ -5,6 +5,7 @@ import static com.tripit.support.TestFixtures.stay;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -13,6 +14,7 @@ import static org.mockito.Mockito.when;
 
 import com.tripit.ai.parse.ConditionValidator;
 import com.tripit.common.error.InvalidRequestException;
+import com.tripit.common.error.NotFoundException;
 import com.tripit.condition.CourseConditions;
 import com.tripit.condition.ProductType;
 import com.tripit.course.cache.RecommendResultStore;
@@ -156,6 +158,42 @@ class CourseRecommendServiceTest {
                 assertThat(course.items()).extracting(CourseItemDto::productId).doesNotContain(surf.getId()));
         assertThat(required.courses()).isNotEmpty().allSatisfy(course ->
                 assertThat(course.items()).extracting(CourseItemDto::productId).contains(surf.getId()));
+    }
+
+    @Test
+    void 중심_매물은_모든_코스에_들어가고_지역과_날짜는_그_매물로_정한다() {
+        Product cheapHotel = stay(DAY1.atTime(15, 0), DAY2.atTime(11, 0), 50_000, 150_000);
+        Product oceanView = stay(DAY1.atTime(15, 0), DAY2.atTime(11, 0), 92_000, 160_000);
+        Product night = activity(DAY1.atTime(19, 0), DAY1.atTime(21, 0), 20_000, 30_000);
+        Product museum = activity(DAY2.atTime(12, 0), DAY2.atTime(14, 0), 15_000, 30_000);
+        stubFilter(Map.of("GANGNEUNG", List.of(cheapHotel, oceanView, night, museum)), List.of());
+        when(filter.findSellable(eq(List.of(oceanView.getId())), any())).thenReturn(List.of(oceanView));
+
+        // 지역과 날짜를 말하지 않고 "둘이 20만 원"만
+        CourseConditions said = new CourseConditions(null, null, 2, 200_000, null, List.of(), List.of(), 0);
+        RecommendResponse response = service.recommend(said, null, null, oceanView.getId());
+
+        assertThat(response.courses()).isNotEmpty().allSatisfy(course ->
+                assertThat(course.items()).extracting(CourseItemDto::productId).contains(oceanView.getId()));
+        assertThat(response.courses()).allSatisfy(course -> assertThat(course.totalPrice()).isLessThanOrEqualTo(200_000));
+        CourseConditions used = store.findSession(response.requestId()).orElseThrow().conditions();
+        assertThat(used.region()).isEqualTo("GANGNEUNG");
+        assertThat(used.startDate()).isEqualTo(DAY1);
+        assertThat(used.endDate()).isEqualTo(DAY2);
+        assertThat(used.fixedFields()).contains("dates", "region");
+
+        CourseDto first = response.courses().get(0);
+        assertThatThrownBy(() -> service.replaceItem(response.requestId(), first.rank(), oceanView.getId(), Set.of(), null))
+                .isInstanceOf(InvalidRequestException.class).hasMessageContaining("중심 매물");
+    }
+
+    @Test
+    void 쓸_수_없는_중심_매물이면_알린다() {
+        stubFilter(Map.of(), List.of());
+        when(filter.findSellable(any(), any())).thenReturn(List.of());
+
+        assertThatThrownBy(() -> service.recommend(conditions(null, 200_000), null, null, 999L))
+                .isInstanceOf(NotFoundException.class);
     }
 
     @Test

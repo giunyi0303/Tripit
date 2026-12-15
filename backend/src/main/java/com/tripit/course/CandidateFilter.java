@@ -91,6 +91,20 @@ public class CandidateFilter {
         return candidates;
     }
 
+    /** 추천에 쓸 수 있는(판매 중, 위치 있음) 매물을 id로. excludedSellerId가 올린 매물은 뺀다. */
+    public List<Product> findSellable(java.util.Collection<Long> ids, Long excludedSellerId) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        List<Product> found = productMapper.findSellable(ids, ProductStatus.ON_SALE, nowUtc(), excludedSellerId);
+        for (Product p : found) {
+            p.setStartAt(toLocal(p.getStartAt()));
+            p.setEndAt(toLocal(p.getEndAt()));
+        }
+        productTags.fill(found);
+        return found;
+    }
+
     /** 조건을 걸기 전, 위치가 있어 추천에 쓸 수 있는 판매 중 매물 수 (탐색 과정 보기용). */
     public int countOnSale() {
         return productMapper.countOnSale(ProductStatus.ON_SALE, nowUtc());

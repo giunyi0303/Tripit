@@ -5,7 +5,10 @@ import com.tripit.ai.parse.ParseResult;
 import com.tripit.ai.reason.ReasonService;
 import com.tripit.ai.reason.ReasonsRequest;
 import com.tripit.ai.reason.ReasonsResponse;
+import com.tripit.course.dto.AnchorRequest;
+import com.tripit.course.dto.AnchorResponse;
 import com.tripit.course.dto.ParseRequest;
+import com.tripit.course.product.Product;
 import com.tripit.course.dto.RecommendRequest;
 import com.tripit.course.dto.CourseDto;
 import com.tripit.course.dto.RecommendResponse;
@@ -75,7 +78,16 @@ public class CourseController {
     /** 조건 → 코스 최대 3개. 조건은 모두 선택이고, 하나도 없으면 무작위로 추천한다. */
     @PostMapping("/recommend")
     public RecommendResponse recommend(@Valid @RequestBody RecommendRequest request, Principal principal) {
-        return recommendService.recommend(request.toConditions(), request.nights(), memberIdOrNull(principal));
+        return recommendService.recommend(request.toConditions(), request.nights(), memberIdOrNull(principal),
+                request.anchorProductId());
+    }
+
+    /** 매물 하나를 중심으로 코스를 만들기 전에 그 매물을 쓸 수 있는지 확인하고 기본 지역과 날짜를 알려 준다. */
+    @PostMapping("/anchor")
+    public AnchorResponse anchor(@Valid @RequestBody AnchorRequest request, Principal principal) {
+        Product p = recommendService.anchorProduct(request.productId(), memberIdOrNull(principal));
+        return new AnchorResponse(p.getId(), p.getTitle(), p.getType(), p.getRegionCode(), p.getTransferPrice(),
+                p.getOriginPrice(), p.getPeople(), p.getStartAt(), p.getEndAt(), AnchorTrip.firstDay(p), AnchorTrip.lastDay(p));
     }
 
     /** 코스가 3개보다 적게 나오는 조건이면 하나씩 바꿔 보고 코스가 더 나오는 대안을 알려 준다. LLM은 부르지 않는다. */

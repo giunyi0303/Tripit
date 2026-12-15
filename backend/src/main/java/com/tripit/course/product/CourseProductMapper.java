@@ -22,6 +22,9 @@ public interface CourseProductMapper {
     int countSellable(@Param("sellerId") long sellerId, @Param("status") String status, @Param("now") LocalDateTime now);
 
     /** 지금도 살 수 있는 매물의 id와 version만 조회한다. 캐시한 추천이 유효한지 확인할 때 쓴다. */
+    List<Product> findSellable(@Param("ids") Collection<Long> ids, @Param("status") String status,
+                               @Param("now") LocalDateTime now, @Param("excludedSellerId") Long excludedSellerId);
+
     List<Product> findSellableVersions(@Param("ids") Collection<Long> ids, @Param("status") String status,
                                        @Param("now") LocalDateTime now);
 }

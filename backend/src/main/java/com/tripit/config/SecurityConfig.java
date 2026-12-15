@@ -29,7 +29,7 @@ public class SecurityConfig {
                         // 코스 추천은 로그인 없이도 쓸 수 있다. 코스 저장과 저장한 코스는 로그인이 필요하다
                         .requestMatchers(HttpMethod.POST, "/api/courses/parse", "/api/courses/recommend",
                                 "/api/courses/replace", "/api/courses/reasons", "/api/courses/tradeoffs",
-                                "/api/courses/edit")
+                                "/api/courses/edit", "/api/courses/anchor")
                         .permitAll()
                         .anyRequest().authenticated()
                 )

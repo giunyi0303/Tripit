@@ -109,25 +109,37 @@ public class CourseRecommendService {
      * @param memberId 이 회원이 올린 매물은 추천하지 않는다
      */
     public RecommendResponse recommend(CourseConditions conditions, Integer nights, Long memberId) {
+        return recommend(conditions, nights, memberId, null);
+    }
+
+    /**
+     * @param anchorProductId 코스에 꼭 넣을 중심 매물. 그 매물의 지역과 날짜로 여행을 정한다 ({@link AnchorTrip})
+     */
+    public RecommendResponse recommend(CourseConditions conditions, Integer nights, Long memberId, Long anchorProductId) {
         long started = System.nanoTime();
         LocalDate today = LocalDate.now(clock);
+        if (anchorProductId != null) {
+            conditions = AnchorTrip.conditions(conditions, nights, anchorProduct(anchorProductId, memberId));
+            nights = null;
+        }
         validate(conditions, today);
         boolean random = conditions.nothingChosen() && nights == null;
         String requestId = "rec-" + today.format(REQUEST_DATE) + "-" + UUID.randomUUID().toString().substring(0, 8);
 
         Long excludedSellerId = excludedSellerId(memberId);
-        SearchSpec spec = SearchSpec.from(conditions, nights, today, excludedSellerId);
+        SearchSpec spec = SearchSpec.from(conditions, nights, today, excludedSellerId).withAnchorProductId(anchorProductId);
         if (spec.endDate().isBefore(spec.startDate())) {
             throw new InvalidRequestException("endDate가 기준일(" + today + ")보다 과거");
         }
-        String cacheKey = conditionKey(today, conditions) + "|" + nights + (excludedSellerId == null ? "" : "|-" + excludedSellerId);
+        String cacheKey = conditionKey(today, conditions) + "|" + nights + (excludedSellerId == null ? "" : "|-" + excludedSellerId)
+                + (anchorProductId == null ? "" : "|@" + anchorProductId);
         // 그사이 팔리거나 수정된 매물이 있으면 캐시를 쓰지 않고 다시 탐색한다
         Optional<CachedRecommendation> cached = random ? Optional.empty() : store.findByConditions(cacheKey)
                 .filter(hit -> candidateFilter.isCurrent(hit.productVersions()));
         if (cached.isPresent()) {
             CachedRecommendation hit = cached.get();
             RecommendResponse response = new RecommendResponse(requestId, hit.courses(), false, hit.relaxed(), hit.nextAction());
-            store.saveSession(new RecommendSession(requestId, conditions, response));
+            store.saveSession(new RecommendSession(requestId, conditions, response, anchorProductId));
             reports.save(new SearchReport(requestId, LocalDateTime.now(clock), true, false, candidateFilter.countOnSale(),
                     List.of(), 0, 0, hit.courses().size(), 0, elapsedMs(started)));
             log.info("recommend requestId={} cacheHit=true courses={} totalMs={}", requestId, hit.courses().size(), elapsedMs(started));
@@ -178,7 +190,7 @@ public class CourseRecommendService {
             store.putByConditions(cacheKey, new CachedRecommendation(courses, relaxedOrNull, nextAction));
         }
         RecommendResponse response = new RecommendResponse(requestId, courses, fallback, relaxedOrNull, nextAction);
-        store.saveSession(new RecommendSession(requestId, conditions, response));
+        store.saveSession(new RecommendSession(requestId, conditions, response, anchorProductId));
         reports.save(new SearchReport(requestId, LocalDateTime.now(clock), false, random, candidateFilter.countOnSale(),
                 steps, outcome.ranked().size(), verification.rejectedCount(), courses.size(), verifyMs, elapsedMs(started)));
 
@@ -231,9 +243,13 @@ public class CourseRecommendService {
         if (!courseIds.contains(productId)) {
             throw new InvalidRequestException("코스에 없는 매물입니다.");
         }
+        if (Long.valueOf(productId).equals(session.anchorProductId())) {
+            throw new InvalidRequestException("코스의 중심 매물은 바꿀 수 없어요.");
+        }
 
         // 추천할 때 넓힌 조건까지 그대로 적용해야 지금 코스의 매물이 후보에 들어온다
-        SearchSpec spec = SearchSpec.from(session.conditions(), null, LocalDate.now(clock), excludedSellerId(memberId));
+        SearchSpec spec = SearchSpec.from(session.conditions(), null, LocalDate.now(clock), excludedSellerId(memberId))
+                .withAnchorProductId(session.anchorProductId());
         for (String relaxed : response.relaxed() == null ? List.<String>of() : response.relaxed()) {
             spec = Relaxation.valueOf(relaxed).apply(spec);
         }
@@ -243,7 +259,7 @@ public class CourseRecommendService {
                 .toList();
         EngineInput input = new EngineInput(course.startDate(), course.endDate(), spec.budget(), candidates,
                 !spec.preferences().isEmpty(), preferenceMatches(candidates, spec.preferences()), props.maxNodes(),
-                LocalDate.now(clock), tagGroups(candidates, spec.requiredActivities()), spec.allNights(),
+                LocalDate.now(clock), mustGroups(spec, candidates), spec.allNights(),
                 tagGroups(candidates, spec.preferences()));
         List<CourseCandidate> replaced = engineFor(spec.pace(), spec.travelStyle()).replace(input, courseIds, productId, excludedIds);
         if (replaced == null) {
@@ -261,7 +277,8 @@ public class CourseRecommendService {
 
         List<CourseDto> courses = response.courses().stream().map(c -> c.rank() == rank ? changed : c).toList();
         store.saveSession(new RecommendSession(requestId, session.conditions(), new RecommendResponse(requestId, courses,
-                response.fallback() || travel.failed() || fill.failed(), response.relaxed(), response.nextAction())));
+                response.fallback() || travel.failed() || fill.failed(), response.relaxed(), response.nextAction()),
+                session.anchorProductId()));
         return changed;
     }
 
@@ -306,6 +323,12 @@ public class CourseRecommendService {
      */
     private List<Product> candidates(SearchSpec spec, String region) {
         List<Product> found = new ArrayList<>(candidateFilter.findCandidates(spec, region));
+        Long anchorId = spec.anchorProductId();
+        if (anchorId != null && found.stream().noneMatch(p -> p.getId().equals(anchorId))) {
+            candidateFilter.findSellable(List.of(anchorId), spec.excludedSellerId()).stream()
+                    .filter(p -> p.getRegionCode().equals(region))
+                    .forEach(found::add);
+        }
         for (String activity : spec.requiredActivities()) {
             if (found.stream().noneMatch(p -> p.matches(activity, preferenceTags))) {
                 Set<Long> ids = found.stream().map(Product::getId).collect(Collectors.toSet());
@@ -317,8 +340,26 @@ public class CourseRecommendService {
             return found;
         }
         return found.stream()
-                .filter(p -> spec.avoid().stream().noneMatch(tag -> p.matches(tag, preferenceTags)))
+                .filter(p -> p.getId().equals(anchorId) || spec.avoid().stream().noneMatch(tag -> p.matches(tag, preferenceTags)))
                 .toList();
+    }
+
+    /** 코스가 꼭 담아야 하는 묶음: 꼭 할 활동마다 하나, 중심 매물이 있으면 그 매물. */
+    private List<Set<Long>> mustGroups(SearchSpec spec, List<Product> candidates) {
+        List<Set<Long>> groups = new ArrayList<>(tagGroups(candidates, spec.requiredActivities()));
+        if (spec.anchorProductId() != null) {
+            groups.add(Set.of(spec.anchorProductId()));
+        }
+        return groups;
+    }
+
+    /**
+     * 코스의 중심이 될 매물. 판매 중이고 위치가 있어야 하며, 자기가 올린 매물은 쓸 수 없다.
+     */
+    public Product anchorProduct(long productId, Long memberId) {
+        return candidateFilter.findSellable(List.of(productId), memberId).stream().findFirst()
+                .orElseThrow(() -> new NotFoundException("ANCHOR_UNAVAILABLE",
+                        "이 매물로는 코스를 만들 수 없어요. 판매가 끝났거나 내가 올린 매물이에요."));
     }
 
     /** 꼭 할 활동(또는 선호 태그)마다 그것과 맞는 후보 id. */
@@ -466,7 +507,7 @@ public class CourseRecommendService {
         for (Trip trip : trips) {
             EngineResult result = engineFor(spec.pace(), spec.travelStyle()).search(new EngineInput(trip.start(), trip.end(), spec.budget(), trip.candidates(),
                     !spec.preferences().isEmpty(), preferenceMatches(trip.candidates(), spec.preferences()), nodesPerRun,
-                    today, tagGroups(trip.candidates(), spec.requiredActivities()), spec.allNights(),
+                    today, mustGroups(spec, trip.candidates()), spec.allNights(),
                     tagGroups(trip.candidates(), spec.preferences())));
             all.addAll(result.courses());
             nodes += result.exploredNodes();
