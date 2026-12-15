@@ -183,7 +183,7 @@ public class CombinationEngine {
      * @param requiredMask 이 상품이 채우는 꼭 할 활동 (EngineInput.requiredGroups의 순서대로 비트)
      */
     private record Slot(Product product, boolean stay, int day, int nightCount, long nightMask,
-                        List<Interval> busy, boolean preferred, double urgency, int requiredMask) {
+                        List<Interval> busy, boolean preferred, double urgency, int requiredMask, int preferenceMask) {
     }
 
     private Slot toSlot(Product p, EngineInput input, int nights) {
@@ -192,6 +192,12 @@ public class CombinationEngine {
         for (int g = 0; g < input.requiredGroups().size() && g < 31; g++) {
             if (input.requiredGroups().get(g).contains(p.getId())) {
                 requiredMask |= 1 << g;
+            }
+        }
+        int preferenceMask = 0;
+        for (int g = 0; g < input.preferenceGroups().size() && g < 31; g++) {
+            if (input.preferenceGroups().get(g).contains(p.getId())) {
+                preferenceMask |= 1 << g;
             }
         }
         LocalDateTime start = effectiveStart(p);
@@ -219,14 +225,14 @@ public class CombinationEngine {
                 LocalTime from = k == 0 && start.toLocalTime().isAfter(props.eveningEnd()) ? start.toLocalTime() : props.eveningEnd();
                 busy.add(new Interval(night.atTime(from), night.plusDays(1).atTime(end.toLocalTime())));
             }
-            return new Slot(p, true, first, count, mask, busy, preferred, urgency, requiredMask);
+            return new Slot(p, true, first, count, mask, busy, preferred, urgency, requiredMask, preferenceMask);
         }
         int day = (int) ChronoUnit.DAYS.between(input.tripStart(), start.toLocalDate());
         LocalDateTime tripEndExclusive = input.tripEnd().plusDays(1).atStartOfDay();
         if (day < 0 || day > nights || end.isAfter(tripEndExclusive)) {
             return null;
         }
-        return new Slot(p, false, day, 0, 0, List.of(new Interval(start, end)), preferred, urgency, requiredMask);
+        return new Slot(p, false, day, 0, 0, List.of(new Interval(start, end)), preferred, urgency, requiredMask, preferenceMask);
     }
 
     /**
@@ -256,9 +262,12 @@ public class CombinationEngine {
         private double urgencySum;
         /** 꼭 할 활동마다 지금 코스에 담긴 상품 수 */
         private final int[] requiredHits;
+        /** 요청한 선호 태그마다 지금 코스에 담긴 맞는 상품 수 */
+        private final int[] preferenceHits;
 
         Search(EngineInput input, List<Slot> slots, int nights) {
             this.requiredHits = new int[Math.min(input.requiredGroups().size(), 31)];
+            this.preferenceHits = new int[Math.min(input.preferenceGroups().size(), 31)];
             this.input = input;
             this.slots = slots;
             this.nights = nights;
@@ -375,6 +384,7 @@ public class CombinationEngine {
         private void apply(Slot slot) {
             chosen.add(slot);
             countRequired(slot, 1);
+            countPreferences(slot, 1);
             urgencySum += slot.urgency();
             totalPrice += slot.product().getTransferPrice();
             totalOrigin += slot.product().getOriginPrice();
@@ -396,6 +406,7 @@ public class CombinationEngine {
         private void unapply(Slot slot) {
             chosen.remove(chosen.size() - 1);
             countRequired(slot, -1);
+            countPreferences(slot, -1);
             urgencySum -= slot.urgency();
             totalPrice -= slot.product().getTransferPrice();
             totalOrigin -= slot.product().getOriginPrice();
@@ -450,6 +461,28 @@ public class CombinationEngine {
             }
         }
 
+        private void countPreferences(Slot slot, int delta) {
+            for (int g = 0; g < preferenceHits.length; g++) {
+                if ((slot.preferenceMask() & (1 << g)) != 0) {
+                    preferenceHits[g] += delta;
+                }
+            }
+        }
+
+        /** 요청한 서로 다른 선호 태그 중 코스가 하나라도 채운 비율. 선호 묶음이 없으면 null */
+        private Double preferenceCoverage() {
+            if (preferenceHits.length == 0) {
+                return null;
+            }
+            int covered = 0;
+            for (int hits : preferenceHits) {
+                if (hits > 0) {
+                    covered++;
+                }
+            }
+            return (double) covered / preferenceHits.length;
+        }
+
         /** 꼭 할 활동을 모두 담았고, 모든 밤에 숙소가 필요하면 모든 밤을 채웠는지. */
         private boolean meetsMusts() {
             for (int hits : requiredHits) {
@@ -478,7 +511,7 @@ public class CombinationEngine {
             }
             CourseMetrics metrics = new CourseMetrics(totalPrice, totalOrigin, input.budget(), nights,
                     Long.bitCount(nightMask), days, activityDays, chosen.size(), travelMinutes / days, preferenceRatio,
-                    input.today() == null ? null : urgencySum / chosen.size());
+                    input.today() == null ? null : urgencySum / chosen.size(), preferenceCoverage());
             double score = scorer.score(metrics);
 
             if (top.size() >= props.topK() && score <= top.peek().score()) {

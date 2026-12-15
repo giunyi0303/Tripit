@@ -38,13 +38,22 @@ public class CourseScorer {
         }
         if (m.preferenceRatio() != null) {
             weightSum += w.preference();
-            weighted += w.preference() * clamp01(m.preferenceRatio());
+            weighted += w.preference() * preferenceFit(m);
         }
         double positive = weightSum == 0 ? 0 : weighted / weightSum * allPositiveWeights();
 
         double travelBurden = Math.min(1, m.avgDailyTravelMinutes() / w.maxDailyTravelMinutes());
         double urgency = m.urgencyRatio() == null ? 0 : w.urgency() * clamp01(m.urgencyRatio());
         return positive - w.travelPenalty() * travelBurden + urgency;
+    }
+
+    /** 선호 점수: 선호와 맞는 매물 비율과 취향 충족률을 preferenceCoverage 몫으로 섞는다. */
+    double preferenceFit(CourseMetrics m) {
+        double ratio = clamp01(m.preferenceRatio());
+        if (m.preferenceCoverage() == null) {
+            return ratio;
+        }
+        return (1 - w.preferenceCoverage()) * ratio + w.preferenceCoverage() * clamp01(m.preferenceCoverage());
     }
 
     /** 사용일까지 남은 날짜로 본 임박 정도. 오늘이면 1, urgencyDays일 이상 남으면 0. */

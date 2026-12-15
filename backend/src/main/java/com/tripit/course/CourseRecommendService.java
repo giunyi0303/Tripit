@@ -243,7 +243,8 @@ public class CourseRecommendService {
                 .toList();
         EngineInput input = new EngineInput(course.startDate(), course.endDate(), spec.budget(), candidates,
                 !spec.preferences().isEmpty(), preferenceMatches(candidates, spec.preferences()), props.maxNodes(),
-                LocalDate.now(clock), requiredGroups(candidates, spec.requiredActivities()), spec.allNights());
+                LocalDate.now(clock), tagGroups(candidates, spec.requiredActivities()), spec.allNights(),
+                tagGroups(candidates, spec.preferences()));
         List<CourseCandidate> replaced = engineFor(spec.pace(), spec.travelStyle()).replace(input, courseIds, productId, excludedIds);
         if (replaced == null) {
             throw new NotFoundException("COURSE_CHANGED", "코스의 매물이 바뀌었습니다. 다시 추천받아 주세요.");
@@ -320,8 +321,8 @@ public class CourseRecommendService {
                 .toList();
     }
 
-    /** 꼭 할 활동마다 그 활동인 후보 id. */
-    private List<Set<Long>> requiredGroups(List<Product> candidates, List<String> activities) {
+    /** 꼭 할 활동(또는 선호 태그)마다 그것과 맞는 후보 id. */
+    private List<Set<Long>> tagGroups(List<Product> candidates, List<String> activities) {
         return activities.stream()
                 .map(activity -> candidates.stream().filter(p -> p.matches(activity, preferenceTags))
                         .map(Product::getId).collect(Collectors.toSet()))
@@ -465,7 +466,8 @@ public class CourseRecommendService {
         for (Trip trip : trips) {
             EngineResult result = engineFor(spec.pace(), spec.travelStyle()).search(new EngineInput(trip.start(), trip.end(), spec.budget(), trip.candidates(),
                     !spec.preferences().isEmpty(), preferenceMatches(trip.candidates(), spec.preferences()), nodesPerRun,
-                    today, requiredGroups(trip.candidates(), spec.requiredActivities()), spec.allNights()));
+                    today, tagGroups(trip.candidates(), spec.requiredActivities()), spec.allNights(),
+                    tagGroups(trip.candidates(), spec.preferences())));
             all.addAll(result.courses());
             nodes += result.exploredNodes();
             truncated |= result.truncated();

@@ -106,6 +106,17 @@ class CourseScorerTest {
     }
 
     @Test
+    void 선호_점수는_매물_비율과_취향_충족률을_섞는다() {
+        CourseMetrics half = new CourseMetrics(100_000, 100_000, 200_000, 1, 1, 2, 1, 2, 0, 1.0, null, 0.5);
+        CourseMetrics unknown = new CourseMetrics(100_000, 100_000, 200_000, 1, 1, 2, 1, 2, 0, 1.0, null, null);
+
+        assertThat(scorer.preferenceFit(half)).isCloseTo(0.3 * 1.0 + 0.7 * 0.5, within(1e-9));
+        assertThat(scorer.preferenceFit(unknown)).isEqualTo(1.0); // 충족률을 모르면 매물 비율만
+        assertThat(new CourseScorer(CourseProperties.Score.defaults().withPreferenceCoverage(0)).preferenceFit(half))
+                .isEqualTo(1.0);
+    }
+
+    @Test
     void 여행_스타일마다_양의_가중치_합은_1이다() {
         for (String style : java.util.List.of("VALUE", "REST", "ACTIVE")) {
             CourseProperties.Score w = CourseProperties.Score.defaults().forStyle(style);

@@ -93,20 +93,22 @@ public record CourseProperties(
      */
     public record Score(double discount, double nightCoverage, double dayCoverage, double itemCount,
                         double budgetSlack, double preference, double travelPenalty, double diversityPenalty,
-                        double maxDailyTravelMinutes, int targetItemCount, double urgency, int urgencyDays) {
+                        double maxDailyTravelMinutes, int targetItemCount, double urgency, int urgencyDays,
+                        double preferenceCoverage) {
 
         public Score {
+            preferenceCoverage = Math.max(0, Math.min(1, preferenceCoverage));
             targetItemCount = targetItemCount <= 0 ? 3 : targetItemCount;
             urgencyDays = urgencyDays <= 0 ? 7 : urgencyDays;
         }
 
         public static Score defaults() {
-            return new Score(0.30, 0.20, 0.20, 0.15, 0.05, 0.10, 0.20, 0.30, 180, 3, 0, 7);
+            return new Score(0.30, 0.20, 0.20, 0.15, 0.05, 0.10, 0.20, 0.30, 180, 3, 0, 7, 0.7);
         }
 
         public Score withTravelAndItems(double newTravelPenalty, int newTargetItemCount) {
             return new Score(discount, nightCoverage, dayCoverage, itemCount, budgetSlack, preference, newTravelPenalty,
-                    diversityPenalty, maxDailyTravelMinutes, newTargetItemCount, urgency, urgencyDays);
+                    diversityPenalty, maxDailyTravelMinutes, newTargetItemCount, urgency, urgencyDays, preferenceCoverage);
         }
 
         /**
@@ -129,12 +131,22 @@ public record CourseProperties(
         private Score withWeights(double newDiscount, double newNightCoverage, double newDayCoverage, double newItemCount,
                                   double newBudgetSlack, double newPreference, double newTravelPenalty) {
             return new Score(newDiscount, newNightCoverage, newDayCoverage, newItemCount, newBudgetSlack, newPreference,
-                    newTravelPenalty, diversityPenalty, maxDailyTravelMinutes, targetItemCount, urgency, urgencyDays);
+                    newTravelPenalty, diversityPenalty, maxDailyTravelMinutes, targetItemCount, urgency, urgencyDays,
+                    preferenceCoverage);
         }
 
         public Score withUrgency(double weight) {
             return new Score(discount, nightCoverage, dayCoverage, itemCount, budgetSlack, preference, travelPenalty,
-                    diversityPenalty, maxDailyTravelMinutes, targetItemCount, weight, urgencyDays);
+                    diversityPenalty, maxDailyTravelMinutes, targetItemCount, weight, urgencyDays, preferenceCoverage);
+        }
+
+        /**
+         * 선호 점수 중 취향 충족률(요청한 서로 다른 선호 태그 중 코스가 채운 비율)의 몫. 나머지는 선호와 맞는 매물 비율이다.
+         * 0이면 매물 비율만 본다.
+         */
+        public Score withPreferenceCoverage(double share) {
+            return new Score(discount, nightCoverage, dayCoverage, itemCount, budgetSlack, preference, travelPenalty,
+                    diversityPenalty, maxDailyTravelMinutes, targetItemCount, urgency, urgencyDays, share);
         }
     }
 }
