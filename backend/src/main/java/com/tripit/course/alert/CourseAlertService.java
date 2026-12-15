@@ -233,6 +233,13 @@ public class CourseAlertService {
         if (r.stayPolicy() != null) {
             parts.add("매일 숙소");
         }
+        if (r.travelStyle() != null) {
+            parts.add(switch (r.travelStyle()) {
+                case CourseConditions.VALUE -> "가성비";
+                case CourseConditions.REST -> "휴양";
+                default -> "액티비티";
+            });
+        }
         return truncate(String.join(" · ", parts), 200);
     }
 

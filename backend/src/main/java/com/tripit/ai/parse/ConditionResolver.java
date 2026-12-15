@@ -85,7 +85,8 @@ public class ConditionResolver {
         return new CourseConditions(llm.startDate(), llm.endDate(), llm.people(), llm.budget(), llm.region(),
                 llm.productTypes(), preferences, llm.flexibleDays(), List.copyOf(avoid),
                 llm.pace() != null ? llm.pace() : rule.pace(), List.copyOf(fixed), List.copyOf(required),
-                llm.stayPolicy() != null ? llm.stayPolicy() : rule.stayPolicy());
+                llm.stayPolicy() != null ? llm.stayPolicy() : rule.stayPolicy(),
+                llm.travelStyle() != null ? llm.travelStyle() : rule.travelStyle());
     }
 
     public Resolution resolve(String sentence, LocalDate today, ParseStrategy strategy, Supplier<List<ParseAttempt>> llm) {

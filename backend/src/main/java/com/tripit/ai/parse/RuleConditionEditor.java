@@ -74,6 +74,7 @@ public class RuleConditionEditor {
         Integer people = people(values, previous.people());
         Tastes tastes = tastes(text, previous);
         String pace = RuleConditionParser.parsePace(text);
+        String style = RuleConditionParser.parseTravelStyle(text);
         Set<String> fixed = new LinkedHashSet<>(previous.fixedFields());
         fixed.addAll(RuleConditionParser.parseFixedFields(text));
         List<ProductType> types = productTypes(text, previous.productTypes());
@@ -90,7 +91,8 @@ public class RuleConditionEditor {
                 budget(values, people, moved.nights(), previous.budget()), region(text, previous.region()),
                 types, tastes.preferences(),
                 flexibleDays(values, previous.flexibleDays()),
-                tastes.avoid(), pace == null ? previous.pace() : pace, List.copyOf(fixed), tastes.required(), stayPolicy);
+                tastes.avoid(), pace == null ? previous.pace() : pace, List.copyOf(fixed), tastes.required(), stayPolicy,
+                style == null ? previous.travelStyle() : style);
         return clearInvalid(edited, today);
     }
 
@@ -237,7 +239,7 @@ public class RuleConditionEditor {
                 invalid.contains("flexibleDays") ? 0 : c.flexibleDays(),
                 invalid.contains("avoid") ? List.of() : c.avoid(), c.pace(), c.fixedFields(),
                 invalid.contains("requiredActivities") ? List.of() : c.requiredActivities(),
-                invalid.contains("stayPolicy") ? null : c.stayPolicy());
+                invalid.contains("stayPolicy") ? null : c.stayPolicy(), invalid.contains("travelStyle") ? null : c.travelStyle());
     }
 
     private static int days(String token) {

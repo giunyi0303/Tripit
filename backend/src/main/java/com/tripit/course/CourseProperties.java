@@ -57,6 +57,11 @@ public record CourseProperties(
         return this;
     }
 
+    /** 여행 스타일에 맞춘 점수 가중치. 스타일이 없으면 그대로. */
+    public CourseProperties forStyle(String style) {
+        return style == null ? this : withActivitiesAndScore(maxActivitiesPerDay, score.forStyle(style));
+    }
+
     private CourseProperties withActivitiesAndScore(int activities, Score newScore) {
         return new CourseProperties(candidateLimit, anyRegionTopN, maxNodes, topK, courseCount, maxTripNights, activities,
                 maxDailyDistanceKm, travelSpeedKmh, detourFactor, defaultCheckIn, defaultCheckOut, eveningEnd, resultCache,
@@ -102,6 +107,29 @@ public record CourseProperties(
         public Score withTravelAndItems(double newTravelPenalty, int newTargetItemCount) {
             return new Score(discount, nightCoverage, dayCoverage, itemCount, budgetSlack, preference, newTravelPenalty,
                     diversityPenalty, maxDailyTravelMinutes, newTargetItemCount, urgency, urgencyDays);
+        }
+
+        /**
+         * 여행 스타일별 가중치 (실험용 초기값). 양의 가중치 합은 1.0이고, 다양성 감점·임박 가산점·이동 상한은 그대로 둔다.
+         * <ul>
+         *   <li>VALUE(가성비): 할인율과 예산 여유를 크게 본다</li>
+         *   <li>REST(휴양): 숙박 충족과 취향을 크게 보고 이동 감점을 두 배로</li>
+         *   <li>ACTIVE(액티비티): 낮 일정 충족과 매물 수를 크게 보고 이동 감점을 줄인다</li>
+         * </ul>
+         */
+        public Score forStyle(String style) {
+            return switch (style) {
+                case CourseConditions.VALUE -> withWeights(0.35, 0.15, 0.10, 0.10, 0.20, 0.10, 0.15);
+                case CourseConditions.REST -> withWeights(0.10, 0.30, 0.05, 0.10, 0.15, 0.30, 0.40);
+                case CourseConditions.ACTIVE -> withWeights(0.15, 0.15, 0.30, 0.15, 0.05, 0.20, 0.10);
+                default -> this;
+            };
+        }
+
+        private Score withWeights(double newDiscount, double newNightCoverage, double newDayCoverage, double newItemCount,
+                                  double newBudgetSlack, double newPreference, double newTravelPenalty) {
+            return new Score(newDiscount, newNightCoverage, newDayCoverage, newItemCount, newBudgetSlack, newPreference,
+                    newTravelPenalty, diversityPenalty, maxDailyTravelMinutes, targetItemCount, urgency, urgencyDays);
         }
 
         public Score withUrgency(double weight) {

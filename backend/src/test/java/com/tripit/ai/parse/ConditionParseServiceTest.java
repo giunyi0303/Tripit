@@ -333,7 +333,7 @@ class ConditionParseServiceTest {
         assertThat(result.conditions().budget()).isEqualTo(290_000);
     }
 
-    private static final String DISLIKE = "12월 26일부터 1박 2일 강릉 둘이 30만원, 등산은 싫고 부모님 모시고 여유롭게";
+    private static final String DISLIKE = "12월 26일부터 1박 2일 강릉 둘이 30만원, 등산은 싫고 강아지 데리고 여유롭게";
 
     @Test
     void parse_v3는_희망사항_필드를_받고_반영_못_하는_말을_돌려준다() {
@@ -341,7 +341,7 @@ class ConditionParseServiceTest {
         String json = """
                 {"startDate":"2026-12-26","endDate":"2026-12-27","people":2,"budget":300000,"region":"GANGNEUNG",
                  "productTypes":[],"preferences":[],"flexibleDays":0,"avoid":["산"],"pace":"RELAXED","fixedFields":[],
-                 "unsupported":["부모님 동반"],"missingFields":[]}""";
+                 "unsupported":["반려동물 동반"],"missingFields":[]}""";
         ParseResult result = service(r -> ok(json)).parse(DISLIKE, null);
 
         assertThat(requests.get(0).systemPrompt()).contains("\"avoid\"").contains("\"unsupported\"");
@@ -349,7 +349,7 @@ class ConditionParseServiceTest {
         assertThat(result.conditions().avoid()).containsExactly("산");
         assertThat(result.conditions().preferences()).isEmpty();
         assertThat(result.conditions().pace()).isEqualTo("RELAXED");
-        assertThat(result.unsupported()).containsExactly("부모님 동반");
+        assertThat(result.unsupported()).containsExactly("반려동물 동반");
     }
 
     @Test
@@ -361,7 +361,7 @@ class ConditionParseServiceTest {
         assertThat(result.fallback()).isTrue();
         assertThat(result.conditions().avoid()).containsExactly("산");
         assertThat(result.conditions().preferences()).doesNotContain("산");
-        assertThat(result.unsupported()).containsExactly("부모님 동반");
+        assertThat(result.unsupported()).containsExactly("반려동물 동반");
     }
 
     @Test
@@ -397,7 +397,7 @@ class ConditionParseServiceTest {
         String json = """
                 {"startDate":"2026-12-18","endDate":"2026-12-19","people":2,"budget":300000,"region":"GANGNEUNG",
                  "productTypes":[],"preferences":["바다"],"flexibleDays":0,"avoid":["서핑"],"pace":null,"fixedFields":[],
-                 "unsupported":[],"requiredActivities":["요트"],"stayPolicy":"ALL_NIGHTS","missingFields":[]}""";
+                 "unsupported":[],"requiredActivities":["요트"],"stayPolicy":"ALL_NIGHTS","travelStyle":"ACTIVE","missingFields":[]}""";
         ParseResult result = service(r -> ok(json)).parse(MUSTS, null);
 
         assertThat(requests.get(0).systemPrompt()).contains("\"requiredActivities\"").contains("서핑, 요트");
@@ -406,6 +406,7 @@ class ConditionParseServiceTest {
         assertThat(result.conditions().avoid()).containsExactly("서핑");
         assertThat(result.conditions().requiredActivities()).containsExactly("요트");
         assertThat(result.conditions().stayPolicy()).isEqualTo(CourseConditions.ALL_NIGHTS);
+        assertThat(result.conditions().travelStyle()).isEqualTo(CourseConditions.ACTIVE);
     }
 
     @Test
@@ -428,7 +429,7 @@ class ConditionParseServiceTest {
         String json = """
                 {"startDate":"2026-12-18","endDate":"2026-12-19","people":2,"budget":300000,"region":"GANGNEUNG",
                  "productTypes":[],"preferences":["바다"],"flexibleDays":0,"avoid":[],"pace":null,"fixedFields":[],
-                 "unsupported":[],"requiredActivities":["스노클링"],"stayPolicy":null,"missingFields":[]}""";
+                 "unsupported":[],"requiredActivities":["스노클링"],"stayPolicy":null,"travelStyle":null,"missingFields":[]}""";
         ParseResult result = service(r -> ok(json)).parse("12월 18일부터 강릉 1박 2일 둘이 30만원, 스노클링은 꼭 할래", null);
 
         assertThat(result.conditions().requiredActivities()).isEmpty();
@@ -463,7 +464,8 @@ class ConditionParseServiceTest {
                 "12월 26일부터 1박 2일 강릉 15명 30만원",                 // 허용 범위를 벗어남
                 "12월 26일부터 1박 2일 강릉 2명 30만원 등산은 싫어",        // 싫다는 취향
                 "12월 26일부터 1박 2일 강릉 2명 30만원 여유롭게",           // 일정 밀도
-                "12월 26일부터 1박 2일 강릉 2명 30만원 부모님 모시고",       // 반영하지 못하는 희망사항
+                "12월 26일부터 1박 2일 강릉 2명 30만원 강아지 데리고",       // 반영하지 못하는 희망사항
+                "12월 26일부터 1박 2일 강릉 2명 30만원 부모님 모시고",       // 여행 스타일
                 "12월 26일부터 1박 2일 강릉 2명 30만원 서핑은 꼭 하고 싶어",  // 꼭 할 활동
                 "12월 26일부터 1박 2일 강릉 2명 30만원 숙소는 무조건 있어야 해", // 숙소 조건
                 "12월 26일부터 1박 2일 강릉 2명 30만원 숙소는 이미 예약했어"};  // 숙소 제외

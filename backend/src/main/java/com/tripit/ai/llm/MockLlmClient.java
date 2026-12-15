@@ -35,9 +35,10 @@ public class MockLlmClient implements LlmClient {
 
     /** 이 필드가 프롬프트의 출력 형식에 있으면 희망사항까지 답한다 (parse_v3부터) */
     private static final String WISH_FIELD = "\"avoid\"";
-    private static final List<String> WISH_FIELDS = List.of("avoid", "pace", "fixedFields", "requiredActivities", "stayPolicy");
+    private static final List<String> WISH_FIELDS =
+            List.of("avoid", "pace", "fixedFields", "requiredActivities", "stayPolicy", "travelStyle");
     /** parse_v4부터 있는 필드. 프롬프트의 출력 형식에 없으면 빼고 답한다 */
-    private static final List<String> MUST_FIELDS = List.of("requiredActivities", "stayPolicy");
+    private static final List<String> MUST_FIELDS = List.of("requiredActivities", "stayPolicy", "travelStyle");
 
     private final RuleConditionParser ruleParser;
     private final RuleConditionEditor ruleEditor;

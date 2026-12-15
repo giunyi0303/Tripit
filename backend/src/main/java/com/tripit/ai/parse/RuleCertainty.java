@@ -59,6 +59,7 @@ public class RuleCertainty {
                 && !NEEDS_CONTEXT.matcher(sentence).find()
                 && !WISHES.matcher(sentence).find()
                 && RuleConditionParser.unsupported(sentence).isEmpty()
+                && RuleConditionParser.parseTravelStyle(RuleConditionParser.normalize(sentence)) == null
                 && !COMPANIONS.matcher(sentence).find()
                 && MONEY.matcher(sentence).results().count() == 1
                 && peopleCounts(sentence).size() == 1;

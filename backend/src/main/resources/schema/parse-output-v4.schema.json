@@ -1,9 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "LLM 조건 변환 출력 (parse_v4: 희망사항, 꼭 할 활동, 숙소 조건 포함)",
+  "title": "LLM 조건 변환 출력 (parse_v4: 희망사항, 꼭 할 활동, 숙소 조건, 여행 스타일 포함)",
   "type": "object",
   "additionalProperties": false,
-  "required": ["startDate", "endDate", "people", "budget", "region", "productTypes", "preferences", "flexibleDays", "avoid", "pace", "fixedFields", "unsupported", "requiredActivities", "stayPolicy", "missingFields"],
+  "required": ["startDate", "endDate", "people", "budget", "region", "productTypes", "preferences", "flexibleDays", "avoid", "pace", "fixedFields", "unsupported", "requiredActivities", "stayPolicy", "travelStyle", "missingFields"],
   "properties": {
     "startDate": {"type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "여행 시작일 YYYY-MM-DD"},
     "endDate": {"type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "여행 종료일 YYYY-MM-DD, startDate 이상. 같으면 당일 여행"},
@@ -19,6 +19,7 @@
     "unsupported": {"type": "array", "items": {"type": "string", "maxLength": 30}, "maxItems": 5, "uniqueItems": true, "description": "위 필드로 나타낼 수 없는 희망사항. 짧은 명사구"},
     "requiredActivities": {"type": "array", "items": {"type": "string"}, "maxItems": 5, "uniqueItems": true, "description": "꼭 하고 싶다고 한 활동. 활동 목록의 이름만"},
     "stayPolicy": {"enum": ["ALL_NIGHTS", null], "description": "모든 밤에 숙소가 꼭 있어야 하면 ALL_NIGHTS, 아니면 null"},
+    "travelStyle": {"enum": ["VALUE", "REST", "ACTIVE", null], "description": "여행 스타일. VALUE 가성비, REST 휴양·이동 적게, ACTIVE 체험 많이. 말하지 않았으면 null"},
     "missingFields": {
       "type": "array",
       "uniqueItems": true,

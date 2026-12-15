@@ -156,7 +156,7 @@ public class CourseRecommendService {
         long verifyMs = elapsedMs(verifyStarted);
         List<CourseCandidate> selectedCourses = verification.selected().stream().map(CourseSelector.Selected::course).toList();
 
-        ScheduleFiller.Result fill = filler.fillAll(selectedCourses, conditions.preferences());
+        ScheduleFiller.Result fill = filler.fillAll(selectedCourses, conditions.preferences(), conditions.travelStyle());
 
         // 검증에서 경로 API가 실패했으면 화면용 이동시간을 구하려고 다시 부르지 않는다
         boolean routeApiOk = verification.stats().failures() == 0;
@@ -244,7 +244,7 @@ public class CourseRecommendService {
         EngineInput input = new EngineInput(course.startDate(), course.endDate(), spec.budget(), candidates,
                 !spec.preferences().isEmpty(), preferenceMatches(candidates, spec.preferences()), props.maxNodes(),
                 LocalDate.now(clock), requiredGroups(candidates, spec.requiredActivities()), spec.allNights());
-        List<CourseCandidate> replaced = engineFor(spec.pace()).replace(input, courseIds, productId, excludedIds);
+        List<CourseCandidate> replaced = engineFor(spec.pace(), spec.travelStyle()).replace(input, courseIds, productId, excludedIds);
         if (replaced == null) {
             throw new NotFoundException("COURSE_CHANGED", "코스의 매물이 바뀌었습니다. 다시 추천받아 주세요.");
         }
@@ -254,7 +254,8 @@ public class CourseRecommendService {
         }
         CourseSelector.Selected selected = verification.selected().get(0);
         TravelTimeVerifier.CourseTravel travel = verification.travelOf(selected.course());
-        ScheduleFiller.CourseFill fill = filler.fillAll(List.of(selected.course()), spec.preferences()).fillOf(selected.course());
+        ScheduleFiller.CourseFill fill = filler.fillAll(List.of(selected.course()), spec.preferences(), spec.travelStyle())
+                .fillOf(selected.course());
         CourseDto changed = toDto(rank, selected, travel, fill, verification.stats().failures() == 0);
 
         List<CourseDto> courses = response.courses().stream().map(c -> c.rank() == rank ? changed : c).toList();
@@ -327,14 +328,14 @@ public class CourseRecommendService {
                 .toList();
     }
 
-    /** 여유롭게·알차게는 하루 체험 수와 점수 설정이 달라 엔진을 따로 둔다. */
-    private CombinationEngine engineFor(String pace) {
-        if (pace == null) {
+    /** 여유롭게·알차게와 여행 스타일은 하루 체험 수와 점수 가중치가 달라 엔진을 따로 둔다. */
+    private CombinationEngine engineFor(String pace, String style) {
+        if (pace == null && style == null) {
             return engine;
         }
-        return paceEngines.computeIfAbsent(pace, p -> {
-            CourseProperties paced = props.forPace(p);
-            return new CombinationEngine(paced, new CourseScorer(paced.score()));
+        return paceEngines.computeIfAbsent(pace + "|" + style, key -> {
+            CourseProperties tuned = props.forStyle(style).forPace(pace);
+            return new CombinationEngine(tuned, new CourseScorer(tuned.score()));
         });
     }
 
@@ -371,7 +372,7 @@ public class CourseRecommendService {
         return String.join("|", today.toString(), String.valueOf(c.startDate()), String.valueOf(c.endDate()),
                 String.valueOf(c.people()), String.valueOf(c.budget()), String.valueOf(c.region()),
                 types, preferences, String.valueOf(c.flexibleDays()), avoid, String.valueOf(c.pace()), fixed,
-                required, String.valueOf(c.stayPolicy()));
+                required, String.valueOf(c.stayPolicy()), String.valueOf(c.travelStyle()));
     }
 
     // ------------------------------------------------------------------
@@ -462,7 +463,7 @@ public class CourseRecommendService {
         boolean truncated = false;
         EngineStats stats = EngineStats.EMPTY;
         for (Trip trip : trips) {
-            EngineResult result = engineFor(spec.pace()).search(new EngineInput(trip.start(), trip.end(), spec.budget(), trip.candidates(),
+            EngineResult result = engineFor(spec.pace(), spec.travelStyle()).search(new EngineInput(trip.start(), trip.end(), spec.budget(), trip.candidates(),
                     !spec.preferences().isEmpty(), preferenceMatches(trip.candidates(), spec.preferences()), nodesPerRun,
                     today, requiredGroups(trip.candidates(), spec.requiredActivities()), spec.allNights()));
             all.addAll(result.courses());

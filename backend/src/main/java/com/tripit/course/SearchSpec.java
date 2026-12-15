@@ -21,6 +21,7 @@ import lombok.With;
  * @param fixedFields 바꾸면 안 되는 조건. 조건 완화와 대안 제안에서 건드리지 않는다
  * @param requiredActivities 꼭 할 활동. 코스마다 하나씩은 담는다
  * @param allNights 모든 밤을 숙박으로 채운 코스만 낸다
+ * @param travelStyle 여행 스타일 (VALUE, REST, ACTIVE). 점수 가중치와 빈 일정 채우기를 바꾼다. null이면 보통
  */
 @With(AccessLevel.PACKAGE)
 public record SearchSpec(
@@ -39,7 +40,8 @@ public record SearchSpec(
         String pace,
         List<String> fixedFields,
         List<String> requiredActivities,
-        boolean allNights
+        boolean allNights,
+        String travelStyle
 ) {
 
     static final int NO_BUDGET_LIMIT = Integer.MAX_VALUE;
@@ -68,7 +70,8 @@ public record SearchSpec(
         return new SearchSpec(start, end, c.people() == null ? 1 : c.people(),
                 c.budget() == null ? NO_BUDGET_LIMIT : c.budget(), c.region(), false,
                 c.productTypes(), c.preferences(), open ? 0 : c.flexibleDays(), excludedSellerId, openNights,
-                c.avoid(), c.pace(), c.fixedFields(), c.requiredActivities(), CourseConditions.ALL_NIGHTS.equals(c.stayPolicy()));
+                c.avoid(), c.pace(), c.fixedFields(), c.requiredActivities(), CourseConditions.ALL_NIGHTS.equals(c.stayPolicy()),
+                c.travelStyle());
     }
 
     public boolean hasOpenDates() {

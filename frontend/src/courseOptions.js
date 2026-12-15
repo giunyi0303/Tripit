@@ -20,8 +20,10 @@ export const fieldLabels = {
   startDate: '출발 날짜', endDate: '종료 날짜', nights: '여행 기간', people: '여행 인원', budget: '예산',
   region: '지역', productTypes: '상품 유형', preferences: '선호', flexibleDays: '날짜 조정',
   avoid: '빼고 싶은 것', pace: '일정', fixedFields: '바꾸면 안 되는 조건', requiredActivities: '꼭 할 것', stayPolicy: '숙소',
+  travelStyle: '여행 스타일',
 };
 export const paces = { RELAXED: '여유롭게', PACKED: '알차게' };
+export const travelStyles = { VALUE: '가성비', REST: '휴양', ACTIVE: '액티비티' };
 export const fixableFields = { dates: '날짜', region: '지역', budget: '예산' };
 // 두 조건에서 값이 다른 필드. 목록은 순서를 따지지 않는다.
 export function changedFields(before, after) {

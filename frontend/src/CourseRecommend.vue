@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import SearchProcess from './SearchProcess.vue';
 import CourseTradeOffs from './CourseTradeOffs.vue';
-import { activities, budgets, changedFields, fieldLabels, fixableFields, mainRegions, paces, preferenceTags, productTypes, regions, relaxedLabels, travelLabel, tripLength, tripLengths } from './courseOptions.js';
+import { activities, travelStyles, budgets, changedFields, fieldLabels, fixableFields, mainRegions, paces, preferenceTags, productTypes, regions, relaxedLabels, travelLabel, tripLength, tripLengths } from './courseOptions.js';
 import { discountPercent } from './productPrice.js';
 import { isTourPhoto, tourPhotoCredit } from './photoCredit.js';
 import { dayColor, stopNo } from './kakaoMap.js';
@@ -29,7 +29,7 @@ const sentence = ref('');
 const emptyForm = () => ({
   startDate: '', endDate: '', nights: '', people: '', budget: '', region: '',
   productTypes: [], preferences: [], flexibleDays: 0, avoid: [], pace: '', fixedFields: [],
-  requiredActivities: [], stayPolicy: '',
+  requiredActivities: [], stayPolicy: '', travelStyle: '',
 });
 const form = ref(emptyForm());
 // 정한 조건이 하나라도 있으면 다음 문장은 그 조건을 고치는 말로 본다.
@@ -55,6 +55,7 @@ const summary = computed(() => {
     ...form.value.productTypes.map(type => productTypes[type]), ...form.value.preferences,
     ...form.value.avoid.map(tag => `${tag} 빼고`), paces[form.value.pace],
     ...form.value.requiredActivities.map(activity => `${activity} 꼭`), form.value.stayPolicy ? '매일 밤 숙소' : '',
+    travelStyles[form.value.travelStyle] ? `${travelStyles[form.value.travelStyle]} 여행` : '',
     form.value.fixedFields.length ? `${form.value.fixedFields.map(field => fixableFields[field]).join('·')} 고정` : '',
   ].filter(Boolean).join(' · ');
 });
@@ -74,6 +75,7 @@ function wishesOf(conditions) {
   return {
     avoid: [...(conditions.avoid ?? [])], pace: conditions.pace ?? '', fixedFields: [...(conditions.fixedFields ?? [])],
     requiredActivities: [...(conditions.requiredActivities ?? [])], stayPolicy: conditions.stayPolicy ?? '',
+    travelStyle: conditions.travelStyle ?? '',
   };
 }
 // 빼고 싶은 것: 취향 태그와, 문장에서 싫다고 한 활동 ("서핑은 싫어")
@@ -126,9 +128,10 @@ function failureMessage(status) {
 }
 
 // 비운 조건은 null로 보내면 서버가 그 조건을 빼고 추천한다.
-function conditionsOf({ nights, startDate, endDate, people, budget, region, pace, stayPolicy, ...rest }) {
+function conditionsOf({ nights, startDate, endDate, people, budget, region, pace, stayPolicy, travelStyle, ...rest }) {
   return {
     ...rest,
+    travelStyle: travelStyle || null,
     pace: pace || null,
     stayPolicy: stayPolicy || null,
     startDate: startDate || null,
@@ -690,6 +693,13 @@ onUnmounted(() => {
                 <label class="course-chip">
                   <input v-model="form.stayPolicy" type="checkbox" true-value="ALL_NIGHTS" false-value=""
                     :disabled="form.productTypes.length > 0 && !form.productTypes.includes('STAY')">매일 밤 숙소 필요
+                </label>
+              </div>
+              <div role="radiogroup" aria-labelledby="course-style">
+                <span id="course-style" class="course-group-label">여행 스타일</span>
+                <label class="course-chip"><input v-model="form.travelStyle" type="radio" value="">보통</label>
+                <label v-for="(name, style) in travelStyles" :key="style" class="course-chip">
+                  <input v-model="form.travelStyle" type="radio" :value="style">{{ name }}
                 </label>
               </div>
               <div role="radiogroup" aria-labelledby="course-pace">

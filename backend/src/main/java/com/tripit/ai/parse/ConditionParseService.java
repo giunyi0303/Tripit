@@ -159,7 +159,9 @@ public class ConditionParseService {
                 previous.fixedFields().stream().filter(CourseConditions.FIXABLE_FIELDS::contains).distinct().toList(),
                 previous.requiredActivities().stream().filter(preferenceTags::isActivity).distinct().toList(),
                 previous.stayPolicy() != null && CourseConditions.STAY_POLICIES.contains(previous.stayPolicy())
-                        ? previous.stayPolicy() : null);
+                        ? previous.stayPolicy() : null,
+                previous.travelStyle() != null && CourseConditions.TRAVEL_STYLES.contains(previous.travelStyle())
+                        ? previous.travelStyle() : null);
         return usable.equals(EMPTY) ? null : usable;
     }
 

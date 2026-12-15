@@ -1,6 +1,7 @@
 package com.tripit.course.filler;
 
 import com.tripit.common.cache.CacheStore;
+import com.tripit.condition.CourseConditions;
 import com.tripit.condition.PreferenceTagRegistry;
 import com.tripit.course.engine.CombinationEngine;
 import com.tripit.course.engine.CourseCandidate;
@@ -52,6 +53,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class ScheduleFiller {
 
+    /** 액티비티형 여행에서 하루에 더 채우는 관광지 수 */
+    private static final int ACTIVE_EXTRA = 2;
+
     /** TourAPI가 관광지로 주지만 일정에 넣을 곳이 아닌 시설. */
     private static final Pattern FACILITY = Pattern.compile("화장실|주차장|안내소|안내센터|휴게소");
 
@@ -82,6 +86,14 @@ public class ScheduleFiller {
      * @return 코스 key → 채우기 결과
      */
     public Result fillAll(List<CourseCandidate> courses, List<String> preferences) {
+        return fillAll(courses, preferences, null);
+    }
+
+    /**
+     * @param travelStyle 여행 스타일. REST(휴양)는 식사 자리만 채우고 나머지 빈 시간은 쉬는 시간으로 둔다.
+     *                    ACTIVE(액티비티)는 하루에 관광지를 두 곳 더 채운다. null이면 보통
+     */
+    public Result fillAll(List<CourseCandidate> courses, List<String> preferences, String travelStyle) {
         long started = System.nanoTime();
         if (!placeClient.enabled()) {
             Map<String, CourseFill> empty = new HashMap<>();
@@ -92,7 +104,7 @@ public class ScheduleFiller {
         Map<String, List<Slot>> slotsByCourse = new LinkedHashMap<>();
         Set<PlaceQuery> queries = new LinkedHashSet<>();
         for (CourseCandidate course : courses) {
-            List<Slot> slots = slots(CoursePlan.of(course, engine));
+            List<Slot> slots = slots(CoursePlan.of(course, engine), travelStyle);
             slotsByCourse.put(course.key(), slots);
             slots.forEach(s -> queries.add(query(s)));
         }
@@ -148,8 +160,14 @@ public class ScheduleFiller {
     // 빈 시간대 찾기
     // ------------------------------------------------------------------
 
-    /** 채울 자리 목록. 음식점 먼저, 그다음 관광지를 시간순으로 하루 최대 maxPerDay개. */
     List<Slot> slots(CoursePlan plan) {
+        return slots(plan, null);
+    }
+
+    /** 채울 자리 목록. 음식점 먼저, 그다음 관광지를 시간순으로 하루 최대 maxPerDay개. */
+    List<Slot> slots(CoursePlan plan, String travelStyle) {
+        boolean mealsOnly = CourseConditions.REST.equals(travelStyle);
+        int maxPerDay = props.maxPerDay() + (CourseConditions.ACTIVE.equals(travelStyle) ? ACTIVE_EXTRA : 0);
         List<Slot> all = new ArrayList<>();
         for (CoursePlan.Day day : plan.days()) {
             if (day.isEmpty()) {
@@ -179,12 +197,12 @@ public class ScheduleFiller {
             }
             List<Slot> chosen = new ArrayList<>();
             for (Slot s : restaurants) {
-                if (s != null && chosen.size() < props.maxPerDay()) {
+                if (s != null && chosen.size() < maxPerDay) {
                     chosen.add(s);
                 }
             }
-            for (Slot s : attractions) {
-                if (s != null && chosen.size() < props.maxPerDay()) {
+            for (Slot s : mealsOnly ? List.<Slot>of() : attractions) {
+                if (s != null && chosen.size() < maxPerDay) {
                     chosen.add(s);
                 }
             }

@@ -172,7 +172,7 @@ public class TradeOffAdvisor {
         CourseConditions c = option.conditions();
         return new RecommendRequest(c.startDate(), c.endDate(), option.nights(), c.people(), c.budget(), c.region(),
                 c.productTypes(), c.preferences(), c.flexibleDays(), c.avoid(), c.pace(), c.fixedFields(),
-                c.requiredActivities(), c.stayPolicy());
+                c.requiredActivities(), c.stayPolicy(), c.travelStyle());
     }
 
     private String regionName(String code) {

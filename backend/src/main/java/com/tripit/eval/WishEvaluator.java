@@ -85,6 +85,10 @@ public class WishEvaluator {
                     && Set.copyOf(actual.productTypes()).equals(Set.copyOf(e.productTypes()));
         }
 
+        boolean styleRight() {
+            return !failed() && Objects.equals(actual.travelStyle(), wishCase.expected().travelStyle());
+        }
+
         /** 싫다고 한 취향을 좋아하는 것으로 읽었는지 ("등산은 싫어" → 선호 산). */
         boolean dislikeAsLike() {
             return !failed() && actual.preferences().stream().anyMatch(wishCase.expected().avoid()::contains);
@@ -108,7 +112,7 @@ public class WishEvaluator {
 
         boolean allRight() {
             return avoidRight() && paceRight() && fixedRight() && preferencesRight() && unsupportedRight() && basicsRight()
-                    && mustsRight();
+                    && mustsRight() && styleRight();
         }
     }
 
@@ -128,12 +132,12 @@ public class WishEvaluator {
         String toTable() {
             StringBuilder sb = new StringBuilder(String.format("== 희망사항 읽기: 문장 %d개%n", cases));
             sb.append("버전 | 전부 맞음(%) | 피할 취향(%) | 일정 밀도(%) | 고정 조건(%) | 선호(%) | 반영 못 함 안내(%) "
-                    + "| 꼭 할 것·숙소(%) | 기본 조건(%) | 싫다를 좋다로 읽음 | 실패 | 평균 토큰\n");
+                    + "| 꼭 할 것·숙소(%) | 여행 스타일(%) | 기본 조건(%) | 싫다를 좋다로 읽음 | 실패 | 평균 토큰\n");
             for (Row row : rows) {
-                sb.append(String.format("%s | %.1f | %.1f | %.1f | %.1f | %.1f | %.1f | %.1f | %.1f | %d | %d | %.0f%n",
+                sb.append(String.format("%s | %.1f | %.1f | %.1f | %.1f | %.1f | %.1f | %.1f | %.1f | %.1f | %d | %d | %.0f%n",
                         row.version(), row.rate(Answer::allRight), row.rate(Answer::avoidRight), row.rate(Answer::paceRight),
                         row.rate(Answer::fixedRight), row.rate(Answer::preferencesRight), row.rate(Answer::unsupportedRight),
-                        row.rate(Answer::mustsRight), row.rate(Answer::basicsRight), row.count(Answer::dislikeAsLike),
+                        row.rate(Answer::mustsRight), row.rate(Answer::styleRight), row.rate(Answer::basicsRight), row.count(Answer::dislikeAsLike),
                         row.count(Answer::failed),
                         row.answers().stream().mapToInt(Answer::tokens).average().orElse(0)));
             }
@@ -149,7 +153,7 @@ public class WishEvaluator {
             CourseConditions c = a.actual();
             return "선호" + c.preferences() + " 피함" + c.avoid() + " 밀도 " + c.pace() + " 고정" + c.fixedFields()
                     + " 안내" + a.unsupported() + " 꼭" + c.requiredActivities() + " 숙소 " + c.stayPolicy()
-                    + " 유형" + c.productTypes();
+                    + " 유형" + c.productTypes() + " 스타일 " + c.travelStyle();
         }
     }
 

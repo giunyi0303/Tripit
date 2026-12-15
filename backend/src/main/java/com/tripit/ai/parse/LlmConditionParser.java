@@ -104,7 +104,7 @@ public class LlmConditionParser implements ConditionParser {
     /** 고치는 말의 출력 형식에는 희망사항 칸이 없어서 이전 조건에서도 뺀다. 희망사항은 규칙 편집기가 이어받는다. */
     private String previousJson(CourseConditions previous) {
         ObjectNode json = objectMapper.valueToTree(previous);
-        json.remove(List.of("avoid", "pace", "fixedFields", "requiredActivities", "stayPolicy"));
+        json.remove(List.of("avoid", "pace", "fixedFields", "requiredActivities", "stayPolicy", "travelStyle"));
         return json.toString();
     }
 

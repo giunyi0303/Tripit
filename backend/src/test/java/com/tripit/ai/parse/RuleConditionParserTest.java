@@ -52,6 +52,23 @@ class RuleConditionParserTest {
     }
 
     @Test
+    void 여행_스타일을_읽는다() {
+        CourseConditions cheap = parse("최대한 싸게 다녀오고 싶어. 숙소는 잠만 잘 수 있으면 돼");
+        assertThat(cheap.travelStyle()).isEqualTo(CourseConditions.VALUE);
+        assertThat(cheap.stayPolicy()).isEqualTo(CourseConditions.ALL_NIGHTS); // 잠은 자야 한다
+        assertThat(parse("가성비 좋은 곳으로").travelStyle()).isEqualTo(CourseConditions.VALUE);
+        CourseConditions parents = parse("부모님 모시고 가는 여행이라 이동이 짧고 여유로웠으면 좋겠어");
+        assertThat(parents.travelStyle()).isEqualTo(CourseConditions.REST);
+        assertThat(parents.pace()).isEqualTo(CourseConditions.RELAXED);
+        assertThat(parse("친구들이랑 하루 종일 놀고 싶어. 체험 많은 곳으로!").travelStyle()).isEqualTo(CourseConditions.ACTIVE);
+        assertThat(parse("휴양하러 가서 푹 쉬고 싶어").travelStyle()).isEqualTo(CourseConditions.REST);
+        // 여러 개면 먼저 말한 것
+        assertThat(parse("가성비로 가되 체험 많은 곳").travelStyle()).isEqualTo(CourseConditions.VALUE);
+        assertThat(parse("강릉 1박 2일 둘이 30만원").travelStyle()).isNull();
+        assertThat(RuleConditionParser.unsupported("부모님 모시고 가성비로")).isEmpty();
+    }
+
+    @Test
     void 숙소_조건을_읽는다() {
         assertThat(parse("숙소는 무조건 있어야 해").stayPolicy()).isEqualTo(CourseConditions.ALL_NIGHTS);
         assertThat(parse("매일 숙소 필요해").stayPolicy()).isEqualTo(CourseConditions.ALL_NIGHTS);
@@ -87,7 +104,7 @@ class RuleConditionParserTest {
     @Test
     void 반영하지_못하는_희망사항() {
         assertThat(RuleConditionParser.unsupported("아이랑 강아지 데리고 실내 위주로 부모님도"))
-                .containsExactly("반려동물 동반", "부모님 동반");
+                .containsExactly("반려동물 동반");
         // 아이 동반과 실내는 매물 태그로 반영한다
         assertThat(parse("아이랑 실내 위주로").preferences()).containsExactly("실내", "아이랑");
         assertThat(RuleConditionParser.unsupported("부산 1박 2일 바다")).isEmpty();

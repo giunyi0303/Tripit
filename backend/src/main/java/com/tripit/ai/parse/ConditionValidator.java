@@ -90,6 +90,9 @@ public class ConditionValidator {
         if (!c.requiredActivities().isEmpty() && onlyStay) {
             errors.add(new Violation("숙박권만 찾으면서 requiredActivities가 있음", List.of("requiredActivities")));
         }
+        if (c.travelStyle() != null && !CourseConditions.TRAVEL_STYLES.contains(c.travelStyle())) {
+            errors.add(new Violation("travelStyle은 VALUE, REST, ACTIVE 또는 null", List.of("travelStyle")));
+        }
         if (c.stayPolicy() != null && !CourseConditions.STAY_POLICIES.contains(c.stayPolicy())) {
             errors.add(new Violation("stayPolicy는 ALL_NIGHTS 또는 null", List.of("stayPolicy")));
         } else if (c.stayPolicy() != null && !c.productTypes().isEmpty() && !c.productTypes().contains(ProductType.STAY)) {
