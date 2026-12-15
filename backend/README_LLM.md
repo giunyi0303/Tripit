@@ -125,6 +125,7 @@ TOUR_API_KEY=
 | `LLM_BASE_URL` | `/v1`까지 적는다. `/chat/completions`는 코드가 붙인다 |
 | `KAKAO_REST_API_KEY` | 비우면 이동시간을 직선거리로 추정한다 |
 | `TOUR_API_KEY` | 공공데이터포털 일반 인증키. Encoding 키와 Decoding 키 모두 된다. 비우면 주변 장소를 채우지 않는다 |
+| `TRIPIT_DEV_IDS` | LLM 지표 대시보드를 볼 수 있는 로그인 아이디. 쉼표로 여러 개. 비우면 아무도 볼 수 없다 |
 
 코스 지도는 카카오 지도 **JavaScript 키**가 필요하다. REST 키와 같은 카카오 앱의 키이고, `frontend/.env.local`에 넣는다(git에 올리지 않는다).
 
@@ -387,6 +388,22 @@ WHERE call_type = 'PARSE' AND model <> 'cache';
 | 문장 변환 | 약 2,550 | 50~80 | 1.5~4.1초 |
 | 추천 이유 (코스당) | 570~620 | 50~80 | 1.7~3.4초 |
 
+### LLM 지표 대시보드
+
+발표·시연용 개발자 화면이다. 고객이 쓰는 메뉴에는 없고 `#/dev/llm` 주소로 들어간다. `.env`의 `TRIPIT_DEV_IDS`에 적은 아이디로 로그인해야 하고, 다른 회원은 `403`, 비로그인은 `401`이다. `ai_call_logs`만 읽고 LLM은 부르지 않는다.
+
+`GET /api/dev/llm-stats?days=7&includeMock=false` (`days`는 0~365, 0이면 전체. 모의 LLM 기록은 기본으로 뺀다)
+
+| 지표 | 계산 |
+| --- | --- |
+| 폴백률 | 규칙 파서나 기본 문장으로 대신한 호출 / 전체 호출 |
+| 할루시네이션 차단 | 추천 이유 검증에서 `FACT_MISMATCH`로 막은 수 / 추천 이유 LLM 호출 |
+| 평균·95% 응답시간 | 실제로 LLM을 부른 호출만. 캐시와 규칙 파서는 뺀다 |
+| 캐시 적중률 | 캐시 적중(`model=cache`) / (캐시 적중 + LLM 호출) |
+| LLM 답 통과율 | 검증을 통과한 LLM 답 / LLM 호출 |
+
+프롬프트 버전별 통과율·폴백률·응답시간·토큰, 날짜별 호출과 폴백, 실패 원인(`validation_error` 앞부분)도 보여준다. 차트는 라이브러리 없이 CSS로 그린다. 집계는 자바에서 해 MySQL과 테스트용 H2에서 같게 동작한다.
+
 ## 측정 결과
 
 2026-12-14에 GMS `gpt-4.1-mini`와 시연용 매물 223건으로 쟀다.
@@ -537,7 +554,7 @@ Java, Spring Boot, MyBatis, Vue 버전과 DB 테이블 구조는 바꾸지 않�
 | --- | --- |
 | `backend/build.gradle` | 위 라이브러리 |
 | `application.properties`, `.env.example` | 추천 설정과 키 항목 |
-| `frontend/src/App.vue` | `#/courses`와 `#/courses/saved` 화면 연결 (4줄) |
+| `frontend/src/App.vue` | `#/courses`, `#/courses/saved`, `#/dev/llm` 화면 연결 (6줄) |
 | `ProductCreateRequest`, `ProductService`, `ProductMapper.xml` | 매물을 등록할 때 이용 장소(지역, 좌표) 저장. 선택 입력이라 없어도 등록된다 |
 | `frontend/src/SellListing.vue` | 이용 장소 입력(`LocationPicker.vue`) 연결 |
 | `SecurityConfig.java` | 코스 추천 API 4개를 로그인 없이 허용 (저장은 그대로 로그인 필요) |
