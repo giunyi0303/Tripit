@@ -415,7 +415,7 @@ public class CourseRecommendService {
             items.add(new CourseItemDto(p.getId(), p.getVersion(), p.getType(), p.getTitle(),
                     start, engine.effectiveEnd(p), p.getTransferPrice(), p.getOriginPrice(),
                     dayNo(course, start), itemSeq[i],
-                    itemTravel[i].minutes(), itemTravel[i].estimated(), p.getPeople()));
+                    itemTravel[i].minutes(), itemTravel[i].estimated(), p.getPeople(), p.getThumbnailUrl()));
         }
         List<FillerDto> fillers = new ArrayList<>();
         for (int i = 0; i < fill.fills().size(); i++) {

@@ -33,6 +33,8 @@ public class Product {
     private int people;
     private int originPrice;
     private int transferPrice;
+    /** 대표 사진 주소. 없으면 null */
+    private String thumbnailUrl;
 
     public double discountRate() {
         return originPrice <= 0 ? 0 : 1 - (double) transferPrice / originPrice;

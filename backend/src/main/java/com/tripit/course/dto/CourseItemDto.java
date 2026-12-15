@@ -11,6 +11,7 @@ import java.time.LocalDateTime;
  * @param travelMinutesFromPrev 일정에서 바로 앞 장소(그날 첫 장소면 전날 밤 숙소)에서 오는 이동시간(분). 출발지를 모르면 null
  * @param travelMinutesEstimated travelMinutesFromPrev가 직선거리로 추정한 값인지
  * @param capacity 이용할 수 있는 최대 인원
+ * @param thumbnailUrl 매물 대표 사진. 없으면 null
  */
 public record CourseItemDto(
         Long productId,
@@ -25,6 +26,7 @@ public record CourseItemDto(
         int seq,
         Integer travelMinutesFromPrev,
         boolean travelMinutesEstimated,
-        int capacity
+        int capacity,
+        String thumbnailUrl
 ) {
 }

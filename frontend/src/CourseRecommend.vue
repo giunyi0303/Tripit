@@ -1,7 +1,9 @@
 <script setup>
-import { computed, nextTick, onUnmounted, ref } from 'vue';
+import { computed, nextTick, onUnmounted, reactive, ref } from 'vue';
 import { budgets, changedFields, fieldLabels, mainRegions, preferenceTags, productTypes, regions, relaxedLabels, travelLabel, tripLength, tripLengths } from './courseOptions.js';
 import { discountPercent } from './productPrice.js';
+import { isTourPhoto, tourPhotoCredit } from './photoCredit.js';
+import banner from './assets/coast-banner.png';
 import { sessionPost } from './security.js';
 import './Market.css';
 import './CourseRecommend.css';
@@ -47,6 +49,8 @@ const result = ref(null);
 const reasons = ref({});
 const reasonStatus = ref('idle');
 const resultHeading = ref();
+// 불러오지 못한 사진 주소
+const failedPhotos = reactive(new Set());
 // 조건 없이 무작위로 추천한 결과인지
 const randomResult = ref(false);
 // 코스 순위 → 'saving' | 'saved' | 실패 안내 문구
@@ -283,12 +287,34 @@ function capacityOf(course) {
   return Math.min(...course.items.map(item => item.capacity));
 }
 
+function hasPhoto(item) {
+  return Boolean(item.thumbnailUrl) && !failedPhotos.has(item.thumbnailUrl);
+}
+
+// 코스 위에 크게 보여줄 매물 사진. 같은 사진은 한 번만 쓴다.
+function photosOf(course) {
+  const seen = new Set();
+  return course.items.filter(item => hasPhoto(item) && !seen.has(item.thumbnailUrl) && seen.add(item.thumbnailUrl)).slice(0, 3);
+}
+
+// 코스 요약: 기간과 유형별 매물 수
+function factsOf(course) {
+  const nights = Math.round((Date.parse(course.endDate) - Date.parse(course.startDate)) / 86400000);
+  const counts = {};
+  for (const item of course.items) counts[item.type] = (counts[item.type] ?? 0) + 1;
+  return [tripLength(nights), ...Object.entries(counts).map(([type, count]) => `${productTypes[type]} ${count}`), `${capacityOf(course)}명까지`];
+}
+
 onUnmounted(() => controller.abort());
 </script>
 
 <template>
   <main class="market-container market-page">
-    <h1>AI 맞춤 여행 코스 추천</h1>
+    <section class="market-hero course-hero" :style="{ '--banner': `url(${banner})` }">
+      <p class="market-eyebrow">AI 코스 추천</p>
+      <h1>양도 매물로 떠나는 알뜰한 여행</h1>
+      <p>조건을 고르거나 말로 적으면 판매 중인 매물로 일정을 짜 드려요. 아무것도 고르지 않아도 괜찮아요.</p>
+    </section>
     <nav class="account-tabs" aria-label="코스 메뉴">
       <a href="#/courses" aria-current="page">코스 추천</a>
       <a href="#/courses/saved">저장한 코스</a>
@@ -301,7 +327,7 @@ onUnmounted(() => controller.abort());
     </section>
 
     <div v-else class="market-split course-split">
-      <section class="market-panel">
+      <section class="market-panel course-panel">
         <h2>어떤 여행을 찾으세요?</h2>
         <form class="course-sentence" @submit.prevent="parseSentence">
           <label>{{ editing ? '이어서 고치기' : '말로 찾기' }}
@@ -398,65 +424,89 @@ onUnmounted(() => controller.abort());
 
       <section class="course-results" aria-live="polite">
         <p v-if="feedback" class="market-panel signup-error" role="alert">{{ feedback }}</p>
-        <div v-else-if="!result" class="market-panel market-empty">
-          <h2>추천 일정</h2>
-          <p>{{ searching ? '조건에 맞는 코스를 찾고 있어요.' : '조건을 고르지 않아도 괜찮아요. 판매 중인 매물로 코스를 만들어 드려요.' }}</p>
+        <div v-else-if="searching" class="course-loading">
+          <p role="status">조건에 맞는 코스를 찾고 있어요.</p>
+          <div v-for="n in 2" :key="n" class="market-panel course-skeleton" aria-hidden="true"><div></div><p></p><p></p><p></p></div>
+        </div>
+        <div v-else-if="!result" class="market-panel course-intro">
+          <h2>이렇게 추천해 드려요</h2>
+          <ol class="course-steps">
+            <li><b>1</b><span><strong>원하는 조건만 고르기</strong>지역, 날짜, 예산 중 정한 것만 골라요. 문장으로 적어도 돼요.</span></li>
+            <li><b>2</b><span><strong>코스 3개 받기</strong>판매 중인 양도 매물을 묶고, 빈 시간은 주변 관광지와 음식점으로 채워요.</span></li>
+            <li><b>3</b><span><strong>바꾸고 저장하기</strong>마음에 들지 않는 매물은 바꾸고, 좋은 코스는 저장해 두세요.</span></li>
+          </ol>
         </div>
         <div v-else-if="!result.courses.length" class="market-panel market-empty">
           <h2 ref="resultHeading" tabindex="-1">조건에 맞는 코스가 없어요</h2>
-          <p>날짜나 지역, 예산을 바꿔 다시 찾아보세요.</p>
+          <p>날짜나 지역, 예산을 비우거나 바꿔 다시 찾아보세요.</p>
         </div>
         <template v-else>
-          <h2 ref="resultHeading" tabindex="-1">{{ randomResult ? '무작위 추천' : '추천 코스' }} {{ result.courses.length }}개</h2>
-          <p v-if="relaxed.length" class="course-notice">조건에 딱 맞는 코스가 없어 {{ relaxed.join(', ') }}.</p>
+          <div class="course-results-heading">
+            <h2 ref="resultHeading" tabindex="-1">{{ randomResult ? '무작위 추천' : '추천 코스' }} {{ result.courses.length }}개</h2>
+            <p v-if="relaxed.length" class="course-notice">조건에 딱 맞는 코스가 없어 {{ relaxed.join(', ') }}.</p>
+          </div>
           <article v-for="course in result.courses" :key="course.rank" class="market-panel course-card">
-            <header class="market-page-heading">
-              <div>
-                <span class="type">추천 {{ course.rank }}</span>
-                <h3>{{ regions[course.region] ?? course.region }} · {{ course.startDate }}{{ course.endDate === course.startDate ? '' : ` ~ ${course.endDate}` }}</h3>
-                <small>{{ capacityOf(course) }}명까지 이용할 수 있어요</small>
+            <div v-if="photosOf(course).length" class="course-photos" :data-count="photosOf(course).length">
+              <img v-for="item in photosOf(course)" :key="item.thumbnailUrl" :src="item.thumbnailUrl" alt="" loading="lazy"
+                   @error="failedPhotos.add(item.thumbnailUrl)">
+              <span class="course-rank">추천 {{ course.rank }}</span>
+              <small v-if="photosOf(course).some(item => isTourPhoto(item.thumbnailUrl))" class="course-photo-credit">{{ tourPhotoCredit }} · 근처 장소</small>
+            </div>
+            <div class="course-card-body">
+              <header class="market-page-heading">
+                <div>
+                  <span v-if="!photosOf(course).length" class="course-rank">추천 {{ course.rank }}</span>
+                  <h3>{{ regions[course.region] ?? course.region }} · {{ course.startDate }}{{ course.endDate === course.startDate ? '' : ` ~ ${course.endDate}` }}</h3>
+                  <ul class="course-facts">
+                    <li v-for="fact in factsOf(course)" :key="fact">{{ fact }}</li>
+                  </ul>
+                </div>
+                <div class="market-price">
+                  <span v-if="discountPercent(course.totalOriginPrice, course.totalPrice) !== null">{{ discountPercent(course.totalOriginPrice, course.totalPrice) }}%</span>
+                  <strong>{{ won.format(course.totalPrice) }}원</strong>
+                  <del v-if="course.totalOriginPrice > course.totalPrice">{{ won.format(course.totalOriginPrice) }}원</del>
+                </div>
+              </header>
+              <p v-if="reasons[course.rank]" class="course-reason"><span class="course-reason-label">추천 이유</span>{{ reasons[course.rank] }}</p>
+              <p v-else-if="reasonStatus === 'loading'" class="course-reason course-reason-loading">추천 이유를 쓰고 있어요.</p>
+              <section v-for="day in schedule(course)" :key="day.dayNo" class="course-day">
+                <h4><span>{{ day.dayNo }}일차</span> <small>{{ day.date }}</small></h4>
+                <ol class="course-schedule">
+                  <li v-for="(entry, index) in day.entries" :key="entry.key" :class="entry.filler ? 'course-stop-place' : 'course-stop-product'">
+                    <time :datetime="entry.at">{{ entry.at.slice(11, 16) }}</time>
+                    <div class="course-stop">
+                      <img v-if="!entry.filler && hasPhoto(entry)" class="course-thumb" :src="entry.thumbnailUrl" alt="" loading="lazy"
+                           @error="failedPhotos.add(entry.thumbnailUrl)">
+                      <div class="course-stop-text">
+                        <span class="type">{{ entry.filler ? (entry.contentType === 'RESTAURANT' ? '주변 음식점' : '주변 관광지') : productTypes[entry.type] }}</span>
+                        <b v-if="entry.filler">{{ entry.title }}</b>
+                        <a v-else :href="`#/products/${entry.productId}`" target="_blank" rel="noopener" :aria-label="`${entry.title} 상세 보기 (새 창)`">{{ entry.title }}</a>
+                        <small v-if="entry.travelMinutesFromPrev != null" class="course-travel">{{ travelLabel(entry, index === 0) }}</small>
+                      </div>
+                    </div>
+                    <div v-if="!entry.filler" class="course-price">
+                      <span>{{ won.format(entry.price) }}원</span>
+                      <button type="button" class="course-replace" :aria-label="`${entry.title} 다른 매물로 바꾸기`"
+                              :disabled="replacingId !== null || reasonStatus === 'loading' || saveStatus[course.rank] === 'saving'"
+                              @click="replaceItem(course.rank, entry.productId)">{{ replacingId === entry.productId ? '찾는 중…' : '바꾸기' }}</button>
+                    </div>
+                  </li>
+                </ol>
+              </section>
+              <small v-if="[...course.items, ...course.fillers].some(entry => entry.travelMinutesEstimated)" class="course-estimate">이동시간은 자동차 기준이고, '약'은 직선거리로 추정한 시간이에요.</small>
+              <p v-if="replaceError[course.rank]" class="signup-error" role="alert">{{ replaceError[course.rank] }}</p>
+              <div class="course-actions" role="status">
+                <template v-if="saveStatus[course.rank] === 'saved'">
+                  <span>코스를 저장했어요.</span>
+                  <a href="#/courses/saved">저장한 코스 보기</a>
+                </template>
+                <template v-else>
+                  <button type="button" :aria-label="`추천 ${course.rank} 코스 저장`"
+                          :disabled="saveStatus[course.rank] === 'saving' || reasonStatus === 'loading' || replacingId !== null"
+                          @click="saveCourse(course.rank)">{{ saveStatus[course.rank] === 'saving' ? '저장 중…' : '코스 저장' }}</button>
+                  <span v-if="saveStatus[course.rank] && saveStatus[course.rank] !== 'saving'" class="signup-error">{{ saveStatus[course.rank] }}</span>
+                </template>
               </div>
-              <div class="market-price">
-                <span v-if="discountPercent(course.totalOriginPrice, course.totalPrice) !== null">{{ discountPercent(course.totalOriginPrice, course.totalPrice) }}%</span>
-                <strong>{{ won.format(course.totalPrice) }}원</strong>
-                <del v-if="course.totalOriginPrice > course.totalPrice">{{ won.format(course.totalOriginPrice) }}원</del>
-              </div>
-            </header>
-            <p v-if="reasons[course.rank]" class="course-reason">{{ reasons[course.rank] }}</p>
-            <p v-else-if="reasonStatus === 'loading'" class="course-reason">추천 이유를 쓰고 있어요.</p>
-            <section v-for="day in schedule(course)" :key="day.dayNo">
-              <h4>{{ day.dayNo }}일차 <small>{{ day.date }}</small></h4>
-              <ol class="course-schedule">
-                <li v-for="(entry, index) in day.entries" :key="entry.key">
-                  <time :datetime="entry.at">{{ entry.at.slice(11, 16) }}</time>
-                  <div>
-                    <span class="type">{{ entry.filler ? (entry.contentType === 'RESTAURANT' ? '주변 음식점' : '주변 관광지') : productTypes[entry.type] }}</span>
-                    <b v-if="entry.filler">{{ entry.title }}</b>
-                    <a v-else :href="`#/products/${entry.productId}`" target="_blank" rel="noopener" :aria-label="`${entry.title} 상세 보기 (새 창)`">{{ entry.title }}</a>
-                    <small v-if="entry.travelMinutesFromPrev != null">{{ travelLabel(entry, index === 0) }}</small>
-                  </div>
-                  <div v-if="!entry.filler" class="course-price">
-                    <span>{{ won.format(entry.price) }}원</span>
-                    <button type="button" class="course-replace" :aria-label="`${entry.title} 다른 매물로 바꾸기`"
-                            :disabled="replacingId !== null || reasonStatus === 'loading' || saveStatus[course.rank] === 'saving'"
-                            @click="replaceItem(course.rank, entry.productId)">{{ replacingId === entry.productId ? '찾는 중…' : '바꾸기' }}</button>
-                  </div>
-                </li>
-              </ol>
-            </section>
-            <small v-if="[...course.items, ...course.fillers].some(entry => entry.travelMinutesEstimated)" class="course-estimate">이동시간은 자동차 기준이고, '약'은 직선거리로 추정한 시간이에요.</small>
-            <p v-if="replaceError[course.rank]" class="signup-error" role="alert">{{ replaceError[course.rank] }}</p>
-            <div class="course-actions" role="status">
-              <template v-if="saveStatus[course.rank] === 'saved'">
-                <span>코스를 저장했어요.</span>
-                <a href="#/courses/saved">저장한 코스 보기</a>
-              </template>
-              <template v-else>
-                <button type="button" :aria-label="`추천 ${course.rank} 코스 저장`"
-                        :disabled="saveStatus[course.rank] === 'saving' || reasonStatus === 'loading' || replacingId !== null"
-                        @click="saveCourse(course.rank)">{{ saveStatus[course.rank] === 'saving' ? '저장 중…' : '코스 저장' }}</button>
-                <span v-if="saveStatus[course.rank] && saveStatus[course.rank] !== 'saving'" class="signup-error">{{ saveStatus[course.rank] }}</span>
-              </template>
             </div>
           </article>
         </template>

@@ -26,7 +26,7 @@
     <select id="findCandidates" resultType="com.tripit.course.product.Product">
         SELECT id, type, title, region AS region_code, status, version,
         usage_start_at AS start_at, usage_end_at AS end_at,
-        latitude AS lat, longitude AS lng, capacity AS people,
+        latitude AS lat, longitude AS lng, capacity AS people, thumbnail_url,
         <include refid="originPrice"/> AS origin_price, price AS transfer_price
         FROM products
         <include refid="candidateConditions"/>

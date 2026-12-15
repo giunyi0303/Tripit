@@ -64,9 +64,9 @@ class ReasonServiceTest {
     private void saveSession() {
         CourseDto course = new CourseDto(1, DAY1, DAY1.plusDays(1), "GANGNEUNG",
                 List.of(new CourseItemDto(10L, 1, ProductType.STAY, "강릉 오션뷰 호텔", DAY1.atTime(15, 0),
-                                DAY1.plusDays(1).atTime(11, 0), 109_000, 159_000, 1, 1, null, false, 2),
+                                DAY1.plusDays(1).atTime(11, 0), 109_000, 159_000, 1, 1, null, false, 2, null),
                         new CourseItemDto(11L, 1, ProductType.EXPERIENCE, "강릉 도자기 공방", DAY1.plusDays(1).atTime(15, 30),
-                                DAY1.plusDays(1).atTime(17, 30), 31_000, 51_000, 2, 1, 12, false, 2)),
+                                DAY1.plusDays(1).atTime(17, 30), 31_000, 51_000, 2, 1, 12, false, 2, null)),
                 List.of(), 140_000, 210_000, 0.6, true);
         CourseDto second = new CourseDto(2, DAY1, DAY1.plusDays(1), "GANGNEUNG", List.of(course.items().get(0)),
                 List.of(), 109_000, 159_000, 0.4, true);

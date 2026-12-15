@@ -52,3 +52,64 @@
 .course-actions + .course-reason { margin-top: 16px; }
 .course-schedule li > .course-price { flex-direction: column; align-items: flex-end; }
 .course-price .course-replace { width: auto; min-height: 0; margin: 0; padding: 4px 8px; border: 1px solid #ba7a60; background: white; color: #a53f1a; font-size: 13px; }
+
+/* ---------- 코스 추천 화면 꾸미기 (저장한 코스 화면은 위 공통 규칙만 쓴다) ---------- */
+.course-hero { margin-bottom: 8px; }
+.course-hero h1 { margin-bottom: 8px; }
+.course-hero p:last-child { max-width: 520px; margin: 0; }
+@media (min-width: 900px) {
+  .course-panel { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+}
+.course-results-heading { display: grid; gap: 10px; }
+.course-results-heading h2 { margin: 0; }
+.course-intro h2 { margin-top: 0; }
+.course-steps { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.course-steps li { display: flex; gap: 14px; align-items: flex-start; }
+.course-steps b { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: #fff0e5; color: #a53f1a; }
+.course-steps span { display: grid; gap: 2px; color: #526071; }
+.course-steps strong { color: #19283a; }
+.course-loading { display: grid; gap: 16px; }
+.course-loading > p { margin: 0; color: #526071; }
+.course-skeleton { display: grid; gap: 12px; }
+.course-skeleton div, .course-skeleton p { margin: 0; border-radius: 10px; background: linear-gradient(90deg, #f6efe9 25%, #fbf7f3 50%, #f6efe9 75%); background-size: 200% 100%; animation: course-shimmer 1.4s infinite linear; }
+.course-skeleton div { height: 160px; }
+.course-skeleton p { height: 16px; }
+.course-skeleton p:last-child { width: 60%; }
+@keyframes course-shimmer { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .course-skeleton div, .course-skeleton p { animation: none; } }
+
+.course-split .course-card { padding: 0; }
+.course-card-body { padding: clamp(16px, 3vw, 26px); }
+.course-photos { position: relative; display: grid; grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr; gap: 3px; height: 220px; background: #faeee4; }
+.course-photos img { width: 100%; height: 100%; min-height: 0; object-fit: cover; }
+.course-photos img:first-of-type { grid-row: span 2; }
+.course-photos[data-count="1"] { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+.course-photos[data-count="2"] { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr; }
+.course-photos[data-count="2"] img:first-of-type { grid-row: auto; }
+.course-rank { display: inline-block; margin-bottom: 6px; padding: 4px 10px; border-radius: 999px; background: #fff0e5; color: #a53f1a; font-size: 13px; font-weight: 800; }
+.course-photos .course-rank { position: absolute; top: 12px; left: 12px; margin: 0; background: white; box-shadow: 0 2px 8px #0002; }
+.course-photo-credit { position: absolute; right: 8px; bottom: 8px; padding: 2px 8px; border-radius: 999px; background: #000000a0; color: white !important; font-size: 11px !important; }
+.course-split .course-card h3 { margin: 0 0 8px; }
+.course-facts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.course-facts li { padding: 3px 9px; border-radius: 999px; background: #f5f2ef; color: #39485a; font-size: 13px; }
+.course-split .course-reason { position: relative; border-left: 3px solid #d98b62; background: #fffaf6; line-height: 1.6; }
+.course-reason-label { display: block; margin-bottom: 4px; color: #a53f1a; font-size: 13px; font-weight: 800; }
+.course-reason-loading { color: #526071; }
+.course-day h4 { display: flex; align-items: baseline; gap: 8px; margin: 22px 0 8px; }
+.course-day h4 span { padding: 3px 10px; border-radius: 8px; background: #19283a; color: white; font-size: 14px; }
+.course-split .course-schedule li { align-items: center; border-top: 0; border-radius: 12px; padding: 8px 10px; }
+.course-split .course-schedule li + li { margin-top: 4px; }
+.course-split .course-stop-product { background: #fffaf6; border: 1px solid #f1e4da !important; }
+.course-split .course-stop-place { color: #39485a; }
+.course-split .course-stop-place b { font-weight: 600; }
+.course-split .course-schedule li > .course-stop { display: flex; flex-wrap: nowrap; align-items: center; gap: 12px; }
+.course-thumb { flex: none; width: 64px; height: 64px; border-radius: 10px; object-fit: cover; }
+.course-stop-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.course-stop-text .type { flex-basis: 100%; }
+.course-travel { padding: 1px 8px; border-radius: 999px; background: #eef3f7; }
+@media (max-width: 640px) {
+  .course-photos { height: 170px; }
+  .course-thumb { width: 48px; height: 48px; }
+  .course-split .course-schedule li { grid-template-columns: 42px minmax(0, 1fr); }
+  .course-split .course-schedule li > .course-price { grid-column: 2; flex-direction: row; align-items: center; justify-content: space-between; }
+}
