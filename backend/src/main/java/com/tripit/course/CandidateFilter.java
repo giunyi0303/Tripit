@@ -76,6 +76,11 @@ public class CandidateFilter {
         return candidates;
     }
 
+    /** 조건을 걸기 전, 위치가 있어 추천에 쓸 수 있는 판매 중 매물 수 (탐색 과정 보기용). */
+    public int countOnSale() {
+        return productMapper.countOnSale(ProductStatus.ON_SALE, nowUtc());
+    }
+
     /** 추천할 때의 매물이 모두 판매 중이고 version도 그대로인지 확인한다. */
     public boolean isCurrent(Map<Long, Integer> versions) {
         if (versions.isEmpty()) {

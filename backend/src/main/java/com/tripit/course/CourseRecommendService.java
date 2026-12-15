@@ -18,6 +18,7 @@ import com.tripit.course.engine.CourseCandidate;
 import com.tripit.course.engine.CourseSelector;
 import com.tripit.course.engine.EngineInput;
 import com.tripit.course.engine.EngineResult;
+import com.tripit.course.engine.EngineStats;
 import com.tripit.course.filler.ScheduleFiller;
 import com.tripit.course.product.Product;
 import com.tripit.course.travel.ScheduleTravel;
@@ -71,11 +72,13 @@ public class CourseRecommendService {
     private final RecommendResultStore store;
     private final CourseProperties props;
     private final Clock clock;
+    private final SearchReportStore reports;
 
     public CourseRecommendService(CandidateFilter candidateFilter, CombinationEngine engine,
                                   TravelTimeVerifier verifier, ScheduleFiller filler, ScheduleTravel scheduleTravel,
                                   ConditionValidator conditionValidator, PreferenceTagRegistry preferenceTags,
-                                  RecommendResultStore store, CourseProperties props, Clock clock) {
+                                  RecommendResultStore store, CourseProperties props, Clock clock,
+                                  SearchReportStore reports) {
         this.candidateFilter = candidateFilter;
         this.engine = engine;
         this.verifier = verifier;
@@ -86,6 +89,7 @@ public class CourseRecommendService {
         this.store = store;
         this.props = props;
         this.clock = clock;
+        this.reports = reports;
     }
 
     public RecommendResponse recommend(CourseConditions conditions) {
@@ -118,11 +122,14 @@ public class CourseRecommendService {
             CachedRecommendation hit = cached.get();
             RecommendResponse response = new RecommendResponse(requestId, hit.courses(), false, hit.relaxed(), hit.nextAction());
             store.saveSession(new RecommendSession(requestId, conditions, response));
+            reports.save(new SearchReport(requestId, LocalDateTime.now(clock), true, false, candidateFilter.countOnSale(),
+                    List.of(), 0, 0, hit.courses().size(), 0, elapsedMs(started)));
             log.info("recommend requestId={} cacheHit=true courses={} totalMs={}", requestId, hit.courses().size(), elapsedMs(started));
             return response;
         }
 
         SearchOutcome outcome = search(spec, today, random);
+        List<SearchReport.Step> steps = new ArrayList<>(List.of(outcome.step(null)));
         List<String> relaxed = new ArrayList<>();
         for (Relaxation relaxation : Relaxation.values()) {
             if (!outcome.ranked().isEmpty()) {
@@ -134,6 +141,7 @@ public class CourseRecommendService {
             spec = relaxation.apply(spec);
             relaxed.add(relaxation.name());
             outcome = search(spec, today, random);
+            steps.add(outcome.step(relaxation.name()));
         }
 
         long verifyStarted = System.nanoTime();
@@ -165,6 +173,8 @@ public class CourseRecommendService {
         }
         RecommendResponse response = new RecommendResponse(requestId, courses, fallback, relaxedOrNull, nextAction);
         store.saveSession(new RecommendSession(requestId, conditions, response));
+        reports.save(new SearchReport(requestId, LocalDateTime.now(clock), false, random, candidateFilter.countOnSale(),
+                steps, outcome.ranked().size(), verification.rejectedCount(), courses.size(), verifyMs, elapsedMs(started)));
 
         log.info("recommend requestId={} cacheHit=false random={} courses={} relaxed={} regions={} candidates={} runs={} nodes={} truncated={} "
                         + "filterMs={} engineMs={} verifyMs={} verifyRejected={} routeCalls={} routeCacheHits={} routeFailures={} "
@@ -200,7 +210,8 @@ public class CourseRecommendService {
         spec = spec.withTrip(course.startDate(), course.endDate());
         List<Product> candidates = candidateFilter.findCandidates(spec, course.region());
         EngineInput input = new EngineInput(course.startDate(), course.endDate(), spec.budget(), candidates,
-                !spec.preferences().isEmpty(), preferenceMatches(candidates, spec.preferences()), props.maxNodes());
+                !spec.preferences().isEmpty(), preferenceMatches(candidates, spec.preferences()), props.maxNodes(),
+                LocalDate.now(clock));
         List<CourseCandidate> replaced = engine.replace(input, courseIds, productId, excludedIds);
         if (replaced == null) {
             throw new NotFoundException("COURSE_CHANGED", "코스의 매물이 바뀌었습니다. 다시 추천받아 주세요.");
@@ -251,7 +262,7 @@ public class CourseRecommendService {
         }
         List<Trip> withProduct = trips.stream()
                 .filter(trip -> trip.candidates().stream().anyMatch(p -> p.getId() == productId)).toList();
-        List<CourseCandidate> courses = explore(spec, List.of(productRegion), byRegion, withProduct, 0).ranked().stream()
+        List<CourseCandidate> courses = explore(spec, List.of(productRegion), byRegion, withProduct, 0, today).ranked().stream()
                 .filter(course -> course.productIds().contains(productId)).toList();
         return !courses.isEmpty() && !verifier.select(courses, 1).selected().isEmpty();
     }
@@ -294,7 +305,17 @@ public class CourseRecommendService {
      * @param ranked 모든 지역·날짜 이동에서 나온 코스 후보, 점수 내림차순
      */
     private record SearchOutcome(List<CourseCandidate> ranked, List<String> regions, int candidateCount,
-                                 int runs, long nodes, boolean truncated, long filterMs, long engineMs) {
+                                 int runs, long nodes, boolean truncated, long filterMs, long engineMs, EngineStats stats) {
+
+        SearchReport.Step step(String relaxation) {
+            return new SearchReport.Step(relaxation, regions, candidateCount, runs, stats, ranked.size(), filterMs, engineMs);
+        }
+
+        /** 날짜를 정하지 않아 여행 길이를 늘려 가며 다시 찾았을 때 앞의 탐색 숫자를 더한다. */
+        SearchOutcome after(SearchOutcome earlier) {
+            return new SearchOutcome(ranked, regions, candidateCount, earlier.runs + runs, earlier.nodes + nodes,
+                    earlier.truncated || truncated, filterMs, earlier.engineMs + engineMs, earlier.stats.plus(stats));
+        }
     }
 
     /** 여행 하나를 찾을 기간과 그 기간의 후보. */
@@ -314,11 +335,12 @@ public class CourseRecommendService {
         long filterMs = elapsedMs(filterStarted);
 
         if (!spec.hasOpenDates()) {
-            return explore(spec, regions, candidatesByRegion, fixedTrips(spec, candidatesByRegion, today), filterMs);
+            return explore(spec, regions, candidatesByRegion, fixedTrips(spec, candidatesByRegion, today), filterMs, today);
         }
         SearchOutcome outcome = null;
         for (int nights : spec.openNights()) {
-            outcome = explore(spec, regions, candidatesByRegion, openTrips(candidatesByRegion, nights), filterMs);
+            SearchOutcome next = explore(spec, regions, candidatesByRegion, openTrips(candidatesByRegion, nights), filterMs, today);
+            outcome = outcome == null ? next : next.after(outcome);
             if (!outcome.ranked().isEmpty()) {
                 break;
             }
@@ -356,25 +378,28 @@ public class CourseRecommendService {
     }
 
     private SearchOutcome explore(SearchSpec spec, List<String> regions, Map<String, List<Product>> candidatesByRegion,
-                                  List<Trip> trips, long filterMs) {
+                                  List<Trip> trips, long filterMs, LocalDate today) {
         int runs = trips.size();
         int nodesPerRun = runs == 0 ? 0 : Math.max(1_000, props.maxNodes() / runs);
         long engineStarted = System.nanoTime();
         List<CourseCandidate> all = new ArrayList<>();
         long nodes = 0;
         boolean truncated = false;
+        EngineStats stats = EngineStats.EMPTY;
         for (Trip trip : trips) {
             EngineResult result = engine.search(new EngineInput(trip.start(), trip.end(), spec.budget(), trip.candidates(),
-                    !spec.preferences().isEmpty(), preferenceMatches(trip.candidates(), spec.preferences()), nodesPerRun));
+                    !spec.preferences().isEmpty(), preferenceMatches(trip.candidates(), spec.preferences()), nodesPerRun,
+                    today));
             all.addAll(result.courses());
             nodes += result.exploredNodes();
             truncated |= result.truncated();
+            stats = stats.plus(result.stats());
         }
         all.sort(Comparator.comparingDouble(CourseCandidate::score).reversed());
         long engineMs = elapsedMs(engineStarted);
 
         int candidateCount = candidatesByRegion.values().stream().mapToInt(List::size).sum();
-        return new SearchOutcome(all, regions, candidateCount, runs, nodes, truncated, filterMs, engineMs);
+        return new SearchOutcome(all, regions, candidateCount, runs, nodes, truncated, filterMs, engineMs, stats);
     }
 
     /** 지역과 출발일마다 점수가 높은 코스만 남긴 뒤 무작위로 뽑는다. 점수 내림차순은 유지한다. */

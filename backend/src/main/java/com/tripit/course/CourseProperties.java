@@ -60,16 +60,26 @@ public record CourseProperties(
      * </ul>
      * 양의 가중치(discount ~ preference) 합은 1.0이 되게 맞췄다.
      */
+    /**
+     * @param urgency 사용일 임박 가산점의 가중치. 0이면 쓰지 않는다
+     * @param urgencyDays 사용일까지 이 날짜 이상 남은 매물은 가산점이 없다
+     */
     public record Score(double discount, double nightCoverage, double dayCoverage, double itemCount,
                         double budgetSlack, double preference, double travelPenalty, double diversityPenalty,
-                        double maxDailyTravelMinutes, int targetItemCount) {
+                        double maxDailyTravelMinutes, int targetItemCount, double urgency, int urgencyDays) {
 
         public Score {
             targetItemCount = targetItemCount <= 0 ? 3 : targetItemCount;
+            urgencyDays = urgencyDays <= 0 ? 7 : urgencyDays;
         }
 
         public static Score defaults() {
-            return new Score(0.30, 0.20, 0.20, 0.15, 0.05, 0.10, 0.20, 0.30, 180, 3);
+            return new Score(0.30, 0.20, 0.20, 0.15, 0.05, 0.10, 0.20, 0.30, 180, 3, 0, 7);
+        }
+
+        public Score withUrgency(double weight) {
+            return new Score(discount, nightCoverage, dayCoverage, itemCount, budgetSlack, preference, travelPenalty,
+                    diversityPenalty, maxDailyTravelMinutes, targetItemCount, weight, urgencyDays);
         }
     }
 }

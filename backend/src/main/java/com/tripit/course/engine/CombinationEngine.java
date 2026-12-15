@@ -8,7 +8,9 @@ import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.PriorityQueue;
 import java.util.Set;
@@ -48,7 +50,7 @@ public class CombinationEngine {
     public EngineResult search(EngineInput input) {
         int nights = (int) ChronoUnit.DAYS.between(input.tripStart(), input.tripEnd());
         if (nights < 0 || nights > 62) {
-            return new EngineResult(List.of(), 0, false);
+            return new EngineResult(List.of(), 0, false, EngineStats.EMPTY);
         }
         List<Slot> slots = new ArrayList<>();
         for (Product product : input.candidates()) {
@@ -63,7 +65,13 @@ public class CombinationEngine {
 
         Search search = new Search(input, slots, nights);
         search.dfs(0);
-        return new EngineResult(search.sortedResults(), search.nodes, search.truncated);
+        Map<PruneReason, Long> rejected = new EnumMap<>(PruneReason.class);
+        for (PruneReason reason : PruneReason.values()) {
+            rejected.put(reason, search.rejected[reason.ordinal()]);
+        }
+        EngineStats stats = new EngineStats(input.candidates().size(), slots.size(), Math.pow(2, slots.size()) - 1,
+                search.nodes, rejected, search.truncated);
+        return new EngineResult(search.sortedResults(), search.nodes, search.truncated, stats);
     }
 
     /**
@@ -171,12 +179,14 @@ public class CombinationEngine {
      * @param nightCount 숙박한 밤 수 (체험은 0)
      */
     private record Slot(Product product, boolean stay, int day, int nightCount, long nightMask,
-                        List<Interval> busy, boolean preferred) {
+                        List<Interval> busy, boolean preferred, double urgency) {
     }
 
     private Slot toSlot(Product p, EngineInput input, int nights) {
         boolean preferred = input.preferenceMatchedIds().contains(p.getId());
         LocalDateTime start = effectiveStart(p);
+        double urgency = input.today() == null ? 0
+                : scorer.urgencyOf(ChronoUnit.DAYS.between(input.today(), start.toLocalDate()));
         LocalDateTime end = effectiveEnd(p);
         if (!end.isAfter(start) && !p.getType().isStay()) {
             return null;
@@ -199,14 +209,14 @@ public class CombinationEngine {
                 LocalTime from = k == 0 && start.toLocalTime().isAfter(props.eveningEnd()) ? start.toLocalTime() : props.eveningEnd();
                 busy.add(new Interval(night.atTime(from), night.plusDays(1).atTime(end.toLocalTime())));
             }
-            return new Slot(p, true, first, count, mask, busy, preferred);
+            return new Slot(p, true, first, count, mask, busy, preferred, urgency);
         }
         int day = (int) ChronoUnit.DAYS.between(input.tripStart(), start.toLocalDate());
         LocalDateTime tripEndExclusive = input.tripEnd().plusDays(1).atStartOfDay();
         if (day < 0 || day > nights || end.isAfter(tripEndExclusive)) {
             return null;
         }
-        return new Slot(p, false, day, 0, 0, List.of(new Interval(start, end)), preferred);
+        return new Slot(p, false, day, 0, 0, List.of(new Interval(start, end)), preferred, urgency);
     }
 
     /**
@@ -232,6 +242,8 @@ public class CombinationEngine {
                 new PriorityQueue<>(Comparator.comparingDouble(CourseCandidate::score));
         private long nodes;
         private boolean truncated;
+        private final long[] rejected = new long[PruneReason.values().length];
+        private double urgencySum;
 
         Search(EngineInput input, List<Slot> slots, int nights) {
             this.input = input;
@@ -269,26 +281,26 @@ public class CombinationEngine {
         private boolean tryAdd(Slot slot) {
             Product p = slot.product();
             if ((long) totalPrice + p.getTransferPrice() > input.budget()) {
-                return false; // 예산 초과
+                return reject(PruneReason.BUDGET);
             }
             if (slot.stay()) {
                 if ((nightMask & slot.nightMask()) != 0) {
-                    return false; // 같은 밤에 숙박 2개
+                    return reject(PruneReason.SAME_NIGHT);
                 }
             } else if (activitiesByDay.get(slot.day()).size() >= props.maxActivitiesPerDay()) {
-                return false;
+                return reject(PruneReason.DAILY_LIMIT);
             }
             for (Slot other : chosen) {
                 for (Interval a : slot.busy()) {
                     for (Interval b : other.busy()) {
                         if (a.overlaps(b)) {
-                            return false; // 시간 겹침
+                            return reject(PruneReason.TIME_OVERLAP);
                         }
                     }
                 }
             }
             if (!slot.stay() && !enoughGapToMove(slot)) {
-                return false; // 앞뒤 체험 사이 간격이 이동시간보다 짧음
+                return reject(PruneReason.TRAVEL_GAP); // 앞뒤 체험 사이 간격이 이동시간보다 짧음
             }
 
             apply(slot);
@@ -308,9 +320,14 @@ public class CombinationEngine {
                     dayKm[affected[i]] = previousKm[i];
                 }
                 unapply(slot);
-                return false; // 같은 날 이동 과도
+                return reject(PruneReason.TOO_FAR); // 같은 날 이동 과도
             }
             return true;
+        }
+
+        private boolean reject(PruneReason reason) {
+            rejected[reason.ordinal()]++;
+            return false;
         }
 
         /**
@@ -344,6 +361,7 @@ public class CombinationEngine {
 
         private void apply(Slot slot) {
             chosen.add(slot);
+            urgencySum += slot.urgency();
             totalPrice += slot.product().getTransferPrice();
             totalOrigin += slot.product().getOriginPrice();
             if (slot.preferred()) {
@@ -363,6 +381,7 @@ public class CombinationEngine {
 
         private void unapply(Slot slot) {
             chosen.remove(chosen.size() - 1);
+            urgencySum -= slot.urgency();
             totalPrice -= slot.product().getTransferPrice();
             totalOrigin -= slot.product().getOriginPrice();
             if (slot.preferred()) {
@@ -422,7 +441,8 @@ public class CombinationEngine {
                 }
             }
             CourseMetrics metrics = new CourseMetrics(totalPrice, totalOrigin, input.budget(), nights,
-                    Long.bitCount(nightMask), days, activityDays, chosen.size(), travelMinutes / days, preferenceRatio);
+                    Long.bitCount(nightMask), days, activityDays, chosen.size(), travelMinutes / days, preferenceRatio,
+                    input.today() == null ? null : urgencySum / chosen.size());
             double score = scorer.score(metrics);
 
             if (top.size() >= props.topK() && score <= top.peek().score()) {

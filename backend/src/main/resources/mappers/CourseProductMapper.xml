@@ -45,6 +45,12 @@
         LIMIT #{limit}
     </select>
 
+    <select id="countOnSale" resultType="int">
+        SELECT COUNT(*) FROM products
+        WHERE status = #{status} AND sale_ends_at &gt; #{now}
+        AND region IS NOT NULL AND latitude IS NOT NULL AND longitude IS NOT NULL
+    </select>
+
     <select id="countSellable" resultType="int">
         SELECT COUNT(*) FROM products
         WHERE seller_id = #{sellerId} AND status = #{status} AND sale_ends_at &gt; #{now}

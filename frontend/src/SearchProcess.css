@@ -1,0 +1,29 @@
+/* 탐색 과정 보기 (개발자) */
+.search-process { display: grid; gap: 10px; margin-top: 18px; }
+.search-process-toggle { justify-self: start; padding: 8px 14px; border: 1px dashed #8a97a8; border-radius: 10px; background: white; color: #33465c; font-weight: 700; cursor: pointer; }
+.search-process-toggle small { margin-left: 4px; padding: 1px 6px; border-radius: 6px; background: #33465c; color: white; font-size: 11px; }
+.search-process-body { padding: 18px 20px; }
+.search-process-cache { margin: 0; color: #526071; }
+.search-funnel { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.search-funnel > li { display: grid; grid-template-columns: 150px auto 1fr; align-items: baseline; gap: 4px 14px; padding: 10px 14px; border-left: 4px solid #d9cfc6; border-radius: 0 10px 10px 0; background: #faf7f4; }
+.search-funnel > li > span { color: #526071; font-size: 14px; font-weight: 700; }
+.search-funnel > li > strong { color: #1f2a37; font-size: 18px; white-space: nowrap; }
+.search-funnel > li > small { color: #6b7685; font-size: 13px; }
+.search-funnel > li.search-step-title { display: block; padding: 4px 0 0; border: 0; background: none; }
+.search-funnel > li.search-step-title span { color: #a53f1a; }
+.search-funnel > li.search-big { border-left-color: #8a97a8; }
+.search-funnel > li.search-big strong { color: #33465c; font-size: 22px; }
+.search-funnel > li.search-good { border-left-color: #2f8a57; background: #f1faf4; }
+.search-funnel > li.search-good strong { color: #1d6b3e; }
+.search-funnel > li.search-final { border-left-color: #a53f1a; background: #fff6f0; }
+.search-funnel > li.search-final strong { color: #a53f1a; }
+.search-pruned { grid-template-columns: 1fr !important; }
+.search-pruned ul { display: grid; gap: 6px; margin: 4px 0; padding: 0; list-style: none; }
+.search-pruned ul li { display: grid; grid-template-columns: 150px 1fr 60px; align-items: center; gap: 10px; font-size: 13px; color: #39485a; }
+.search-pruned i { height: 12px; border-radius: 6px; background: #d98b62; }
+.search-pruned b { text-align: right; color: #1f2a37; }
+@media (max-width: 640px) {
+  .search-funnel > li { grid-template-columns: 1fr auto; }
+  .search-funnel > li > small { grid-column: 1 / -1; }
+  .search-pruned ul li { grid-template-columns: 110px 1fr 48px; }
+}

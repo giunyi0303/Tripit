@@ -57,7 +57,7 @@ class CourseRecommendServiceTest {
                 TestFixtures.filler(TestFixtures.NO_PLACE_API, engine),
                 TestFixtures.scheduleTravel(routeClient, props),
                 new ConditionValidator(TestFixtures.REGIONS, props.maxTripNights()), TestFixtures.PREFERENCE_TAGS,
-                store, props, clock);
+                store, props, clock, new SearchReportStore());
     }
 
     private static CourseConditions conditions(String region, int budget) {

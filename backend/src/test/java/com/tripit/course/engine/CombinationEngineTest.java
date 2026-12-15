@@ -235,6 +235,44 @@ class CombinationEngineTest {
     }
 
     @Test
+    void 버린_조합을_이유별로_센다() {
+        Product hotel = stay(at(DAY1, 15, 0), at(DAY2, 11, 0), 100_000, 150_000);
+        Product otherHotel = stay(at(DAY1, 15, 0), at(DAY2, 11, 0), 90_000, 120_000);
+        Product a = activity(at(DAY1, 13, 0), at(DAY1, 15, 0), 30_000, 50_000);
+        Product b = activity(at(DAY1, 14, 0), at(DAY1, 16, 0), 30_000, 50_000);
+        Product pricey = activity(at(DAY2, 13, 0), at(DAY2, 15, 0), 180_000, 200_000);
+        Product outside = activity(at(DAY2.plusDays(3), 13, 0), at(DAY2.plusDays(3), 15, 0), 10_000, 20_000);
+
+        EngineStats stats = search(DAY1, DAY2, 200_000, List.of(hotel, otherHotel, a, b, pricey, outside)).stats();
+
+        assertThat(stats.candidates()).isEqualTo(6);
+        assertThat(stats.usable()).isEqualTo(5); // 여행 기간 밖의 매물은 처음부터 뺀다
+        assertThat(stats.possibleCombinations()).isEqualTo(31); // 2^5 - 1
+        assertThat(stats.rejected().get(PruneReason.SAME_NIGHT)).isPositive();
+        assertThat(stats.rejected().get(PruneReason.TIME_OVERLAP)).isPositive();
+        assertThat(stats.rejected().get(PruneReason.BUDGET)).isPositive();
+        assertThat(stats.validCombinations() + stats.rejectedTotal()).isLessThan(31 * 5);
+    }
+
+    @Test
+    void 기준일을_주면_사용일이_가까운_코스에_가산점을_준다() {
+        CombinationEngine urgent = new CombinationEngine(props, new CourseScorer(props.score().withUrgency(0.1)));
+        Product near = activity(at(DAY1, 13, 0), at(DAY1, 15, 0), 30_000, 50_000);
+        Product far = activity(at(DAY1.plusDays(10), 13, 0), at(DAY1.plusDays(10), 15, 0), 30_000, 50_000);
+
+        double nearScore = urgent.search(new EngineInput(DAY1, DAY1, 100_000, List.of(near), false, Set.of(), 1_000, DAY1.minusDays(1)))
+                .courses().get(0).score();
+        double farScore = urgent.search(new EngineInput(DAY1.plusDays(10), DAY1.plusDays(10), 100_000, List.of(far), false, Set.of(),
+                1_000, DAY1.minusDays(1))).courses().get(0).score();
+        double withoutToday = urgent.search(new EngineInput(DAY1, DAY1, 100_000, List.of(near), false, Set.of(), 1_000))
+                .courses().get(0).score();
+
+        // 하루 남으면 0.1 × (1 - 1/7), 7일 넘게 남으면 가산점 없음
+        assertThat(nearScore - farScore).isCloseTo(0.1 * 6 / 7, org.assertj.core.data.Offset.offset(1e-9));
+        assertThat(withoutToday).isEqualTo(farScore);
+    }
+
+    @Test
     void 후보가_0개면_코스도_0개() {
         EngineResult result = search(DAY1, DAY2, 500_000, List.of());
 

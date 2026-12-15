@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import SearchProcess from './SearchProcess.vue';
 import { budgets, changedFields, fieldLabels, mainRegions, preferenceTags, productTypes, regions, relaxedLabels, travelLabel, tripLength, tripLengths } from './courseOptions.js';
 import { discountPercent } from './productPrice.js';
 import { isTourPhoto, tourPhotoCredit } from './photoCredit.js';
@@ -13,6 +14,14 @@ import './CourseRecommend.css';
 const props = defineProps({ signedInAs: String, checkingSession: Boolean });
 // 코스 저장은 로그인한 회원만 할 수 있다. 추천은 누구나 받는다.
 const canSave = computed(() => Boolean(props.signedInAs));
+// 개발자 아이디(TRIPIT_DEV_IDS)로 로그인했으면 추천 결과 아래에 탐색 과정을 볼 수 있다
+const isDev = ref(false);
+watch(() => props.signedInAs, async loginId => {
+  isDev.value = false;
+  if (!loginId) return;
+  const response = await fetch('/api/dev/access', { cache: 'no-store' }).catch(() => null);
+  isDev.value = Boolean(response?.ok && (await response.json()).dev);
+}, { immediate: true });
 
 const won = new Intl.NumberFormat('ko-KR');
 const sentence = ref('');
@@ -743,6 +752,7 @@ onUnmounted(() => {
             </div>
           </article>
         </template>
+        <SearchProcess v-if="isDev && result && !searching && !feedback" :request-id="result.requestId" />
       </section>
     </div>
   </main>

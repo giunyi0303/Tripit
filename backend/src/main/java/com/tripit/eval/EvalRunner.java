@@ -41,6 +41,7 @@ public class EvalRunner implements ApplicationRunner {
 
     private final ParseEvaluator parseEvaluator;
     private final QualityEvaluator qualityEvaluator;
+    private final UrgencyEvaluator urgencyEvaluator;
     private final FlowEvaluator flowEvaluator;
     private final RetryEvaluator retryEvaluator;
     private final StrategyEvaluator strategyEvaluator;
@@ -56,7 +57,7 @@ public class EvalRunner implements ApplicationRunner {
     private final Resource newCasesFile;
     private final Resource editCasesFile;
 
-    public EvalRunner(ParseEvaluator parseEvaluator, QualityEvaluator qualityEvaluator, FlowEvaluator flowEvaluator,
+    public EvalRunner(ParseEvaluator parseEvaluator, QualityEvaluator qualityEvaluator, UrgencyEvaluator urgencyEvaluator, FlowEvaluator flowEvaluator,
                       RetryEvaluator retryEvaluator, StrategyEvaluator strategyEvaluator, EvalMapper mapper, ObjectMapper objectMapper, ApplicationContext context, Clock clock,
                       @Value("${tripit.eval.targets:parse,edit,retry,quality,flow}") List<String> targets,
                       @Value("${tripit.eval.versions:rule,parse_v1,parse_v2}") List<String> versions,
@@ -67,6 +68,7 @@ public class EvalRunner implements ApplicationRunner {
                       @Value("${tripit.eval.edit-cases:classpath:eval/edit_cases.jsonl}") Resource editCasesFile) {
         this.parseEvaluator = parseEvaluator;
         this.qualityEvaluator = qualityEvaluator;
+        this.urgencyEvaluator = urgencyEvaluator;
         this.flowEvaluator = flowEvaluator;
         this.retryEvaluator = retryEvaluator;
         this.strategyEvaluator = strategyEvaluator;
@@ -122,6 +124,9 @@ public class EvalRunner implements ApplicationRunner {
         }
         if (targets.contains("quality")) {
             out.append(qualityEvaluator.run(scenarios, SEED, regions).toTable()).append('\n');
+        }
+        if (targets.contains("urgency")) {
+            out.append(urgencyEvaluator.run(scenarios, SEED, regions).toTable()).append('\n');
         }
         if (targets.contains("flow")) {
             out.append(flowEvaluator.run(0, SEED, cases).toTable()).append('\n');
