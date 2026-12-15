@@ -2,6 +2,8 @@
 import { onUnmounted, ref, watch } from 'vue';
 import { productTypes, travelLabel } from './courseOptions.js';
 import { sessionRequest } from './security.js';
+import CourseMap from './CourseMap.vue';
+import { dayColor, stopNo } from './kakaoMap.js';
 import './Market.css';
 import './CourseRecommend.css';
 
@@ -165,13 +167,15 @@ onUnmounted(() => {
           <p v-else-if="!detail" role="status">일정을 불러오는 중이에요.</p>
           <template v-else>
             <p v-if="detail.reason" class="course-reason">{{ detail.reason }}</p>
-            <section v-for="day in schedule(detail)" :key="day.dayNo">
+            <CourseMap :days="schedule(detail)" />
+            <section v-for="(day, dayIndex) in schedule(detail)" :key="day.dayNo">
               <h4>{{ day.dayNo }}일차 <small>{{ day.date }}</small></h4>
               <ol class="course-schedule">
                 <li v-for="(entry, index) in day.entries" :key="entry.key" :class="{ 'course-ended': entry.availability === 'ENDED' }">
                   <time v-if="!entry.filler" :datetime="entry.startAt">{{ entry.startAt.slice(11, 16) }}</time>
                   <span v-else></span>
                   <div>
+                    <b class="course-stop-no" :class="{ 'course-stop-no-place': entry.filler }" :style="{ '--pin': dayColor(dayIndex) }">{{ stopNo(schedule(detail), dayIndex, index) }}</b>
                     <span class="type">{{ entry.filler ? (entry.contentType === 'RESTAURANT' ? '주변 음식점' : '주변 관광지') : productTypes[entry.type] }}</span>
                     <b v-if="entry.filler || entry.availability === 'ENDED'">{{ entry.title }}</b>
                     <a v-else :href="`#/products/${entry.productId}`">{{ entry.title }}</a>
@@ -183,7 +187,7 @@ onUnmounted(() => {
                 </li>
               </ol>
             </section>
-            <small class="course-estimate">가격은 저장할 때 기준이에요. 이동시간은 자동차 기준이고, '약'은 직선거리로 추정한 시간이에요.</small>
+            <small class="course-estimate">가격은 저장할 때 기준이에요. 이동시간은 자동차 기준이고, '(추정)'은 직선거리로 어림한 시간이에요.</small>
           </template>
         </template>
       </article>

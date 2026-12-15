@@ -12,6 +12,8 @@ import java.time.LocalDateTime;
  * @param travelMinutesEstimated travelMinutesFromPrev가 직선거리로 추정한 값인지
  * @param capacity 이용할 수 있는 최대 인원
  * @param thumbnailUrl 매물 대표 사진. 없으면 null
+ * @param lat 이용 장소 위도. 지도에 표시한다
+ * @param lng 이용 장소 경도
  */
 public record CourseItemDto(
         Long productId,
@@ -27,6 +29,8 @@ public record CourseItemDto(
         Integer travelMinutesFromPrev,
         boolean travelMinutesEstimated,
         int capacity,
-        String thumbnailUrl
+        String thumbnailUrl,
+        double lat,
+        double lng
 ) {
 }

@@ -26,8 +26,9 @@ export function changedFields(before, after) {
 export function travelLabel(entry, firstOfDay) {
   const minutes = entry.travelMinutesFromPrev;
   if (minutes == null) return '';
-  const from = firstOfDay ? '숙소에서' : '이동';
-  return minutes < 1 ? `${from} 1분 이내` : `${from} ${entry.travelMinutesEstimated ? '약 ' : ''}${minutes}분`;
+  const from = firstOfDay ? '숙소에서 ' : '';
+  if (minutes < 1) return `${from}차로 1분 이내`;
+  return entry.travelMinutesEstimated ? `${from}차로 약 ${minutes}분 (추정)` : `${from}차로 ${minutes}분`;
 }
 export const relaxedLabels = {
   DATE_PLUS_MINUS_1: '날짜를 앞뒤 하루씩 넓혔어요',

@@ -100,7 +100,7 @@ public class SavedCourseService {
                         toLocal(i.getStartAt()), toLocal(i.getEndAt()), i.getPriceSnapshot(), i.getCurrentPrice(),
                         availability(i), i.getDayNo(), i.getSeq(),
                         travels.get(new Position(i.getDayNo(), i.getSeq())).minutes(),
-                        travels.get(new Position(i.getDayNo(), i.getSeq())).estimated()))
+                        travels.get(new Position(i.getDayNo(), i.getSeq())).estimated(), i.getLat(), i.getLng()))
                 .toList();
         List<SavedCourseDetail.Filler> fillers = fillerRows.stream()
                 .map(f -> new SavedCourseDetail.Filler(f.contentId(), f.contentType(), f.title(), f.lat(), f.lng(), f.dayNo(),

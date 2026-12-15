@@ -3,8 +3,10 @@ import { computed, nextTick, onUnmounted, reactive, ref } from 'vue';
 import { budgets, changedFields, fieldLabels, mainRegions, preferenceTags, productTypes, regions, relaxedLabels, travelLabel, tripLength, tripLengths } from './courseOptions.js';
 import { discountPercent } from './productPrice.js';
 import { isTourPhoto, tourPhotoCredit } from './photoCredit.js';
+import { dayColor, stopNo } from './kakaoMap.js';
 import banner from './assets/coast-banner.png';
 import { sessionPost } from './security.js';
+import CourseMap from './CourseMap.vue';
 import './Market.css';
 import './CourseRecommend.css';
 
@@ -498,12 +500,14 @@ onUnmounted(() => controller.abort());
                 <button type="button" :disabled="searching" @click="recommend">다시 추천받기</button>
               </p>
               <p v-else-if="reasonStatus === 'error'" class="course-reason"><span class="course-reason-label">추천 이유</span>{{ fallbackReason(course) }}</p>
-              <section v-for="day in schedule(course)" :key="day.dayNo" class="course-day">
+              <CourseMap :days="schedule(course)" />
+              <section v-for="(day, dayIndex) in schedule(course)" :key="day.dayNo" class="course-day">
                 <h4><span>{{ day.dayNo }}일차</span> <small>{{ day.date }}</small></h4>
                 <ol class="course-schedule">
                   <li v-for="(entry, index) in day.entries" :key="entry.key" :class="entry.filler ? 'course-stop-place' : 'course-stop-product'">
                     <time :datetime="entry.at">{{ entry.at.slice(11, 16) }}</time>
                     <div class="course-stop">
+                      <b class="course-stop-no" :class="{ 'course-stop-no-place': entry.filler }" :style="{ '--pin': dayColor(dayIndex) }">{{ stopNo(schedule(course), dayIndex, index) }}</b>
                       <img v-if="!entry.filler && hasPhoto(entry)" class="course-thumb" :src="entry.thumbnailUrl" alt="" loading="lazy"
                            @error="failedPhotos.add(entry.thumbnailUrl)">
                       <div class="course-stop-text">
@@ -522,7 +526,7 @@ onUnmounted(() => controller.abort());
                   </li>
                 </ol>
               </section>
-              <small v-if="[...course.items, ...course.fillers].some(entry => entry.travelMinutesEstimated)" class="course-estimate">이동시간은 자동차 기준이고, '약'은 직선거리로 추정한 시간이에요.</small>
+              <small v-if="[...course.items, ...course.fillers].some(entry => entry.travelMinutesEstimated)" class="course-estimate">이동시간은 자동차 기준이고, '(추정)'은 직선거리로 어림한 시간이에요.</small>
               <p v-if="replaceError[course.rank]" class="signup-error" role="alert">{{ replaceError[course.rank] }}</p>
               <div v-if="canSave" class="course-actions" role="status">
                 <template v-if="saveStatus[course.rank] === 'saved'">

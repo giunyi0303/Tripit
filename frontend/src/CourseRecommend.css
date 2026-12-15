@@ -119,3 +119,17 @@
 .course-split .course-group-label small { margin-left: 8px; color: #a53f1a; font-size: 13px; font-weight: 600; }
 .course-split .course-expired { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; color: #526071; }
 .course-split .course-expired button { padding: 6px 14px; border: 1px solid #a53f1a; border-radius: 999px; background: white; color: #a53f1a; font-weight: 700; cursor: pointer; }
+
+/* 코스 지도: 양도 매물은 색을 채운 번호, 들러 볼 곳은 테두리만 있는 번호 */
+.course-map { margin: 16px 0 4px; }
+.course-map-canvas { width: 100%; height: 280px; overflow: hidden; border: 1px solid #eadfd6; border-radius: 12px; background: #f3efe9; }
+.course-map-message { margin: 0; padding: 14px; border: 1px dashed #e0d4ca; border-radius: 12px; color: #6b7685; font-size: 13px; text-align: center; }
+.course-map-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0 0; padding: 0; color: #526071; font-size: 12px; list-style: none; }
+.course-map-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.course-map-legend .course-pin { --pin: #526071; width: 14px; height: 14px; border-width: 2px; }
+.course-map-legend i { display: inline-block; width: 18px; height: 4px; border-radius: 2px; }
+.course-pin { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 26px; height: 26px; border: 2px solid white; border-radius: 50%; background: var(--pin, #c2410c); box-shadow: 0 1px 4px #0005; color: white; font-size: 12px; font-weight: 800; line-height: 1; }
+.course-pin-place { width: 22px; height: 22px; border: 2.5px solid var(--pin, #c2410c); background: white; color: var(--pin, #c2410c); font-size: 11px; }
+.course-stop-no { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; align-self: center; border-radius: 50%; background: var(--pin); color: white; font-size: 11px; font-weight: 800; }
+.course-stop-no-place { box-sizing: border-box; border: 2px solid var(--pin); background: white; color: var(--pin); }
+@media (max-width: 640px) { .course-map-canvas { height: 220px; } }

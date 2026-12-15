@@ -130,6 +130,8 @@ class CourseApiIntegrationTest {
         String response = mvc.perform(guestPost("/api/courses/recommend").content(body))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.courses.length()").value(3))
+                .andExpect(jsonPath("$.courses[0].items[0].lat").isNumber())
+                .andExpect(jsonPath("$.courses[0].items[0].lng").isNumber())
                 .andReturn().getResponse().getContentAsString();
         String requestId = com.jayway.jsonpath.JsonPath.read(response, "$.requestId");
         long productId = ((Number) com.jayway.jsonpath.JsonPath.read(response, "$.courses[0].items[0].productId")).longValue();
@@ -270,6 +272,7 @@ class CourseApiIntegrationTest {
                 .andExpect(jsonPath("$.reason").isNotEmpty())
                 .andExpect(jsonPath("$.items.length()").value(3))
                 .andExpect(jsonPath("$.items[0].title").value("강릉 오션뷰 호텔"))
+                .andExpect(jsonPath("$.items[0].lat").isNumber())
                 .andExpect(jsonPath("$.items[0].startAt").value(day1 + "T15:00")) // DB는 UTC, 응답은 한국 시간
                 .andExpect(jsonPath("$.items[*].availability", everyItem(org.hamcrest.Matchers.is("ON_SALE"))))
                 .andExpect(jsonPath("$.fillers.length()").value(0));
