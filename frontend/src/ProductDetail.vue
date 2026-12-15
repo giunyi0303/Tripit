@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { discountPercent } from './productPrice.js';
+import { isTourPhoto, tourPhotoCredit } from './photoCredit.js';
 import { sessionPost } from './security.js';
 
 const props = defineProps({
@@ -138,6 +139,7 @@ onUnmounted(() => {
     <div v-else class="detail-layout">
       <div class="detail-media">
         <img v-if="product.thumbnailUrl && !imageFailed" :src="product.thumbnailUrl" alt="" @error="imageFailed = true">
+        <small v-if="isTourPhoto(product.thumbnailUrl) && !imageFailed" class="detail-photo-credit">{{ tourPhotoCredit }} · 근처 장소 사진</small>
         <div v-else class="detail-placeholder" aria-hidden="true">{{ typeLabel }}</div>
       </div>
 
@@ -217,8 +219,9 @@ onUnmounted(() => {
   grid-template-areas: "media purchase" "summary purchase" "schedule purchase" "seller purchase";
   gap: 16px 24px;
 }
-.detail-media { grid-area: media; overflow: hidden; border-radius: 18px; background: #faeee4; aspect-ratio: 3 / 2; }
+.detail-media { position: relative; grid-area: media; overflow: hidden; border-radius: 18px; background: #faeee4; aspect-ratio: 3 / 2; }
 .detail-media img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.detail-photo-credit { position: absolute; right: 10px; bottom: 10px; padding: 3px 8px; border-radius: 999px; background: #000000a0; color: white; font-size: 12px; }
 .detail-placeholder { display: grid; height: 100%; place-items: center; color: #795748; font-size: 22px; font-weight: 700; }
 .detail-summary { grid-area: summary; padding: 4px 0 6px; }
 .detail-summary h1 { margin: 5px 0 0; font-size: clamp(26px, 4vw, 38px); overflow-wrap: anywhere; }
