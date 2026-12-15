@@ -1,10 +1,12 @@
 <script setup>
 import { computed } from 'vue';
 import './Market.css';
+import ChatMessages from './ChatMessages.vue';
 
 const props = defineProps({
   route: { type: String, required: true },
   room: { type: Object, default: null },
+  roomId: String,
 });
 const courses = computed(() => props.route.startsWith('#/courses'));
 const saved = computed(() => props.route === '#/courses/saved');
@@ -51,22 +53,9 @@ const saved = computed(() => props.route === '#/courses/saved');
         </div>
         <p v-else>상품 상세에서 판매자와 대화를 시작할 수 있어요.</p>
       </aside>
-      <section class="market-chat-room" :class="{ 'market-chat-room-active': room }">
-        <header v-if="room" class="market-room-heading">
-          <div>
-            <h2>{{ room.sellerNickname || '판매자' }}</h2>
-            <p>채팅방 #{{ room.id }}</p>
-          </div>
-          <a :href="`#/products/${room.productId}`">상품 상세</a>
-        </header>
-        <div class="market-empty">
-          <h2>{{ room ? '메시지 기능을 준비 중이에요' : '대화를 선택해 주세요' }}</h2>
-          <p v-if="room">{{ room.title }}</p>
-        </div>
-        <div class="market-composer">
-          <input type="text" aria-label="메시지" placeholder="메시지를 입력하세요" disabled>
-          <button type="button" disabled>보내기</button>
-        </div>
+      <ChatMessages v-if="roomId" :room-id="roomId" :room="room" />
+      <section v-else class="market-empty">
+        <h2>대화를 선택해 주세요</h2>
       </section>
     </div>
   </main>

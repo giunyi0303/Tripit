@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.tripit.chat.ChatMessageMapper">
+
+    <select id="isParticipant" resultType="boolean">
+        SELECT EXISTS (
+        SELECT 1
+        FROM chat_rooms
+        WHERE id = #{roomId}
+        AND (buyer_id = #{memberId} OR seller_id = #{memberId})
+        )
+    </select>
+
+    <insert id="insertMessage">
+        INSERT INTO chat_messages (
+        room_id,
+        sender_id,
+        body,
+        created_at
+        )
+        VALUES (
+        #{roomId},
+        #{senderId},
+        #{body},
+        UTC_TIMESTAMP(6)
+        )
+    </insert>
+
+    <select id="findRecentMessages"
+            resultType="com.tripit.chat.ChatMessageResponse">
+        SELECT recent.id,
+        recent.body,
+        DATE_FORMAT(
+        recent.created_at,
+        '%Y-%m-%dT%H:%i:%s.%fZ'
+        ) AS created_at,
+        (recent.sender_id = #{memberId}) AS mine
+        FROM (
+        SELECT id, sender_id, body, created_at
+        FROM chat_messages
+        WHERE room_id = #{roomId}
+        ORDER BY id DESC
+        LIMIT 50
+        ) AS recent
+        ORDER BY recent.id ASC
+    </select>
+
+</mapper>
