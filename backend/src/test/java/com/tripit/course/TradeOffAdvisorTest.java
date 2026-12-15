@@ -84,13 +84,15 @@ class TradeOffAdvisorTest {
         assertThat(response.currentCourses()).isZero();
         assertThat(response.suggestions()).extracting(TradeOff::kind).containsExactly("DATES", "REGION", "BUDGET");
         assertThat(response.suggestions()).extracting(TradeOff::label)
-                .containsExactly("하루 늦추면 (12/27~12/28)", "강원으로 바꾸면", "예산을 6만 원 늘리면 (36만 원)");
+                .containsExactly("하루 늦추면 (12/27~12/28)", "강원으로 바꾸면", "예산이 4만 원 모자라요. 34만 원으로 늘리면");
         TradeOff later = response.suggestions().get(0);
         assertThat(later.request().startDate()).isEqualTo(DAY2);
         assertThat(later.request().region()).isEqualTo("GANGNEUNG");
         assertThat(later.courseCount()).isEqualTo(1);
         assertThat(later.lowestPrice()).isEqualTo(100_000);
-        assertThat(response.suggestions().get(2).request().budget()).isEqualTo(360_000);
+        // 36만 원(+20%)이 아니라 코스가 나오는 가장 작은 예산
+        assertThat(response.suggestions().get(2).request().budget()).isEqualTo(340_000);
+        assertThat(response.suggestions().get(2).lowestPrice()).isEqualTo(340_000);
     }
 
     @Test

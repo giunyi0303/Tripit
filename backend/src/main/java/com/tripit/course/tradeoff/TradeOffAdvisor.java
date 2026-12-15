@@ -80,7 +80,10 @@ public class TradeOffAdvisor {
             return new TradeOffResponse(current.courses(), List.of(), probes);
         }
         List<TradeOff> found = new ArrayList<>();
-        for (List<Option> kind : options(c, request.nights())) {
+        Integer exact = c.budget() != null && !c.fixedFields().contains("budget")
+                ? exactBudget(c, request.nights(), memberId, current.courses()) : null;
+        probes += exact == null ? 0 : 1;
+        for (List<Option> kind : options(c, request.nights(), exact)) {
             for (Option option : kind) {
                 if (elapsedMs(started) > TIME_LIMIT_MS) {
                     break;
@@ -109,8 +112,25 @@ public class TradeOffAdvisor {
         return new Found(selected.size(), lowest);
     }
 
-    /** 바꿔 볼 조건을 종류별로, 적게 바꾸는 순서대로 만든다. */
-    private List<List<Option>> options(CourseConditions c, Integer nights) {
+    /**
+     * 코스가 하나라도 더 나오는 가장 작은 예산. 예산을 빼고 찾은 코스들을 싼 것부터 넣어 보며, 고를 수 있는 코스가
+     * 지금보다 많아지는 첫 금액을 천 원 단위로 올린다. 그런 금액이 없으면 null.
+     */
+    private Integer exactBudget(CourseConditions c, Integer nights, Long memberId, int current) {
+        List<CourseCandidate> ranked = recommendService.probe(c.withBudget(null), nights, memberId);
+        List<Integer> prices = ranked.stream().map(r -> r.metrics().totalPrice()).filter(p -> p > c.budget())
+                .distinct().sorted().toList();
+        for (int price : prices) {
+            List<CourseCandidate> within = ranked.stream().filter(r -> r.metrics().totalPrice() <= price).toList();
+            if (selector.select(within, props.courseCount()).size() > current) {
+                return (int) (Math.ceil(price / 1_000.0) * 1_000);
+            }
+        }
+        return null;
+    }
+
+    /** 바꿔 볼 조건을 종류별로, 적게 바꾸는 순서대로 만든다. 예산은 꼭 필요한 만큼(exact)을 먼저 본다. */
+    private List<List<Option>> options(CourseConditions c, Integer nights, Integer exact) {
         List<List<Option>> kinds = new ArrayList<>();
         LocalDate today = LocalDate.now(clock);
         boolean datesSet = c.startDate() != null && c.endDate() != null;
@@ -138,8 +158,15 @@ public class TradeOffAdvisor {
         }
         if (c.budget() != null && !c.fixedFields().contains("budget")) {
             List<Option> budgets = new ArrayList<>();
+            if (exact != null) {
+                budgets.add(new Option("BUDGET", "예산이 " + won(exact - c.budget()) + " 모자라요. " + won(exact)
+                        + "으로 늘리면", c.withBudget(exact), nights));
+            }
             for (double step : BUDGET_STEPS) {
                 int raised = (int) (Math.ceil(c.budget() * (1 + step) / 10_000.0) * 10_000);
+                if (exact != null && raised <= exact) {
+                    continue;
+                }
                 budgets.add(new Option("BUDGET", "예산을 " + won(raised - c.budget()) + " 늘리면 (" + won(raised) + ")",
                         c.withBudget(raised), nights));
             }

@@ -22,6 +22,7 @@ import java.util.List;
  * @param people 정하지 않았으면 0이고 LLM에 넘기지 않는다
  * @param budget LLM에는 넘기지 않는다. 할인율을 예산과 비교한 틀린 문장을 쓰기 때문이다. 사실 대조에만 쓴다
  * @param preferences 사용자가 고른 선호 중 이 코스의 매물이나 장소에 있는 것. 없는 선호를 넘기면 LLM이 있는 것처럼 쓴다
+ * @param unmatchedPreferences 사용자가 골랐지만 이 코스에 없는 선호. LLM에는 넘기지 않고, 이유 문장이 있는 것처럼 쓰는지 대조에만 쓴다
  */
 public record CourseFacts(
         @JsonIgnore int rank,
@@ -39,8 +40,20 @@ public record CourseFacts(
         int discountPercent,
         List<String> preferences,
         List<Item> items,
-        List<Spot> fillers
+        List<Spot> fillers,
+        @JsonIgnore List<String> unmatchedPreferences
 ) {
+
+    public CourseFacts {
+        unmatchedPreferences = unmatchedPreferences == null ? List.of() : List.copyOf(unmatchedPreferences);
+    }
+
+    public CourseFacts(int rank, String regionCode, String region, LocalDate startDate, LocalDate endDate, int nights, int days,
+                       int people, int budget, int totalPrice, int totalOriginPrice, int savedAmount, int discountPercent,
+                       List<String> preferences, List<Item> items, List<Spot> fillers) {
+        this(rank, regionCode, region, startDate, endDate, nights, days, people, budget, totalPrice, totalOriginPrice,
+                savedAmount, discountPercent, preferences, items, fillers, List.of());
+    }
 
     private static final DateTimeFormatter HH_MM = DateTimeFormatter.ofPattern("HH:mm");
 
@@ -66,7 +79,8 @@ public record CourseFacts(
                 percent(course.totalPrice(), course.totalOriginPrice()),
                 conditions.preferences().stream().filter(tag -> contains(course, tag, preferenceTags)).toList(),
                 items,
-                fillers);
+                fillers,
+                conditions.preferences().stream().filter(tag -> !contains(course, tag, preferenceTags)).toList());
     }
 
     private static boolean contains(CourseDto course, String tag, PreferenceTagRegistry preferenceTags) {
