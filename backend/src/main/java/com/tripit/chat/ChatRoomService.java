@@ -8,6 +8,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.List;
+
 @Service
 @RequiredArgsConstructor
 public class ChatRoomService {
@@ -52,4 +54,19 @@ public class ChatRoomService {
 
         return new ChatRoomResponse(roomId);
     }
+
+    @Transactional(readOnly = true)
+    public List<ChatRoomSummaryResponse> getMyRooms(String loginId) {
+        MemberLoginInfo member = memberMapper.findByLoginId(loginId);
+
+        if (member == null || !"ACTIVE".equals(member.getStatus())) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "채팅을 사용할 수 있는 계정인지 확인해 주세요."
+            );
+        }
+
+        return chatRoomMapper.findRoomsByMemberId(member.getId());
+    }
+
 }

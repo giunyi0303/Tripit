@@ -7,6 +7,7 @@ const props = defineProps({
   room: { type: Object, default: null },
 });
 
+const emit = defineEmits(['messages-updated']);
 const messages = ref([]);
 const status = ref('loading');
 const sending = ref(false);
@@ -63,6 +64,7 @@ async function sendMessage() {
     if (response.status !== 201) throw new Error('Message send failed');
 
     draft.value = '';
+    emit('messages-updated');
     await loadMessages();
   } catch {
     if (!lifetime.signal.aborted) sendError.value = '메시지를 보내지 못했어요. 다시 시도해 주세요.';

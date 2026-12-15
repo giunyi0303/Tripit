@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import './Market.css';
 import ChatMessages from './ChatMessages.vue';
 
@@ -10,6 +10,45 @@ const props = defineProps({
 });
 const courses = computed(() => props.route.startsWith('#/courses'));
 const saved = computed(() => props.route === '#/courses/saved');
+
+const rooms = ref([]);
+const inboxStatus = ref('loading');
+const lifetime = new AbortController();
+const roomClock = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short',
+});
+const selectedRoom = computed(() => {
+  const room = rooms.value.find(item => String(item.roomId) === props.roomId);
+  return room ? {
+    productId: room.productId,
+    title: room.productTitle,
+    sellerNickname: room.otherMemberNickname,
+  } : props.room;
+});
+
+async function loadRooms() {
+  try {
+    const response = await fetch('/api/chat/rooms', { cache: 'no-store', signal: lifetime.signal });
+    if (lifetime.signal.aborted) return;
+    if (response.status === 401) {
+      rooms.value = [];
+      inboxStatus.value = 'login';
+      return;
+    }
+    if (!response.ok) throw new Error('Chat list request failed');
+    const result = await response.json();
+    if (lifetime.signal.aborted) return;
+    rooms.value = result;
+    inboxStatus.value = 'ready';
+  } catch {
+    if (!lifetime.signal.aborted) inboxStatus.value = 'error';
+  }
+}
+
+onMounted(() => {
+  if (props.route === '#/chat') void loadRooms();
+});
+onUnmounted(() => lifetime.abort());
 </script>
 
 <template>
@@ -46,14 +85,31 @@ const saved = computed(() => props.route === '#/courses/saved');
     <h1>채팅</h1>
     <div class="market-chat">
       <aside class="market-chat-list">
-        <h2>대화 목록</h2>
-        <div v-if="room" class="market-current-chat">
-          <strong>{{ room.sellerNickname || '판매자' }}</strong>
-          <p>{{ room.title }}</p>
+        <div class="inbox-heading">
+          <h2>대화 목록</h2>
+          <button v-if="inboxStatus === 'ready'" type="button" @click="loadRooms">목록 새로고침</button>
         </div>
-        <p v-else>상품 상세에서 판매자와 대화를 시작할 수 있어요.</p>
+        <p v-if="inboxStatus === 'loading'" role="status">대화 목록을 불러오는 중이에요.</p>
+        <p v-else-if="inboxStatus === 'login'"><a href="#/login">로그인</a>하면 내 대화를 볼 수 있어요.</p>
+        <div v-else-if="inboxStatus === 'error'" role="alert">
+          <p>대화 목록을 불러오지 못했어요.</p>
+          <button type="button" @click="loadRooms">다시 시도</button>
+        </div>
+        <p v-else-if="rooms.length === 0">아직 대화가 없어요.</p>
+        <ul v-else class="inbox-rooms">
+          <li v-for="entry in rooms" :key="entry.roomId">
+            <a :href="`#/chat/${entry.roomId}`" :aria-current="String(entry.roomId) === roomId ? 'page' : undefined">
+              <strong>{{ entry.otherMemberNickname }}</strong>
+              <span>{{ entry.productTitle }}</span>
+              <small>{{ entry.lastMessage || '아직 메시지가 없어요' }}</small>
+              <time v-if="entry.lastMessageAt" :datetime="entry.lastMessageAt">
+                {{ roomClock.format(new Date(entry.lastMessageAt)) }}
+              </time>
+            </a>
+          </li>
+        </ul>
       </aside>
-      <ChatMessages v-if="roomId" :room-id="roomId" :room="room" />
+      <ChatMessages v-if="roomId" :room-id="roomId" :room="selectedRoom" @messages-updated="loadRooms" />
       <section v-else class="market-empty">
         <h2>대화를 선택해 주세요</h2>
       </section>
@@ -71,3 +127,16 @@ const saved = computed(() => props.route === '#/courses/saved');
     </section>
   </main>
 </template>
+
+<style scoped>
+.inbox-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.inbox-heading h2, .inbox-heading button { margin: 0; }
+.inbox-heading button { padding: 5px 8px; font-size: 12px; }
+.inbox-rooms { display: grid; gap: 6px; margin: 14px 0 0; padding: 0; list-style: none; }
+.inbox-rooms a { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; color: #19283a; text-decoration: none; overflow-wrap: anywhere; }
+.inbox-rooms a:hover, .inbox-rooms a[aria-current="page"] { background: #fff0e5; }
+.inbox-rooms strong { margin-top: 0; }
+.inbox-rooms span { font-size: 14px; }
+.inbox-rooms small, .inbox-rooms time { color: #526071; font-size: 12px; }
+.inbox-rooms small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>
