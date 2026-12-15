@@ -113,3 +113,9 @@
   .course-split .course-schedule li { grid-template-columns: 42px minmax(0, 1fr); }
   .course-split .course-schedule li > .course-price { grid-column: 2; flex-direction: row; align-items: center; justify-content: space-between; }
 }
+
+/* 문장에서 찾지 못한 조건: 빈칸으로 강조하고 짧게 다시 묻는다 */
+.course-split .course-ask { margin: 0 -8px; padding: 8px; border: 1.5px dashed #e0a27f; border-radius: 12px; background: #fffaf6; }
+.course-split .course-group-label small { margin-left: 8px; color: #a53f1a; font-size: 13px; font-weight: 600; }
+.course-split .course-expired { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; color: #526071; }
+.course-split .course-expired button { padding: 6px 14px; border: 1px solid #a53f1a; border-radius: 999px; background: white; color: #a53f1a; font-weight: 700; cursor: pointer; }

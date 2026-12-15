@@ -8,7 +8,9 @@ import { sessionPost } from './security.js';
 import './Market.css';
 import './CourseRecommend.css';
 
-defineProps({ signedInAs: String, checkingSession: Boolean });
+const props = defineProps({ signedInAs: String, checkingSession: Boolean });
+// 코스 저장은 로그인한 회원만 할 수 있다. 추천은 누구나 받는다.
+const canSave = computed(() => Boolean(props.signedInAs));
 
 const won = new Intl.NumberFormat('ko-KR');
 const sentence = ref('');
@@ -41,6 +43,9 @@ const summary = computed(() => {
   ].filter(Boolean).join(' · ');
 });
 const examples = ['강릉 바다 1박 2일', '둘이서 20만 원', '부산 당일치기'];
+// 문장에서 찾지 못해 다시 물어볼 조건과 질문
+const questions = { region: '어디로 갈까요?', dates: '언제 떠나세요?', people: '몇 명이서 가세요?', budget: '예산은 얼마예요?' };
+const asked = ref([]);
 const parsing = ref(false);
 const parseFeedback = ref('');
 const searching = ref(false);
@@ -90,6 +95,13 @@ function conditionsOf({ nights, startDate, endDate, people, budget, region, ...r
   };
 }
 
+// 문장에서 찾지 못했고 아직 비어 있는 조건만 다시 묻는다.
+function asks(field) {
+  if (!asked.value.includes(field)) return false;
+  const { startDate, endDate, nights } = form.value;
+  return field === 'dates' ? !startDate && !endDate && nights === '' : !form.value[field];
+}
+
 function changePeople(step) {
   const next = (form.value.people || 0) + step;
   form.value.people = next < 1 ? '' : Math.min(10, next);
@@ -110,6 +122,7 @@ function clearConditions() {
   picksDates.value = false;
   sentence.value = '';
   parseFeedback.value = '';
+  asked.value = [];
 }
 
 // 한글을 조합하는 중에 누른 Enter는 보내지 않는다.
@@ -135,7 +148,7 @@ async function parseSentence() {
       parseFeedback.value = failureMessage(response.status);
       return;
     }
-    const { conditions, nights } = await response.json();
+    const { conditions, nights, missingFields } = await response.json();
     const hasDates = Boolean(conditions.startDate || conditions.endDate);
     form.value = {
       startDate: conditions.startDate ?? '',
@@ -157,6 +170,8 @@ async function parseSentence() {
       parseFeedback.value = wasEditing ? '바뀐 조건이 없어요.' : '문장에서 여행 조건을 찾지 못했어요. 아래에서 골라 주세요.';
       return;
     }
+    asked.value = Object.keys(questions).filter(field => field === 'region'
+      ? !conditions.region : missingFields.includes(field === 'dates' ? 'startDate' : field));
     parseFeedback.value = `${wasEditing ? '바꾼' : '찾은'} 조건: ${names(changed)}. 다르면 아래에서 고쳐 주세요.`;
     parsing.value = false;
     void recommend();
@@ -209,6 +224,11 @@ async function loadReasons(requestId, signal) {
   reasonStatus.value = 'loading';
   try {
     const response = await postJson('/api/courses/reasons', { requestId }, signal);
+    // 추천 결과는 1시간 뒤 만료된다. 그때는 다시 추천받도록 안내한다
+    if (response.status === 404) {
+      reasonStatus.value = 'expired';
+      return;
+    }
     if (!response.ok) throw new Error('Reason request failed');
     const data = await response.json();
     if (signal.aborted) return;
@@ -268,6 +288,15 @@ async function saveCourse(rank) {
   if (!signal.aborted) saveStatus.value[rank] = next;
 }
 
+// 추천 이유를 받지 못했을 때 화면에서 만드는 문장. 서버의 기본 문장과 같은 모양이다.
+function fallbackReason(course) {
+  const nights = Math.round((Date.parse(course.endDate) - Date.parse(course.startDate)) / 86400000);
+  const percent = discountPercent(course.totalOriginPrice, course.totalPrice);
+  const titles = course.items.slice(0, 2).map(item => `「${item.title}」`).join(', ');
+  const place = `${regions[course.region] ?? course.region} ${tripLength(nights)} 코스예요.`;
+  return `${percent ? `원가 대비 ${percent}% 저렴한 ` : ''}${place} ${titles}${course.items.length > 2 ? ' 등' : ''} 상품 ${course.items.length}개가 모두 ${won.format(course.totalPrice)}원이에요.`;
+}
+
 // 양도 매물과 주변 장소는 날짜별로 같은 순번(seq)을 나눠 쓴다.
 function schedule(course) {
   const entries = [
@@ -317,16 +346,10 @@ onUnmounted(() => controller.abort());
     </section>
     <nav class="account-tabs" aria-label="코스 메뉴">
       <a href="#/courses" aria-current="page">코스 추천</a>
-      <a href="#/courses/saved">저장한 코스</a>
+      <a v-if="canSave" href="#/courses/saved">저장한 코스</a>
     </nav>
 
-    <p v-if="checkingSession" role="status">로그인 상태를 확인 중이에요.</p>
-    <section v-else-if="!signedInAs" class="message">
-      <p>코스를 추천받으려면 로그인해 주세요.</p>
-      <a href="#/login">로그인</a>
-    </section>
-
-    <div v-else class="market-split course-split">
+    <div class="market-split course-split">
       <section class="market-panel course-panel">
         <h2>어떤 여행을 찾으세요?</h2>
         <form class="course-sentence" @submit.prevent="parseSentence">
@@ -349,8 +372,8 @@ onUnmounted(() => controller.abort());
             </div>
             <p class="course-hint">고르지 않은 조건은 빼고 추천해요.</p>
 
-            <div role="radiogroup" aria-labelledby="course-region">
-              <span id="course-region" class="course-group-label">어디로</span>
+            <div role="radiogroup" aria-labelledby="course-region" :class="{ 'course-ask': asks('region') }">
+              <span id="course-region" class="course-group-label">어디로<small v-if="asks('region')">{{ questions.region }}</small></span>
               <label class="course-chip"><input v-model="form.region" type="radio" name="region" value="">어디든</label>
               <label v-for="code in visibleRegions" :key="code" class="course-chip">
                 <input v-model="form.region" type="radio" name="region" :value="code">{{ regions[code] }}
@@ -358,8 +381,8 @@ onUnmounted(() => controller.abort());
               <button type="button" class="course-link" :aria-expanded="showsAllRegions" @click="showsAllRegions = !showsAllRegions">{{ showsAllRegions ? '접기' : '지역 더 보기' }}</button>
             </div>
 
-            <div role="radiogroup" aria-labelledby="course-when">
-              <span id="course-when" class="course-group-label">언제</span>
+            <div role="radiogroup" aria-labelledby="course-when" :class="{ 'course-ask': asks('dates') }">
+              <span id="course-when" class="course-group-label">언제<small v-if="asks('dates')">{{ questions.dates }}</small></span>
               <label class="course-chip"><input type="radio" name="when" :checked="!picksDates" @change="choosePicksDates(false)">언제든</label>
               <label class="course-chip"><input type="radio" name="when" :checked="picksDates" @change="choosePicksDates(true)">날짜 고르기</label>
             </div>
@@ -380,8 +403,8 @@ onUnmounted(() => controller.abort());
               </label>
             </div>
 
-            <div role="group" aria-labelledby="course-people">
-              <span id="course-people" class="course-group-label">몇 명이서</span>
+            <div role="group" aria-labelledby="course-people" :class="{ 'course-ask': asks('people') }">
+              <span id="course-people" class="course-group-label">몇 명이서<small v-if="asks('people')">{{ questions.people }}</small></span>
               <div class="course-stepper">
                 <button type="button" aria-label="한 명 줄이기" :disabled="!form.people" @click="changePeople(-1)">−</button>
                 <output aria-live="polite">{{ form.people ? `${form.people}명` : '상관없음' }}</output>
@@ -389,8 +412,8 @@ onUnmounted(() => controller.abort());
               </div>
             </div>
 
-            <div role="group" aria-labelledby="course-budget">
-              <span id="course-budget" class="course-group-label">총예산</span>
+            <div role="group" aria-labelledby="course-budget" :class="{ 'course-ask': asks('budget') }">
+              <span id="course-budget" class="course-group-label">총예산<small v-if="asks('budget')">{{ questions.budget }}</small></span>
               <label class="course-chip"><input v-model="form.budget" type="radio" name="budget" value="">상관없음</label>
               <label v-for="amount in budgets" :key="amount" class="course-chip">
                 <input v-model="form.budget" type="radio" name="budget" :value="amount">{{ amount / 10000 }}만 원
@@ -433,7 +456,8 @@ onUnmounted(() => controller.abort());
           <ol class="course-steps">
             <li><b>1</b><span><strong>원하는 조건만 고르기</strong>지역, 날짜, 예산 중 정한 것만 골라요. 문장으로 적어도 돼요.</span></li>
             <li><b>2</b><span><strong>코스 3개 받기</strong>판매 중인 양도 매물을 묶고, 빈 시간은 주변 관광지와 음식점으로 채워요.</span></li>
-            <li><b>3</b><span><strong>바꾸고 저장하기</strong>마음에 들지 않는 매물은 바꾸고, 좋은 코스는 저장해 두세요.</span></li>
+            <li v-if="canSave"><b>3</b><span><strong>바꾸고 저장하기</strong>마음에 들지 않는 매물은 바꾸고, 좋은 코스는 저장해 두세요.</span></li>
+            <li v-else><b>3</b><span><strong>마음대로 바꾸기</strong>마음에 들지 않는 매물은 같은 날 쓸 수 있는 다른 매물로 바꿀 수 있어요.</span></li>
           </ol>
         </div>
         <div v-else-if="!result.courses.length" class="market-panel market-empty">
@@ -469,6 +493,11 @@ onUnmounted(() => controller.abort());
               </header>
               <p v-if="reasons[course.rank]" class="course-reason"><span class="course-reason-label">추천 이유</span>{{ reasons[course.rank] }}</p>
               <p v-else-if="reasonStatus === 'loading'" class="course-reason course-reason-loading">추천 이유를 쓰고 있어요.</p>
+              <p v-else-if="reasonStatus === 'expired'" class="course-reason course-expired">
+                추천받은 지 오래돼서 이 코스의 매물이 바뀌었을 수 있어요.
+                <button type="button" :disabled="searching" @click="recommend">다시 추천받기</button>
+              </p>
+              <p v-else-if="reasonStatus === 'error'" class="course-reason"><span class="course-reason-label">추천 이유</span>{{ fallbackReason(course) }}</p>
               <section v-for="day in schedule(course)" :key="day.dayNo" class="course-day">
                 <h4><span>{{ day.dayNo }}일차</span> <small>{{ day.date }}</small></h4>
                 <ol class="course-schedule">
@@ -495,7 +524,7 @@ onUnmounted(() => controller.abort());
               </section>
               <small v-if="[...course.items, ...course.fillers].some(entry => entry.travelMinutesEstimated)" class="course-estimate">이동시간은 자동차 기준이고, '약'은 직선거리로 추정한 시간이에요.</small>
               <p v-if="replaceError[course.rank]" class="signup-error" role="alert">{{ replaceError[course.rank] }}</p>
-              <div class="course-actions" role="status">
+              <div v-if="canSave" class="course-actions" role="status">
                 <template v-if="saveStatus[course.rank] === 'saved'">
                   <span>코스를 저장했어요.</span>
                   <a href="#/courses/saved">저장한 코스 보기</a>

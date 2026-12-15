@@ -26,6 +26,13 @@ public class AiCallLogger {
         } else if (callLog.getModel() == null) {
             callLog.setModel("unknown");
         }
+        // ai_call_logs.member_id는 필수 컬럼이라 비회원 호출은 DB 대신 서버 로그에 남긴다
+        if (callLog.getMemberId() == null) {
+            log.info("비회원 AI 호출 requestId={} type={} model={} tokens={}/{} success={} fallback={}",
+                    callLog.getRequestId(), callLog.getCallType(), callLog.getModel(),
+                    callLog.getInputTokens(), callLog.getOutputTokens(), callLog.isSuccess(), callLog.isFallback());
+            return;
+        }
         try {
             mapper.insert(callLog);
         } catch (RuntimeException e) {

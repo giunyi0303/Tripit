@@ -60,27 +60,27 @@ public class CourseController {
     /** 자연어 → 조건 JSON. previousConditions가 있으면 이번 문장에서 말한 조건만 고친다. 빠진 값은 missingFields로 알려 준다. */
     @PostMapping("/parse")
     public ParseResult parse(@Valid @RequestBody ParseRequest request, Principal principal) {
-        return parseService.parse(request.sentence(), request.previousConditions(), activeMemberId(principal));
+        return parseService.parse(request.sentence(), request.previousConditions(), memberIdOrNull(principal));
     }
 
     /** 조건 → 코스 최대 3개. 조건은 모두 선택이고, 하나도 없으면 무작위로 추천한다. */
     @PostMapping("/recommend")
     public RecommendResponse recommend(@Valid @RequestBody RecommendRequest request, Principal principal) {
-        return recommendService.recommend(request.toConditions(), request.nights(), activeMemberId(principal));
+        return recommendService.recommend(request.toConditions(), request.nights(), memberIdOrNull(principal));
     }
 
     /** 추천 코스에서 매물 하나만 다른 것으로 바꾼다. LLM은 부르지 않는다. */
     @PostMapping("/replace")
     public ReplaceItemResponse replace(@Valid @RequestBody ReplaceItemRequest request, Principal principal) {
         CourseDto course = recommendService.replaceItem(request.requestId(), request.rank(), request.productId(),
-                request.excluded(), activeMemberId(principal));
+                request.excluded(), memberIdOrNull(principal));
         return new ReplaceItemResponse(course, reasonService.replaceReason(request.requestId(), course));
     }
 
     /** recommend 결과(requestId)의 코스별 추천 이유. 결과가 없거나 만료되면 404. */
     @PostMapping("/reasons")
     public ReasonsResponse reasons(@Valid @RequestBody ReasonsRequest request, Principal principal) {
-        return reasonService.reasons(request.requestId(), activeMemberId(principal));
+        return reasonService.reasons(request.requestId(), memberIdOrNull(principal));
     }
 
     /** 추천받은 코스를 저장한다. 추천 결과가 만료됐으면 404. */
@@ -105,6 +105,11 @@ public class CourseController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteMyCourse(@PathVariable("id") long id, Principal principal) {
         savedCourseService.delete(id, activeMemberId(principal));
+    }
+
+    /** 추천 기능은 로그인하지 않아도 쓸 수 있다. 비회원이면 null이다. */
+    private Long memberIdOrNull(Principal principal) {
+        return principal == null ? null : activeMemberId(principal);
     }
 
     private long activeMemberId(Principal principal) {

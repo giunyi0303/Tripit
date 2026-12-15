@@ -113,11 +113,42 @@ class CourseApiIntegrationTest {
         return MockMvcRequestBuilders.post(path).with(user("buyer")).with(csrf());
     }
 
+    /** 비회원의 CSRF 포함 요청. */
+    private static MockHttpServletRequestBuilder guestPost(String path) {
+        return MockMvcRequestBuilders.post(path).with(csrf()).contentType(MediaType.APPLICATION_JSON);
+    }
+
     @Test
-    void 로그인하지_않으면_401() throws Exception {
-        mvc.perform(MockMvcRequestBuilders.post("/api/courses/recommend").with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+    void 로그인하지_않아도_추천받을_수_있지만_저장은_401() throws Exception {
+        Integer logsBefore = jdbc.queryForObject("SELECT COUNT(*) FROM ai_call_logs", Integer.class);
+        mvc.perform(guestPost("/api/courses/parse").content("{\"sentence\": \"강릉 가고 싶어\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.conditions.region").value("GANGNEUNG"));
+        String body = """
+                {"startDate": "%s", "endDate": "%s", "people": 2, "budget": 300000, "region": "GANGNEUNG"}
+                """.formatted(day1, day1.plusDays(1));
+        String response = mvc.perform(guestPost("/api/courses/recommend").content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.courses.length()").value(3))
+                .andReturn().getResponse().getContentAsString();
+        String requestId = com.jayway.jsonpath.JsonPath.read(response, "$.requestId");
+        long productId = ((Number) com.jayway.jsonpath.JsonPath.read(response, "$.courses[0].items[0].productId")).longValue();
+
+        mvc.perform(guestPost("/api/courses/reasons").content("{\"requestId\": \"%s\"}".formatted(requestId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reasons.length()").value(3));
+        mvc.perform(guestPost("/api/courses/replace")
+                        .content("{\"requestId\": \"%s\", \"rank\": 1, \"productId\": %d}".formatted(requestId, productId)))
+                .andExpect(status().is(org.hamcrest.Matchers.oneOf(200, 404)));
+        mvc.perform(guestPost("/api/courses").content("{\"requestId\": \"%s\", \"rank\": 1}".formatted(requestId)))
                 .andExpect(status().isUnauthorized());
+        mvc.perform(MockMvcRequestBuilders.get("/api/courses/me")).andExpect(status().isUnauthorized());
+        mvc.perform(MockMvcRequestBuilders.post("/api/courses/recommend").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isForbidden());
+
+        // ai_call_logs.member_id는 필수라 비회원 호출은 DB에 남기지 않는다
+        Thread.sleep(300);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ai_call_logs", Integer.class)).isEqualTo(logsBefore);
     }
 
     @Test

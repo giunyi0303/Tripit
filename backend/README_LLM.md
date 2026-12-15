@@ -59,7 +59,7 @@
 
 ## API
 
-모든 코스 API는 로그인이 필요하다. 오류는 `{ "code": "...", "message": "...", "fieldErrors": [] }` 형식이며 입력 오류는 `400 INVALID_REQUEST`다.
+문장 변환(`parse`), 추천(`recommend`), 매물 바꾸기(`replace`), 추천 이유(`reasons`)는 로그인하지 않아도 쓸 수 있다. 코스 저장, 저장한 코스 조회와 삭제는 로그인이 필요하고, 하지 않으면 `401`이다. 비회원 요청도 CSRF 토큰은 필요하다. 오류는 `{ "code": "...", "message": "...", "fieldErrors": [] }` 형식이며 입력 오류는 `400 INVALID_REQUEST`다.
 
 | 메서드와 경로 | 요청 본문 | 성공 응답 |
 | --- | --- | --- |
@@ -233,6 +233,9 @@ DB의 UTC 시각은 조회할 때 한국 시간으로 바꿔 계산한다.
 - 아무것도 고르지 않으면 버튼이 `아무거나 추천받기`, 결과를 본 뒤에는 `다른 코스 보기`가 된다.
 - 코스마다 매물 사진을 위에 크게 보여주고, 일정의 매물 옆에도 작은 사진을 붙인다(`items[].thumbnailUrl`). 기간, 유형별 매물 수, 최대 인원을 칩으로 요약한다.
 - 코스를 찾는 동안에는 자리 표시 카드를, 추천받기 전에는 사용 방법 3단계를 보여준다. 넓은 화면에서는 조건 칸이 따라 내려온다.
+- 로그인하지 않아도 추천받고 매물을 바꿀 수 있다. 이때는 `저장한 코스` 탭과 `코스 저장` 버튼을 보여주지 않는다.
+- 문장에서 찾지 못한 지역, 날짜, 인원, 예산은 점선으로 강조하고 "몇 명이서 가세요?"처럼 짧게 묻는다. 고르면 질문이 사라진다. 비워 둔 채 추천받아도 된다.
+- 추천 이유는 코스를 먼저 보여준 뒤 채운다. 이유 요청이 실패하면 화면에서 같은 모양의 기본 문장을 만들어 보여주고, 추천 결과가 만료돼 `404`가 오면 `다시 추천받기` 버튼을 보여준다.
 - 인원 없이 추천받아 저장한 코스는 `people`과 `budget`을 0으로 저장하고 목록에서 인원을 표시하지 않는다.
 
 ### 매물 하나만 바꾸기
@@ -342,7 +345,7 @@ LLM이 실패해도 화면은 계속 동작하므로, 실제 호출 여부는 �
 
 ## 호출 기록
 
-LLM 호출은 `ai_call_logs`에 남는다. 문장 변환은 호출마다, 추천 이유는 코스마다 한 행이다. 테이블은 바꾸지 않았다.
+LLM 호출은 `ai_call_logs`에 남는다. 문장 변환은 호출마다, 추천 이유는 코스마다 한 행이다. 테이블은 바꾸지 않았다. `member_id`가 필수 컬럼이라 비회원 호출은 DB 대신 서버 로그에 `비회원 AI 호출 requestId=... tokens=...`로 남긴다.
 
 ```sql
 SELECT call_type, model, input_tokens, output_tokens, latency_ms, success, validation_error
@@ -528,6 +531,7 @@ Java, Spring Boot, MyBatis, Vue 버전과 DB 테이블 구조는 바꾸지 않�
 | `frontend/src/App.vue` | `#/courses`와 `#/courses/saved` 화면 연결 (4줄) |
 | `ProductCreateRequest`, `ProductService`, `ProductMapper.xml` | 매물을 등록할 때 이용 장소(지역, 좌표) 저장. 선택 입력이라 없어도 등록된다 |
 | `frontend/src/SellListing.vue` | 이용 장소 입력(`LocationPicker.vue`) 연결 |
+| `SecurityConfig.java` | 코스 추천 API 4개를 로그인 없이 허용 (저장은 그대로 로그인 필요) |
 | `frontend/src/ListingHome.vue` | 가격을 `27,000 대한민국 원` 대신 `27,000원`으로 표시, 사진 출처 한 줄 |
 | `frontend/src/ProductDetail.vue` | 관광공사 사진이면 사진 위에 출처 표시 |
 
