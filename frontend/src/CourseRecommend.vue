@@ -68,6 +68,13 @@ const replaceError = ref({});
 let shownIds = {};
 // 한국 시간 기준 오늘 날짜 (YYYY-MM-DD)
 const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date());
+// 결과를 하나씩 넘겨 보는지('one'), 나란히 비교하는지('compare')와 지금 보는 코스 순번
+const view = ref('one');
+const current = ref(0);
+const visibleCourses = computed(() => {
+  const courses = result.value?.courses ?? [];
+  return view.value === 'one' && courses.length ? [courses[Math.min(current.value, courses.length - 1)]] : [];
+});
 const relaxed = computed(() => (result.value?.relaxed ?? []).map(key => relaxedLabels[key] ?? key));
 let controller = new AbortController();
 
@@ -196,6 +203,8 @@ async function recommend() {
   reasons.value = {};
   reasonStatus.value = 'idle';
   saveStatus.value = {};
+  view.value = 'one';
+  current.value = 0;
   replacingId.value = null;
   replaceError.value = {};
   shownIds = {};
@@ -336,6 +345,71 @@ function factsOf(course) {
   return [tripLength(nights), ...Object.entries(counts).map(([type, count]) => `${productTypes[type]} ${count}`), `${capacityOf(course)}명까지`];
 }
 
+function showCourse(index) {
+  const count = result.value.courses.length;
+  current.value = (index + count) % count;
+  view.value = 'one';
+}
+
+// 휴대폰에서는 코스 카드를 옆으로 밀어 넘긴다. 지도를 움직일 때는 넘기지 않는다.
+let touchStartX = null;
+function swipeStart(event) {
+  touchStartX = event.target.closest('.course-map') ? null : event.changedTouches[0].clientX;
+}
+function swipeEnd(event) {
+  if (touchStartX === null) return;
+  const moved = event.changedTouches[0].clientX - touchStartX;
+  touchStartX = null;
+  if (Math.abs(moved) > 60 && result.value.courses.length > 1) showCourse(current.value + (moved < 0 ? 1 : -1));
+}
+
+const nightsOf = course => Math.round((Date.parse(course.endDate) - Date.parse(course.startDate)) / 86400000);
+const countOf = (course, type) => course.items.filter(item => item.type === type).length;
+const discountOf = course => Math.max(0, course.totalOriginPrice - course.totalPrice);
+// 하루 평균 이동시간(분)
+const dailyTravelOf = course => Math.round([...course.items, ...course.fillers]
+  .reduce((sum, entry) => sum + (entry.travelMinutesFromPrev ?? 0), 0) / (nightsOf(course) + 1));
+
+// 값이 가장 좋은 코스의 순번들. 모두 같으면 비교할 게 없어 빈 목록이다.
+function bestIndexes(values, better) {
+  const best = better === 'max' ? Math.max(...values) : Math.min(...values);
+  return values.every(value => value === best) ? [] : values.flatMap((value, index) => value === best ? [index] : []);
+}
+
+// 코스마다 붙이는 배지. 다른 코스보다 나은 점만 보여준다.
+const badges = computed(() => {
+  const courses = result.value?.courses ?? [];
+  const byRank = Object.fromEntries(courses.map(course => [course.rank, []]));
+  if (courses.length < 2) return byRank;
+  const award = (label, valueOf, better) => bestIndexes(courses.map(valueOf), better)
+    .forEach(index => byRank[courses[index].rank].push(label));
+  award('할인 최고', discountOf, 'max');
+  award('가장 저렴', course => course.totalPrice, 'min');
+  award('일정 꽉 참', course => course.items.length + course.fillers.length, 'max');
+  award('이동 적음', dailyTravelOf, 'min');
+  return byRank;
+});
+
+// 비교 표의 줄. best는 강조할 칸의 순번이다.
+const compareRows = computed(() => {
+  const courses = result.value?.courses ?? [];
+  const row = (label, valueOf, format, better) => ({
+    label, values: courses.map(course => format(valueOf(course), course)),
+    best: better ? bestIndexes(courses.map(valueOf), better) : [],
+  });
+  return [
+    row('날짜', course => course.startDate, (start, course) => start === course.endDate ? start : `${start} ~ ${course.endDate.slice(5)}`),
+    row('총액', course => course.totalPrice, value => `${won.format(value)}원`, 'min'),
+    row('할인액', discountOf, (value, course) => value ? `${won.format(value)}원 (${discountPercent(course.totalOriginPrice, course.totalPrice)}%)` : '없음', 'max'),
+    row('숙박', course => countOf(course, 'STAY'), value => value ? `숙박권 ${value}개` : '없음 (당일)'),
+    row('체험', course => countOf(course, 'EXPERIENCE'), value => `${value}개`, 'max'),
+    row('이용권', course => countOf(course, 'TICKET'), value => `${value}개`),
+    row('들러 볼 곳', course => course.fillers.length, value => `${value}곳`, 'max'),
+    row('하루 이동', dailyTravelOf, value => `차로 약 ${value}분`, 'min'),
+    row('최대 인원', capacityOf, value => `${value}명까지`, 'max'),
+  ];
+});
+
 onUnmounted(() => controller.abort());
 </script>
 
@@ -469,9 +543,57 @@ onUnmounted(() => controller.abort());
         <template v-else>
           <div class="course-results-heading">
             <h2 ref="resultHeading" tabindex="-1">{{ randomResult ? '무작위 추천' : '추천 코스' }} {{ result.courses.length }}개</h2>
+            <button v-if="result.courses.length > 1" type="button" class="course-compare-toggle" :aria-pressed="view === 'compare'"
+                    @click="view = view === 'compare' ? 'one' : 'compare'">{{ view === 'compare' ? '하나씩 보기' : `${result.courses.length}개 비교하기` }}</button>
             <p v-if="relaxed.length" class="course-notice">조건에 딱 맞는 코스가 없어 {{ relaxed.join(', ') }}.</p>
           </div>
-          <article v-for="course in result.courses" :key="course.rank" class="market-panel course-card">
+
+          <nav v-if="view === 'one' && result.courses.length > 1" class="course-pager" aria-label="추천 코스 넘기기">
+            <button type="button" class="course-arrow" aria-label="이전 코스" @click="showCourse(current - 1)">‹</button>
+            <div class="course-tabs">
+              <button v-for="(course, index) in result.courses" :key="course.rank" type="button"
+                      :aria-current="index === current ? 'true' : undefined" @click="showCourse(index)">
+                <b>추천 {{ course.rank }}</b><span>{{ won.format(course.totalPrice) }}원</span>
+              </button>
+            </div>
+            <button type="button" class="course-arrow" aria-label="다음 코스" @click="showCourse(current + 1)">›</button>
+          </nav>
+
+          <section v-if="view === 'compare'" class="market-panel course-compare">
+            <div class="course-compare-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">항목</th>
+                    <th v-for="course in result.courses" :key="course.rank" scope="col">
+                      <img v-if="photosOf(course).length" :src="photosOf(course)[0].thumbnailUrl" alt="" loading="lazy">
+                      <b>추천 {{ course.rank }}</b>
+                      <span>{{ regions[course.region] ?? course.region }} · {{ tripLength(nightsOf(course)) }}</span>
+                      <ul v-if="badges[course.rank].length" class="course-badges">
+                        <li v-for="badge in badges[course.rank]" :key="badge">{{ badge }}</li>
+                      </ul>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="row in compareRows" :key="row.label">
+                    <th scope="row">{{ row.label }}</th>
+                    <td v-for="(value, index) in row.values" :key="index" :class="{ 'course-best': row.best.includes(index) }">{{ value }}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row"></th>
+                    <td v-for="(course, index) in result.courses" :key="course.rank">
+                      <button type="button" class="course-compare-open" @click="showCourse(index)">이 코스 보기</button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <small class="course-estimate">초록색은 코스 중 가장 나은 값이에요. 하루 이동은 일정 사이 자동차 이동시간의 하루 평균이에요.</small>
+          </section>
+
+          <article v-for="course in visibleCourses" :key="course.rank" class="market-panel course-card"
+                   @touchstart.passive="swipeStart" @touchend="swipeEnd">
             <div v-if="photosOf(course).length" class="course-photos" :data-count="photosOf(course).length">
               <img v-for="item in photosOf(course)" :key="item.thumbnailUrl" :src="item.thumbnailUrl" alt="" loading="lazy"
                    @error="failedPhotos.add(item.thumbnailUrl)">
@@ -485,6 +607,9 @@ onUnmounted(() => controller.abort());
                   <h3>{{ regions[course.region] ?? course.region }} · {{ course.startDate }}{{ course.endDate === course.startDate ? '' : ` ~ ${course.endDate}` }}</h3>
                   <ul class="course-facts">
                     <li v-for="fact in factsOf(course)" :key="fact">{{ fact }}</li>
+                  </ul>
+                  <ul v-if="badges[course.rank].length" class="course-badges">
+                    <li v-for="badge in badges[course.rank]" :key="badge">{{ badge }}</li>
                   </ul>
                 </div>
                 <div class="market-price">
