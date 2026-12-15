@@ -40,6 +40,10 @@ public class ConditionValidator {
         return check(c, today).stream().flatMap(v -> v.fields().stream()).collect(Collectors.toSet());
     }
 
+    public boolean isAllowedNights(int nights) {
+        return nights >= 0 && nights <= maxTripNights;
+    }
+
     private record Violation(String message, List<String> fields) {
     }
 
@@ -53,7 +57,7 @@ public class ConditionValidator {
         } else if (c.startDate() != null && c.endDate() != null) {
             if (c.endDate().isBefore(c.startDate())) {
                 errors.add(new Violation("endDate가 startDate보다 앞섬", DATES));
-            } else if (c.nights() > maxTripNights) {
+            } else if (!isAllowedNights(c.nights())) {
                 errors.add(new Violation("여행 기간이 " + maxTripNights + "박을 넘음", DATES));
             }
         }

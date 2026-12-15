@@ -78,7 +78,7 @@ public class ConditionParseService {
 
         ConditionResolver.Resolution resolution = resolver.resolve(sentence, today, previous, props.strategy(),
                 () -> llmParser.parseWithRetry(sentence, today, version, previous));
-        ParseResult result = ParseResult.of(resolution.conditions(), resolution.fallback(), version);
+        ParseResult result = ParseResult.of(resolution.conditions(), nights(sentence), resolution.fallback(), version);
         List<ParseAttempt> attempts = resolution.attempts();
         if (attempts.isEmpty()) {
             // LLM을 부르지 않은 문장도 남겨야 호출을 얼마나 줄였는지 셀 수 있다
@@ -114,6 +114,12 @@ public class ConditionParseService {
         // 두 행의 지연을 더하면 사용자가 기다린 시간이다
         record(logBuilder.latencyMs(Math.max(0, elapsedMs(started) - firstLatencyMs)));
         return result;
+    }
+
+    /** 조건 JSON에는 박 수가 없어서, 날짜 없이 "2박 3일"만 말한 문장은 규칙으로 읽는다. */
+    private Integer nights(String sentence) {
+        Integer nights = RuleConditionParser.parseNights(RuleConditionParser.normalize(sentence));
+        return nights != null && validator.isAllowedNights(nights) ? nights : null;
     }
 
     /**

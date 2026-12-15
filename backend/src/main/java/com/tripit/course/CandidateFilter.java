@@ -10,8 +10,10 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
 /**
@@ -19,6 +21,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class CandidateFilter {
+
+    private static final int OPEN_DATE_LIMIT = 500;
 
     private final CourseProductMapper productMapper;
     private final RegionRegistry regionRegistry;
@@ -51,8 +55,19 @@ public class CandidateFilter {
                 .toList();
     }
 
+    /** 조건에 맞는 매물이 있는 지역 중 무작위 N개. 아무 조건도 없을 때 쓴다. */
+    public List<String> randomRegions(SearchSpec spec) {
+        List<String> regions = productMapper.findTopRegions(query(spec, null, Integer.MAX_VALUE)).stream()
+                .map(RegionCandidateStat::getRegionCode)
+                .collect(Collectors.toCollection(ArrayList::new));
+        Collections.shuffle(regions);
+        return List.copyOf(regions.subList(0, Math.min(regions.size(), props.anyRegionTopN())));
+    }
+
+    /** 할인율 순 후보. 날짜를 정하지 않았으면 여러 날짜의 매물이 섞이므로 더 많이 읽는다. */
     public List<Product> findCandidates(SearchSpec spec, String regionCode) {
-        List<Product> candidates = productMapper.findCandidates(query(spec, regionCode, props.candidateLimit()));
+        int limit = spec.hasOpenDates() ? OPEN_DATE_LIMIT : props.candidateLimit();
+        List<Product> candidates = productMapper.findCandidates(query(spec, regionCode, limit));
         // DB는 UTC, 조합 엔진은 여행지 현지(한국) 시간으로 계산한다
         for (Product p : candidates) {
             p.setStartAt(toLocal(p.getStartAt()));

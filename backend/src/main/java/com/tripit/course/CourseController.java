@@ -57,16 +57,16 @@ public class CourseController {
         this.memberMapper = memberMapper;
     }
 
-    /** 자연어 → 조건 JSON. previousConditions가 있으면 이번 문장에서 말한 조건만 고친다. 빠진 값은 missingFields로 돌려 프론트가 재질문한다. */
+    /** 자연어 → 조건 JSON. previousConditions가 있으면 이번 문장에서 말한 조건만 고친다. 빠진 값은 missingFields로 알려 준다. */
     @PostMapping("/parse")
     public ParseResult parse(@Valid @RequestBody ParseRequest request, Principal principal) {
         return parseService.parse(request.sentence(), request.previousConditions(), activeMemberId(principal));
     }
 
-    /** 조건 → 코스 최대 3개. */
+    /** 조건 → 코스 최대 3개. 조건은 모두 선택이고, 하나도 없으면 무작위로 추천한다. */
     @PostMapping("/recommend")
     public RecommendResponse recommend(@Valid @RequestBody RecommendRequest request, Principal principal) {
-        return recommendService.recommend(request.toConditions(), activeMemberId(principal));
+        return recommendService.recommend(request.toConditions(), request.nights(), activeMemberId(principal));
     }
 
     /** 추천 코스에서 매물 하나만 다른 것으로 바꾼다. LLM은 부르지 않는다. */

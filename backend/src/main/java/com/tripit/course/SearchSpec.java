@@ -5,12 +5,19 @@ import com.tripit.condition.ProductType;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.stream.IntStream;
+import lombok.AccessLevel;
+import lombok.With;
 
 /**
- * 한 번의 탐색 조건. 조건 완화를 거치며 바뀐다.
+ * 한 번의 탐색 조건. 조건 완화를 거치며 바뀐다. 사용자가 정하지 않은 조건은 여기에서 "제한 없음"으로 바꾼다.
  *
+ * @param startDate 여행 시작일. 날짜를 정하지 않았으면 찾아볼 기간의 첫날
+ * @param endDate 여행 종료일. 날짜를 정하지 않았으면 찾아볼 기간의 마지막 날
  * @param excludedSellerId 이 회원이 올린 매물은 뺀다. 뺄 것이 없으면 null
+ * @param openNights 날짜를 정하지 않았을 때 찾아볼 여행 길이(박). 앞에서부터 코스가 나올 때까지 찾는다. 날짜를 정했으면 비어 있다
  */
+@With(AccessLevel.PACKAGE)
 public record SearchSpec(
         LocalDate startDate,
         LocalDate endDate,
@@ -21,16 +28,45 @@ public record SearchSpec(
         List<ProductType> productTypes,
         List<String> preferences,
         int flexibleDays,
-        Long excludedSellerId
+        Long excludedSellerId,
+        List<Integer> openNights
 ) {
 
-    public static SearchSpec from(CourseConditions c) {
-        return from(c, null);
+    static final int NO_BUDGET_LIMIT = Integer.MAX_VALUE;
+    /** 날짜를 정하지 않으면 오늘부터 이 기간 안의 매물로 찾는다. */
+    private static final int OPEN_DAYS = 60;
+    private static final int DEFAULT_NIGHTS = 1;
+    private static final int MAX_DEFAULT_NIGHTS = 3;
+
+    /** @param nights 날짜 대신 정한 여행 길이(박). 두 날짜가 모두 있으면 쓰지 않는다 */
+    public static SearchSpec from(CourseConditions c, Integer nights, LocalDate today, Long excludedSellerId) {
+        boolean noStay = !c.productTypes().isEmpty() && !c.productTypes().contains(ProductType.STAY);
+        int length = nights != null ? nights : noStay ? 0 : DEFAULT_NIGHTS;
+        LocalDate start = c.startDate();
+        LocalDate end = c.endDate();
+        boolean open = start == null && end == null;
+        if (open) {
+            start = today;
+            end = today.plusDays(OPEN_DAYS);
+        } else if (end == null) {
+            end = start.plusDays(length);
+        } else if (start == null) {
+            start = end.minusDays(length).isBefore(today) ? today : end.minusDays(length);
+        }
+        List<Integer> openNights = !open ? List.of()
+                : nights != null ? List.of(nights) : IntStream.rangeClosed(length, MAX_DEFAULT_NIGHTS).boxed().toList();
+        return new SearchSpec(start, end, c.people() == null ? 1 : c.people(),
+                c.budget() == null ? NO_BUDGET_LIMIT : c.budget(), c.region(), false,
+                c.productTypes(), c.preferences(), open ? 0 : c.flexibleDays(), excludedSellerId, openNights);
     }
 
-    public static SearchSpec from(CourseConditions c, Long excludedSellerId) {
-        return new SearchSpec(c.startDate(), c.endDate(), c.people(), c.budget(), c.region(), false,
-                c.productTypes(), c.preferences(), c.flexibleDays(), excludedSellerId);
+    public boolean hasOpenDates() {
+        return !openNights.isEmpty();
+    }
+
+    /** 이미 만든 코스의 날짜로 좁힌다. */
+    SearchSpec withTrip(LocalDate start, LocalDate end) {
+        return withStartDate(start).withEndDate(end).withFlexibleDays(0).withOpenNights(List.of());
     }
 
     /** 후보 조회 범위: 날짜 유연성만큼 앞뒤로 넓힌다. */
@@ -40,20 +76,5 @@ public record SearchSpec(
 
     public LocalDateTime windowTo() {
         return endDate.plusDays(flexibleDays + 1L).atStartOfDay();
-    }
-
-    SearchSpec withFlexibleDays(int days) {
-        return new SearchSpec(startDate, endDate, people, budget, region, includeNeighbors, productTypes, preferences, days,
-                excludedSellerId);
-    }
-
-    SearchSpec withNeighbors() {
-        return new SearchSpec(startDate, endDate, people, budget, region, true, productTypes, preferences, flexibleDays,
-                excludedSellerId);
-    }
-
-    SearchSpec withBudget(int newBudget) {
-        return new SearchSpec(startDate, endDate, people, newBudget, region, includeNeighbors, productTypes, preferences, flexibleDays,
-                excludedSellerId);
     }
 }

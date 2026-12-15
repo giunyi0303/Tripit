@@ -6,8 +6,15 @@ export const regions = {
 };
 export const preferenceTags = ['바다', '산', '맛집', '카페', '온천', '야경', '캠핑', '힐링', '역사', '쇼핑', '축제'];
 export const productTypes = { STAY: '숙박권', EXPERIENCE: '체험권', TICKET: '이용권' };
+// 먼저 보여줄 지역. 나머지는 더 보기로 펼친다.
+export const mainRegions = ['GANGNEUNG', 'BUSAN', 'JEJU', 'SEOUL'];
+export const budgets = [100000, 200000, 300000, 500000];
+export const tripLengths = { 0: '당일', 1: '1박 2일', 2: '2박 3일', 3: '3박 4일' };
+export function tripLength(nights) {
+  return tripLengths[nights] ?? `${nights}박 ${nights + 1}일`;
+}
 export const fieldLabels = {
-  startDate: '출발 날짜', endDate: '종료 날짜', people: '여행 인원', budget: '예산',
+  startDate: '출발 날짜', endDate: '종료 날짜', nights: '여행 기간', people: '여행 인원', budget: '예산',
   region: '지역', productTypes: '상품 유형', preferences: '선호', flexibleDays: '날짜 조정',
 };
 // 두 조건에서 값이 다른 필드. 목록은 순서를 따지지 않는다.

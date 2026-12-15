@@ -28,6 +28,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -56,6 +57,8 @@ import org.springframework.stereotype.Service;
 public class CourseRecommendService {
 
     public static final String NEXT_ACTION_WANTED_POST = "WRITE_WANTED_POST";
+    private static final int RANDOM_PER_TRIP = 5;
+    private static final int RANDOM_POOL = 20;
     private static final DateTimeFormatter REQUEST_DATE = DateTimeFormatter.ofPattern("yyyyMMdd");
 
     private final CandidateFilter candidateFilter;
@@ -86,20 +89,30 @@ public class CourseRecommendService {
     }
 
     public RecommendResponse recommend(CourseConditions conditions) {
-        return recommend(conditions, null);
+        return recommend(conditions, null, null);
     }
 
-    /** @param memberId 이 회원이 올린 매물은 추천하지 않는다 */
-    public RecommendResponse recommend(CourseConditions conditions, Long memberId) {
+    /**
+     * 정하지 않은 조건은 빼고 찾는다. 아무것도 정하지 않았으면 매번 다른 코스를 무작위로 고른다.
+     *
+     * @param nights 날짜를 정하지 않았을 때의 여행 길이(박). null이면 1박부터 찾는다
+     * @param memberId 이 회원이 올린 매물은 추천하지 않는다
+     */
+    public RecommendResponse recommend(CourseConditions conditions, Integer nights, Long memberId) {
         long started = System.nanoTime();
         LocalDate today = LocalDate.now(clock);
         validate(conditions, today);
+        boolean random = conditions.nothingChosen() && nights == null;
         String requestId = "rec-" + today.format(REQUEST_DATE) + "-" + UUID.randomUUID().toString().substring(0, 8);
 
         Long excludedSellerId = excludedSellerId(memberId);
-        String cacheKey = conditionKey(today, conditions) + (excludedSellerId == null ? "" : "|-" + excludedSellerId);
+        SearchSpec spec = SearchSpec.from(conditions, nights, today, excludedSellerId);
+        if (spec.endDate().isBefore(spec.startDate())) {
+            throw new InvalidRequestException("endDate가 기준일(" + today + ")보다 과거");
+        }
+        String cacheKey = conditionKey(today, conditions) + "|" + nights + (excludedSellerId == null ? "" : "|-" + excludedSellerId);
         // 그사이 팔리거나 수정된 매물이 있으면 캐시를 쓰지 않고 다시 탐색한다
-        Optional<CachedRecommendation> cached = store.findByConditions(cacheKey)
+        Optional<CachedRecommendation> cached = random ? Optional.empty() : store.findByConditions(cacheKey)
                 .filter(hit -> candidateFilter.isCurrent(hit.productVersions()));
         if (cached.isPresent()) {
             CachedRecommendation hit = cached.get();
@@ -109,8 +122,7 @@ public class CourseRecommendService {
             return response;
         }
 
-        SearchSpec spec = SearchSpec.from(conditions, excludedSellerId);
-        SearchOutcome outcome = search(spec, today);
+        SearchOutcome outcome = search(spec, today, random);
         List<String> relaxed = new ArrayList<>();
         for (Relaxation relaxation : Relaxation.values()) {
             if (!outcome.ranked().isEmpty()) {
@@ -121,11 +133,12 @@ public class CourseRecommendService {
             }
             spec = relaxation.apply(spec);
             relaxed.add(relaxation.name());
-            outcome = search(spec, today);
+            outcome = search(spec, today, random);
         }
 
         long verifyStarted = System.nanoTime();
-        TravelTimeVerifier.Verification verification = verifier.select(outcome.ranked(), props.courseCount());
+        TravelTimeVerifier.Verification verification = verifier.select(
+                random ? sample(outcome.ranked()) : outcome.ranked(), props.courseCount());
         long verifyMs = elapsedMs(verifyStarted);
         List<CourseCandidate> selectedCourses = verification.selected().stream().map(CourseSelector.Selected::course).toList();
 
@@ -146,17 +159,17 @@ public class CourseRecommendService {
         String nextAction = courses.isEmpty() ? NEXT_ACTION_WANTED_POST : null;
 
         // 대체 동작을 쓴 결과와 빈 결과는 캐시하지 않는다 (외부 API가 회복되거나 새 상품이 올라오면 바로 반영되게)
-        boolean cachedNow = !fallback && !courses.isEmpty();
+        boolean cachedNow = !random && !fallback && !courses.isEmpty();
         if (cachedNow) {
             store.putByConditions(cacheKey, new CachedRecommendation(courses, relaxedOrNull, nextAction));
         }
         RecommendResponse response = new RecommendResponse(requestId, courses, fallback, relaxedOrNull, nextAction);
         store.saveSession(new RecommendSession(requestId, conditions, response));
 
-        log.info("recommend requestId={} cacheHit=false courses={} relaxed={} regions={} candidates={} runs={} nodes={} truncated={} "
+        log.info("recommend requestId={} cacheHit=false random={} courses={} relaxed={} regions={} candidates={} runs={} nodes={} truncated={} "
                         + "filterMs={} engineMs={} verifyMs={} verifyRejected={} routeCalls={} routeCacheHits={} routeFailures={} "
                         + "fillMs={} placeCalls={} placeCacheHits={} placeFailures={} fallback={} cached={} totalMs={}",
-                requestId, courses.size(), relaxed, outcome.regions(), outcome.candidateCount(), outcome.runs(),
+                requestId, random, courses.size(), relaxed, outcome.regions(), outcome.candidateCount(), outcome.runs(),
                 outcome.nodes(), outcome.truncated(), outcome.filterMs(), outcome.engineMs(), verifyMs,
                 verification.rejectedCount(), verification.stats().apiCalls(), verification.stats().cacheHits(),
                 verification.stats().failures(), fill.stats().elapsedMs(), fill.stats().apiCalls(),
@@ -180,10 +193,11 @@ public class CourseRecommendService {
         }
 
         // 추천할 때 넓힌 조건까지 그대로 적용해야 지금 코스의 매물이 후보에 들어온다
-        SearchSpec spec = SearchSpec.from(session.conditions(), excludedSellerId(memberId));
+        SearchSpec spec = SearchSpec.from(session.conditions(), null, LocalDate.now(clock), excludedSellerId(memberId));
         for (String relaxed : response.relaxed() == null ? List.<String>of() : response.relaxed()) {
             spec = Relaxation.valueOf(relaxed).apply(spec);
         }
+        spec = spec.withTrip(course.startDate(), course.endDate());
         List<Product> candidates = candidateFilter.findCandidates(spec, course.region());
         EngineInput input = new EngineInput(course.startDate(), course.endDate(), spec.budget(), candidates,
                 !spec.preferences().isEmpty(), preferenceMatches(candidates, spec.preferences()), props.maxNodes());
@@ -220,10 +234,6 @@ public class CourseRecommendService {
     }
 
     private void validate(CourseConditions c, LocalDate today) {
-        List<String> missing = c.missingFields();
-        if (!missing.isEmpty()) {
-            throw new InvalidRequestException("필수 조건이 비어 있습니다: " + missing);
-        }
         List<String> errors = conditionValidator.validate(c, today);
         if (!errors.isEmpty()) {
             throw new InvalidRequestException(String.join(", ", errors));
@@ -237,7 +247,7 @@ public class CourseRecommendService {
     static String conditionKey(LocalDate today, CourseConditions c) {
         String types = c.productTypes().stream().map(ProductType::name).sorted().collect(Collectors.joining(","));
         String preferences = c.preferences().stream().sorted().collect(Collectors.joining(","));
-        return String.join("|", today.toString(), c.startDate().toString(), c.endDate().toString(),
+        return String.join("|", today.toString(), String.valueOf(c.startDate()), String.valueOf(c.endDate()),
                 String.valueOf(c.people()), String.valueOf(c.budget()), String.valueOf(c.region()),
                 types, preferences, String.valueOf(c.flexibleDays()));
     }
@@ -251,9 +261,13 @@ public class CourseRecommendService {
                                  int runs, long nodes, boolean truncated, long filterMs, long engineMs) {
     }
 
-    private SearchOutcome search(SearchSpec spec, LocalDate today) {
+    /** 여행 하나를 찾을 기간과 그 기간의 후보. */
+    private record Trip(LocalDate start, LocalDate end, List<Product> candidates) {
+    }
+
+    private SearchOutcome search(SearchSpec spec, LocalDate today, boolean random) {
         long filterStarted = System.nanoTime();
-        List<String> regions = candidateFilter.searchRegions(spec);
+        List<String> regions = random ? candidateFilter.randomRegions(spec) : candidateFilter.searchRegions(spec);
         Map<String, List<Product>> candidatesByRegion = new LinkedHashMap<>();
         for (String region : regions) {
             List<Product> candidates = candidateFilter.findCandidates(spec, region);
@@ -263,37 +277,80 @@ public class CourseRecommendService {
         }
         long filterMs = elapsedMs(filterStarted);
 
-        // 날짜 유연성 ±N일이면 여행 기간을 하루씩 옮겨 가며 각각 탐색한다 (과거 날짜는 제외)
-        List<Integer> offsets = new ArrayList<>();
-        for (int offset = -spec.flexibleDays(); offset <= spec.flexibleDays(); offset++) {
-            if (!spec.startDate().plusDays(offset).isBefore(today)) {
-                offsets.add(offset);
+        if (!spec.hasOpenDates()) {
+            return explore(spec, regions, candidatesByRegion, fixedTrips(spec, candidatesByRegion, today), filterMs);
+        }
+        SearchOutcome outcome = null;
+        for (int nights : spec.openNights()) {
+            outcome = explore(spec, regions, candidatesByRegion, openTrips(candidatesByRegion, nights), filterMs);
+            if (!outcome.ranked().isEmpty()) {
+                break;
             }
         }
-        int runs = candidatesByRegion.size() * offsets.size();
-        int nodesPerRun = runs == 0 ? 0 : Math.max(1_000, props.maxNodes() / runs);
+        return outcome;
+    }
 
+    /** 날짜 유연성 ±N일이면 여행 기간을 하루씩 옮겨 가며 각각 탐색한다 (과거 날짜는 제외). */
+    private static List<Trip> fixedTrips(SearchSpec spec, Map<String, List<Product>> candidatesByRegion, LocalDate today) {
+        List<Trip> trips = new ArrayList<>();
+        for (List<Product> candidates : candidatesByRegion.values()) {
+            for (int offset = -spec.flexibleDays(); offset <= spec.flexibleDays(); offset++) {
+                if (!spec.startDate().plusDays(offset).isBefore(today)) {
+                    trips.add(new Trip(spec.startDate().plusDays(offset), spec.endDate().plusDays(offset), candidates));
+                }
+            }
+        }
+        return trips;
+    }
+
+    /** 날짜를 정하지 않았으면 매물이 시작하는 날마다 출발해 본다. 후보는 할인율 순이라 앞에서부터 자른다. */
+    private List<Trip> openTrips(Map<String, List<Product>> candidatesByRegion, int nights) {
+        List<Trip> trips = new ArrayList<>();
+        for (List<Product> candidates : candidatesByRegion.values()) {
+            candidates.stream().map(p -> p.getStartAt().toLocalDate()).distinct().sorted().forEach(start -> {
+                LocalDate end = start.plusDays(nights);
+                trips.add(new Trip(start, end, candidates.stream()
+                        .filter(p -> !p.getStartAt().isBefore(start.atStartOfDay())
+                                && !p.getEndAt().isAfter(end.plusDays(1).atStartOfDay()))
+                        .limit(props.candidateLimit())
+                        .toList()));
+            });
+        }
+        return trips;
+    }
+
+    private SearchOutcome explore(SearchSpec spec, List<String> regions, Map<String, List<Product>> candidatesByRegion,
+                                  List<Trip> trips, long filterMs) {
+        int runs = trips.size();
+        int nodesPerRun = runs == 0 ? 0 : Math.max(1_000, props.maxNodes() / runs);
         long engineStarted = System.nanoTime();
         List<CourseCandidate> all = new ArrayList<>();
         long nodes = 0;
         boolean truncated = false;
-        for (List<Product> candidates : candidatesByRegion.values()) {
-            Set<Long> preferred = preferenceMatches(candidates, spec.preferences());
-            for (int offset : offsets) {
-                EngineInput input = new EngineInput(
-                        spec.startDate().plusDays(offset), spec.endDate().plusDays(offset), spec.budget(),
-                        candidates, !spec.preferences().isEmpty(), preferred, nodesPerRun);
-                EngineResult result = engine.search(input);
-                all.addAll(result.courses());
-                nodes += result.exploredNodes();
-                truncated |= result.truncated();
-            }
+        for (Trip trip : trips) {
+            EngineResult result = engine.search(new EngineInput(trip.start(), trip.end(), spec.budget(), trip.candidates(),
+                    !spec.preferences().isEmpty(), preferenceMatches(trip.candidates(), spec.preferences()), nodesPerRun));
+            all.addAll(result.courses());
+            nodes += result.exploredNodes();
+            truncated |= result.truncated();
         }
         all.sort(Comparator.comparingDouble(CourseCandidate::score).reversed());
         long engineMs = elapsedMs(engineStarted);
 
         int candidateCount = candidatesByRegion.values().stream().mapToInt(List::size).sum();
         return new SearchOutcome(all, regions, candidateCount, runs, nodes, truncated, filterMs, engineMs);
+    }
+
+    /** 지역과 출발일마다 점수가 높은 코스만 남긴 뒤 무작위로 뽑는다. 점수 내림차순은 유지한다. */
+    private static List<CourseCandidate> sample(List<CourseCandidate> ranked) {
+        Map<String, Integer> picked = new HashMap<>();
+        List<CourseCandidate> pool = new ArrayList<>(ranked.stream()
+                .filter(c -> picked.merge(c.products().get(0).getRegionCode() + c.startDate(), 1, Integer::sum) <= RANDOM_PER_TRIP)
+                .toList());
+        Collections.shuffle(pool);
+        return pool.stream().limit(RANDOM_POOL)
+                .sorted(Comparator.comparingDouble(CourseCandidate::score).reversed())
+                .toList();
     }
 
     private Set<Long> preferenceMatches(List<Product> candidates, List<String> preferences) {
@@ -358,7 +415,7 @@ public class CourseRecommendService {
             items.add(new CourseItemDto(p.getId(), p.getVersion(), p.getType(), p.getTitle(),
                     start, engine.effectiveEnd(p), p.getTransferPrice(), p.getOriginPrice(),
                     dayNo(course, start), itemSeq[i],
-                    itemTravel[i].minutes(), itemTravel[i].estimated()));
+                    itemTravel[i].minutes(), itemTravel[i].estimated(), p.getPeople()));
         }
         List<FillerDto> fillers = new ArrayList<>();
         for (int i = 0; i < fill.fills().size(); i++) {

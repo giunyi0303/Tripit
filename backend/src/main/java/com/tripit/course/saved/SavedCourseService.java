@@ -20,6 +20,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -61,8 +62,8 @@ public class SavedCourseService {
                 .title(title(course))
                 .startDate(course.startDate())
                 .endDate(course.endDate())
-                .people(session.conditions().people())
-                .budget(session.conditions().budget())
+                .people(Objects.requireNonNullElse(session.conditions().people(), 0))
+                .budget(Objects.requireNonNullElse(session.conditions().budget(), 0))
                 .totalPrice(course.totalPrice())
                 .score(BigDecimal.valueOf(course.score()))
                 .reason(reasonService.reasonOf(session, course))

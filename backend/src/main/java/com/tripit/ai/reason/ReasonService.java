@@ -99,6 +99,13 @@ public class ReasonService {
         List<CourseFacts> facts = session.response().courses().stream()
                 .map(course -> CourseFacts.of(session.conditions(), course, regions, preferenceTags))
                 .toList();
+        if (session.conditions().nothingChosen()) {
+            // 조건 없이 무작위로 고른 코스라 조건에 맞춘 이유를 쓸 것이 없다. LLM을 부르지 않는다
+            ReasonsResponse response = new ReasonsResponse(requestId, version, facts.stream()
+                    .map(f -> new CourseReason(f.rank(), ReasonTemplate.render(f), ReasonSource.TEMPLATE)).toList());
+            cache.put(requestId, response);
+            return response;
+        }
         List<CompletableFuture<CourseReason>> futures = facts.stream()
                 .map(f -> CompletableFuture.supplyAsync(() -> generate(requestId, memberId, f, systemPrompt, version), executor))
                 .toList();

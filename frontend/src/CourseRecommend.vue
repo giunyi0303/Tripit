@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onUnmounted, ref } from 'vue';
-import { changedFields, fieldLabels, preferenceTags, productTypes, regions, relaxedLabels, travelLabel } from './courseOptions.js';
+import { budgets, changedFields, fieldLabels, mainRegions, preferenceTags, productTypes, regions, relaxedLabels, travelLabel, tripLength, tripLengths } from './courseOptions.js';
 import { discountPercent } from './productPrice.js';
 import { sessionPost } from './security.js';
 import './Market.css';
@@ -11,12 +11,34 @@ defineProps({ signedInAs: String, checkingSession: Boolean });
 const won = new Intl.NumberFormat('ko-KR');
 const sentence = ref('');
 const emptyForm = () => ({
-  startDate: '', endDate: '', people: '', budget: '', region: '',
+  startDate: '', endDate: '', nights: '', people: '', budget: '', region: '',
   productTypes: [], preferences: [], flexibleDays: 0,
 });
 const form = ref(emptyForm());
 // 정한 조건이 하나라도 있으면 다음 문장은 그 조건을 고치는 말로 본다.
 const editing = computed(() => changedFields(emptyForm(), form.value).length > 0);
+// 날짜를 직접 고르는 중인지. 아니면 언제든 좋다는 뜻이다.
+const picksDates = ref(false);
+const showsAllRegions = ref(false);
+const visibleRegions = computed(() => Object.keys(regions)
+  .filter(code => showsAllRegions.value || mainRegions.includes(code) || code === form.value.region));
+const lengthOptions = computed(() => {
+  const nights = form.value.nights;
+  return [...Object.keys(tripLengths).map(Number), ...(nights === '' || nights in tripLengths ? [] : [nights])];
+});
+// 고른 조건만 모은 한 줄. 아무것도 고르지 않았으면 빈 문자열
+const summary = computed(() => {
+  const { startDate, endDate, nights, people, budget, region, flexibleDays } = form.value;
+  const range = !endDate ? `${startDate} 출발` : !startDate ? `${endDate} 도착`
+    : startDate === endDate ? startDate : `${startDate} ~ ${endDate}`;
+  const dates = startDate || endDate ? `${range}${flexibleDays ? ` (앞뒤 ${flexibleDays}일)` : ''}`
+    : nights === '' ? '' : tripLength(nights);
+  return [
+    regions[region], dates, people && `${people}명`, budget && `${won.format(budget)}원 이하`,
+    ...form.value.productTypes.map(type => productTypes[type]), ...form.value.preferences,
+  ].filter(Boolean).join(' · ');
+});
+const examples = ['강릉 바다 1박 2일', '둘이서 20만 원', '부산 당일치기'];
 const parsing = ref(false);
 const parseFeedback = ref('');
 const searching = ref(false);
@@ -25,6 +47,8 @@ const result = ref(null);
 const reasons = ref({});
 const reasonStatus = ref('idle');
 const resultHeading = ref();
+// 조건 없이 무작위로 추천한 결과인지
+const randomResult = ref(false);
 // 코스 순위 → 'saving' | 'saved' | 실패 안내 문구
 const saveStatus = ref({});
 // 바꾸는 중인 매물 번호, 코스 순위 → 실패 안내 문구, 코스 순위 → 이미 보여준 매물
@@ -50,10 +74,10 @@ function failureMessage(status) {
   return '요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.';
 }
 
-function previousConditions() {
-  const { startDate, endDate, people, budget, region } = form.value;
+// 비운 조건은 null로 보내면 서버가 그 조건을 빼고 추천한다.
+function conditionsOf({ nights, startDate, endDate, people, budget, region, ...rest }) {
   return {
-    ...form.value,
+    ...rest,
     startDate: startDate || null,
     endDate: endDate || null,
     people: people || null,
@@ -62,14 +86,38 @@ function previousConditions() {
   };
 }
 
+function changePeople(step) {
+  const next = (form.value.people || 0) + step;
+  form.value.people = next < 1 ? '' : Math.min(10, next);
+}
+
+// 언제든으로 바꾸면 고른 날짜를, 날짜 고르기로 바꾸면 기간을 지운다.
+function choosePicksDates(picks) {
+  picksDates.value = picks;
+  Object.assign(form.value, { startDate: '', endDate: '', nights: '', flexibleDays: 0 });
+}
+
+function dropEarlierEnd() {
+  if (form.value.endDate && form.value.endDate < form.value.startDate) form.value.endDate = '';
+}
+
 function clearConditions() {
   form.value = emptyForm();
+  picksDates.value = false;
   sentence.value = '';
   parseFeedback.value = '';
 }
 
+// 한글을 조합하는 중에 누른 Enter는 보내지 않는다.
+function submitOnEnter(event) {
+  if (event.isComposing) return;
+  event.preventDefault();
+  void parseSentence();
+}
+
+// 문장에서 조건을 채운 뒤 바로 추천한다.
 async function parseSentence() {
-  if (parsing.value || !sentence.value.trim()) return;
+  if (parsing.value || searching.value || !sentence.value.trim()) return;
   parsing.value = true;
   parseFeedback.value = '';
   try {
@@ -77,16 +125,19 @@ async function parseSentence() {
     const wasEditing = editing.value;
     const response = await postJson('/api/courses/parse', {
       sentence: sentence.value.trim(),
-      previousConditions: wasEditing ? previousConditions() : null,
+      previousConditions: wasEditing ? conditionsOf(before) : null,
     });
     if (!response.ok) {
       parseFeedback.value = failureMessage(response.status);
       return;
     }
-    const { conditions, missingFields } = await response.json();
+    const { conditions, nights } = await response.json();
+    const hasDates = Boolean(conditions.startDate || conditions.endDate);
     form.value = {
       startDate: conditions.startDate ?? '',
       endDate: conditions.endDate ?? '',
+      // 날짜를 정하면 기간은 필요 없고, 기간을 다시 말하지 않았으면 그대로 둔다
+      nights: nights ?? (hasDates ? '' : before.nights),
       people: conditions.people ?? '',
       budget: conditions.budget ?? '',
       region: conditions.region ?? '',
@@ -97,11 +148,14 @@ async function parseSentence() {
     sentence.value = '';
     const names = fields => fields.map(field => fieldLabels[field] ?? field).join(', ');
     const changed = changedFields(before, form.value);
-    const done = !wasEditing ? '여행 조건을 채웠어요.'
-      : changed.length ? `바꾼 조건: ${names(changed)}.` : '바뀐 조건이 없어요.';
-    parseFeedback.value = missingFields.length
-      ? `${done} ${names(missingFields)}도 알려 주세요. 이어서 말하거나 아래에 직접 입력하면 돼요.`
-      : `${done} 확인한 뒤 추천받아 주세요.`;
+    picksDates.value = hasDates;
+    if (!changed.length) {
+      parseFeedback.value = wasEditing ? '바뀐 조건이 없어요.' : '문장에서 여행 조건을 찾지 못했어요. 아래에서 골라 주세요.';
+      return;
+    }
+    parseFeedback.value = `${wasEditing ? '바꾼' : '찾은'} 조건: ${names(changed)}. 다르면 아래에서 고쳐 주세요.`;
+    parsing.value = false;
+    void recommend();
   } catch {
     parseFeedback.value = '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.';
   } finally {
@@ -115,6 +169,7 @@ async function recommend() {
   controller = new AbortController();
   const { signal } = controller;
   searching.value = true;
+  randomResult.value = !summary.value;
   feedback.value = '';
   result.value = null;
   reasons.value = {};
@@ -125,8 +180,8 @@ async function recommend() {
   shownIds = {};
   try {
     const response = await postJson('/api/courses/recommend', {
-      ...form.value,
-      region: form.value.region || null,
+      ...conditionsOf(form.value),
+      nights: form.value.nights === '' ? null : form.value.nights,
     }, signal);
     if (!response.ok) {
       feedback.value = failureMessage(response.status);
@@ -223,6 +278,11 @@ function schedule(course) {
   return [...days.values()];
 }
 
+// 코스의 매물을 모두 쓸 수 있는 최대 인원
+function capacityOf(course) {
+  return Math.min(...course.items.map(item => item.capacity));
+}
+
 onUnmounted(() => controller.abort());
 </script>
 
@@ -242,47 +302,96 @@ onUnmounted(() => controller.abort());
 
     <div v-else class="market-split course-split">
       <section class="market-panel">
-        <h2>여행 조건</h2>
+        <h2>어떤 여행을 찾으세요?</h2>
         <form class="course-sentence" @submit.prevent="parseSentence">
-          <label>{{ editing ? '이어서 고치기' : '문장으로 입력' }}
-            <textarea v-model="sentence" rows="3" maxlength="500"
-                      :placeholder="editing ? '예: 예산은 40만 원으로 하고 하루 더 있을래' : '예: 다음 주 금요일부터 1박 2일, 둘이서 30만 원으로 강릉 바다 보러 가고 싶어'"></textarea>
+          <label>{{ editing ? '이어서 고치기' : '말로 찾기' }}
+            <textarea v-model="sentence" rows="2" maxlength="500" @keydown.enter.exact="submitOnEnter"
+                      :placeholder="editing ? '예: 예산은 40만 원으로 하고 하루 더 있을래' : '예: 다음 주 금요일부터 1박 2일, 둘이서 30만 원으로 강릉 바다'"></textarea>
           </label>
-          <button type="submit" :disabled="parsing || !sentence.trim()">{{ parsing ? '조건 찾는 중…' : editing ? '조건 고치기' : '조건 채우기' }}</button>
-          <button v-if="editing" type="button" class="course-secondary" :disabled="parsing || searching" @click="clearConditions">조건 비우기</button>
+          <div v-if="!editing" class="course-examples" role="group" aria-label="예시 문장">
+            <button v-for="example in examples" :key="example" type="button" :disabled="parsing || searching" @click="sentence = example">{{ example }}</button>
+          </div>
+          <button type="submit" :disabled="parsing || searching || !sentence.trim()">{{ parsing ? '조건 찾는 중…' : editing ? '고쳐서 추천받기' : '이 문장으로 추천받기' }}</button>
           <p v-if="parseFeedback" role="status">{{ parseFeedback }}</p>
         </form>
 
         <form @submit.prevent="recommend">
           <fieldset :disabled="searching || parsing" class="market-conditions">
-            <label>여행 지역
-              <select v-model="form.region">
-                <option value="">어디든</option>
-                <option v-for="(name, code) in regions" :key="code" :value="code">{{ name }}</option>
-              </select>
-            </label>
-            <label>출발 날짜<input v-model="form.startDate" type="date" required :min="today"></label>
-            <label>종료 날짜<input v-model="form.endDate" type="date" required :min="form.startDate || today"></label>
-            <label>날짜 조정
-              <select v-model.number="form.flexibleDays">
-                <option v-for="day in 8" :key="day" :value="day - 1">{{ day === 1 ? '조정 안 함' : `앞뒤 ${day - 1}일` }}</option>
-              </select>
-            </label>
-            <label>여행 인원<input v-model.number="form.people" type="number" required min="1" max="10"></label>
-            <label>총예산 (원)<input v-model.number="form.budget" type="number" required min="1" max="2147483647"></label>
-            <div role="group" aria-labelledby="course-types">
-              <span id="course-types" class="course-group-label">상품 유형 (선택 안 하면 전체)</span>
-              <label v-for="(name, type) in productTypes" :key="type" class="course-chip">
-                <input v-model="form.productTypes" type="checkbox" :value="type">{{ name }}
+            <div class="course-pick-heading">
+              <h3>직접 고르기</h3>
+              <button v-if="editing" type="button" class="course-link" @click="clearConditions">모두 지우기</button>
+            </div>
+            <p class="course-hint">고르지 않은 조건은 빼고 추천해요.</p>
+
+            <div role="radiogroup" aria-labelledby="course-region">
+              <span id="course-region" class="course-group-label">어디로</span>
+              <label class="course-chip"><input v-model="form.region" type="radio" name="region" value="">어디든</label>
+              <label v-for="code in visibleRegions" :key="code" class="course-chip">
+                <input v-model="form.region" type="radio" name="region" :value="code">{{ regions[code] }}
+              </label>
+              <button type="button" class="course-link" :aria-expanded="showsAllRegions" @click="showsAllRegions = !showsAllRegions">{{ showsAllRegions ? '접기' : '지역 더 보기' }}</button>
+            </div>
+
+            <div role="radiogroup" aria-labelledby="course-when">
+              <span id="course-when" class="course-group-label">언제</span>
+              <label class="course-chip"><input type="radio" name="when" :checked="!picksDates" @change="choosePicksDates(false)">언제든</label>
+              <label class="course-chip"><input type="radio" name="when" :checked="picksDates" @change="choosePicksDates(true)">날짜 고르기</label>
+            </div>
+            <div v-if="picksDates" class="course-dates">
+              <label>출발<input v-model="form.startDate" type="date" :min="today" @change="dropEarlierEnd"></label>
+              <label>도착 (선택)<input v-model="form.endDate" type="date" :min="form.startDate || today"></label>
+              <label>날짜 조정
+                <select v-model.number="form.flexibleDays">
+                  <option v-for="day in 8" :key="day" :value="day - 1">{{ day === 1 ? '조정 안 함' : `앞뒤 ${day - 1}일` }}</option>
+                </select>
               </label>
             </div>
-            <div role="group" aria-labelledby="course-preferences">
-              <span id="course-preferences" class="course-group-label">선호</span>
-              <label v-for="tag in preferenceTags" :key="tag" class="course-chip">
-                <input v-model="form.preferences" type="checkbox" :value="tag">{{ tag }}
+            <div v-else role="radiogroup" aria-labelledby="course-length">
+              <span id="course-length" class="course-group-label">기간</span>
+              <label class="course-chip"><input v-model="form.nights" type="radio" name="nights" value="">상관없음</label>
+              <label v-for="nights in lengthOptions" :key="nights" class="course-chip">
+                <input v-model="form.nights" type="radio" name="nights" :value="nights">{{ tripLength(nights) }}
               </label>
             </div>
-            <button type="submit">{{ searching ? '코스 찾는 중…' : '코스 추천받기' }}</button>
+
+            <div role="group" aria-labelledby="course-people">
+              <span id="course-people" class="course-group-label">몇 명이서</span>
+              <div class="course-stepper">
+                <button type="button" aria-label="한 명 줄이기" :disabled="!form.people" @click="changePeople(-1)">−</button>
+                <output aria-live="polite">{{ form.people ? `${form.people}명` : '상관없음' }}</output>
+                <button type="button" aria-label="한 명 늘리기" :disabled="form.people >= 10" @click="changePeople(1)">+</button>
+              </div>
+            </div>
+
+            <div role="group" aria-labelledby="course-budget">
+              <span id="course-budget" class="course-group-label">총예산</span>
+              <label class="course-chip"><input v-model="form.budget" type="radio" name="budget" value="">상관없음</label>
+              <label v-for="amount in budgets" :key="amount" class="course-chip">
+                <input v-model="form.budget" type="radio" name="budget" :value="amount">{{ amount / 10000 }}만 원
+              </label>
+              <label class="course-amount">직접 입력 (원)<input v-model.number="form.budget" type="number" min="1" max="2147483647" placeholder="예: 250000"></label>
+            </div>
+
+            <details class="course-more">
+              <summary>상품 유형과 취향 고르기</summary>
+              <div role="group" aria-labelledby="course-types">
+                <span id="course-types" class="course-group-label">상품 유형</span>
+                <label v-for="(name, type) in productTypes" :key="type" class="course-chip">
+                  <input v-model="form.productTypes" type="checkbox" :value="type">{{ name }}
+                </label>
+              </div>
+              <div role="group" aria-labelledby="course-preferences">
+                <span id="course-preferences" class="course-group-label">취향</span>
+                <label v-for="tag in preferenceTags" :key="tag" class="course-chip">
+                  <input v-model="form.preferences" type="checkbox" :value="tag">{{ tag }}
+                </label>
+              </div>
+            </details>
+
+            <div class="course-submit">
+              <p>{{ summary || '고른 조건이 없어요. 코스 3개를 무작위로 보여드려요.' }}</p>
+              <button type="submit">{{ searching ? '코스 찾는 중…' : summary ? '코스 추천받기' : result && randomResult ? '다른 코스 보기' : '아무거나 추천받기' }}</button>
+            </div>
           </fieldset>
         </form>
       </section>
@@ -291,20 +400,21 @@ onUnmounted(() => controller.abort());
         <p v-if="feedback" class="market-panel signup-error" role="alert">{{ feedback }}</p>
         <div v-else-if="!result" class="market-panel market-empty">
           <h2>추천 일정</h2>
-          <p>{{ searching ? '조건에 맞는 코스를 찾고 있어요.' : '여행 조건을 입력하면 판매 중인 매물로 코스를 만들어 드려요.' }}</p>
+          <p>{{ searching ? '조건에 맞는 코스를 찾고 있어요.' : '조건을 고르지 않아도 괜찮아요. 판매 중인 매물로 코스를 만들어 드려요.' }}</p>
         </div>
         <div v-else-if="!result.courses.length" class="market-panel market-empty">
           <h2 ref="resultHeading" tabindex="-1">조건에 맞는 코스가 없어요</h2>
           <p>날짜나 지역, 예산을 바꿔 다시 찾아보세요.</p>
         </div>
         <template v-else>
-          <h2 ref="resultHeading" tabindex="-1">추천 코스 {{ result.courses.length }}개</h2>
+          <h2 ref="resultHeading" tabindex="-1">{{ randomResult ? '무작위 추천' : '추천 코스' }} {{ result.courses.length }}개</h2>
           <p v-if="relaxed.length" class="course-notice">조건에 딱 맞는 코스가 없어 {{ relaxed.join(', ') }}.</p>
           <article v-for="course in result.courses" :key="course.rank" class="market-panel course-card">
             <header class="market-page-heading">
               <div>
                 <span class="type">추천 {{ course.rank }}</span>
                 <h3>{{ regions[course.region] ?? course.region }} · {{ course.startDate }}{{ course.endDate === course.startDate ? '' : ` ~ ${course.endDate}` }}</h3>
+                <small>{{ capacityOf(course) }}명까지 이용할 수 있어요</small>
               </div>
               <div class="market-price">
                 <span v-if="discountPercent(course.totalOriginPrice, course.totalPrice) !== null">{{ discountPercent(course.totalOriginPrice, course.totalPrice) }}%</span>

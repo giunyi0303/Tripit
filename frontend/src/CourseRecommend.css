@@ -8,7 +8,27 @@
 .course-group-label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 650; }
 .market-conditions .course-chip { display: inline-flex; align-items: center; gap: 5px; margin: 0 6px 6px 0; padding: 5px 10px; border: 1px solid #ded6cf; border-radius: 999px; font-weight: 400; }
 .market-conditions .course-chip:has(:checked) { border-color: #a53f1a; background: #fff0e5; }
-.market-conditions .course-chip input { width: auto; margin: 0; }
+/* 선택한 모양으로 구분하므로 라디오와 체크 표시는 화면에서만 숨긴다. */
+.market-conditions .course-chip { position: relative; cursor: pointer; }
+.market-conditions .course-chip input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.market-conditions .course-chip:has(:checked) { color: #a53f1a; font-weight: 650; }
+.market-conditions .course-chip:has(:focus-visible) { outline: 2px solid #ad471e; outline-offset: 2px; }
+.course-pick-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.course-pick-heading h3, .market-conditions .course-hint, .course-submit p { margin: 0; }
+.market-conditions .course-hint { margin-top: -10px; color: #526071; font-size: 14px; }
+.market-conditions .course-link { width: auto; min-height: 0; margin: 0; padding: 4px; border: 0; background: none; color: #a53f1a; font-size: 14px; text-decoration: underline; }
+.course-examples { display: flex; flex-wrap: wrap; gap: 6px; }
+.course-sentence .course-examples button { width: auto; min-height: 0; padding: 5px 10px; border: 1px dashed #ded6cf; border-radius: 999px; background: white; color: #39485a; font-size: 13px; font-weight: 400; }
+.course-dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px; }
+.course-stepper { display: inline-flex; align-items: center; gap: 4px; border: 1px solid #ded6cf; border-radius: 999px; padding: 3px; }
+.course-stepper button { width: 36px; height: 36px; min-height: 0; margin: 0; padding: 0; border-radius: 50%; background: #fff0e5; color: #a53f1a; font-size: 18px; }
+.course-stepper output { min-width: 76px; text-align: center; }
+.market-conditions .course-amount { margin-top: 4px; font-weight: 400; }
+.course-more summary { cursor: pointer; font-size: 14px; font-weight: 650; }
+.course-more > div { margin-top: 12px; }
+.course-submit { display: grid; gap: 8px; padding-top: 14px; border-top: 1px solid #eee3da; }
+.course-submit p { color: #39485a; font-size: 14px; overflow-wrap: anywhere; }
+.course-submit button { width: 100%; margin: 0; }
 .course-results { display: grid; gap: 16px; min-width: 0; }
 .course-results > h2, .course-results > p { margin: 0; }
 .course-results h2:focus { outline: none; }

@@ -20,7 +20,7 @@ public record CourseConditions(
         Integer flexibleDays
 ) {
 
-    /** 필수 필드. 이 중 null인 것만 missingFields로 돌려 프론트가 재질문한다. */
+    /** 값을 모르면 missingFields로 알려 주는 필드. 비어 있어도 그 조건을 빼고 추천할 수 있다. */
     public static final List<String> REQUIRED_FIELDS = List.of("startDate", "endDate", "people", "budget");
 
     public CourseConditions {
@@ -45,6 +45,12 @@ public record CourseConditions(
             missing.add("budget");
         }
         return missing;
+    }
+
+    /** 지역, 날짜, 인원, 예산, 유형, 선호 중 아무것도 정하지 않았는지. */
+    public boolean nothingChosen() {
+        return startDate == null && endDate == null && people == null && budget == null && region == null
+                && productTypes.isEmpty() && preferences.isEmpty();
     }
 
     public Integer nights() {

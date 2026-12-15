@@ -9,7 +9,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-/** courses 한 행. createdAt은 DB에 저장된 UTC다. */
+/** courses 한 행. createdAt은 DB에 저장된 UTC다. people과 budget은 정하지 않고 추천받았으면 0이다. */
 @Getter
 @Setter
 @Builder

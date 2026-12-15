@@ -7,6 +7,11 @@ public enum Relaxation {
 
     DATE_PLUS_MINUS_1 {
         @Override
+        boolean applicable(SearchSpec spec) {
+            return !spec.hasOpenDates();
+        }
+
+        @Override
         SearchSpec apply(SearchSpec spec) {
             return spec.withFlexibleDays(spec.flexibleDays() + 1);
         }
@@ -19,10 +24,15 @@ public enum Relaxation {
 
         @Override
         SearchSpec apply(SearchSpec spec) {
-            return spec.withNeighbors();
+            return spec.withIncludeNeighbors(true);
         }
     },
     BUDGET_PLUS_10 {
+        @Override
+        boolean applicable(SearchSpec spec) {
+            return spec.budget() != SearchSpec.NO_BUDGET_LIMIT;
+        }
+
         @Override
         SearchSpec apply(SearchSpec spec) {
             return spec.withBudget((int) Math.min(Integer.MAX_VALUE, Math.round(spec.budget() * 1.1)));

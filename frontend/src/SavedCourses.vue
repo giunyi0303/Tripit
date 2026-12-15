@@ -142,7 +142,7 @@ onUnmounted(() => {
         <header class="market-page-heading">
           <div>
             <h2>{{ course.title }}</h2>
-            <p>{{ course.startDate }}{{ course.endDate === course.startDate ? '' : ` ~ ${course.endDate}` }} · {{ course.people }}명 · 매물 {{ course.itemCount }}개</p>
+            <p>{{ course.startDate }}{{ course.endDate === course.startDate ? '' : ` ~ ${course.endDate}` }}{{ course.people ? ` · ${course.people}명` : '' }} · 매물 {{ course.itemCount }}개</p>
           </div>
           <div class="market-price"><strong>{{ won.format(course.totalPrice) }}원</strong></div>
         </header>

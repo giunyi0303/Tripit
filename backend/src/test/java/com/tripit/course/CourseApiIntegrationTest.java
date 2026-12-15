@@ -328,10 +328,10 @@ class CourseApiIntegrationTest {
     }
 
     @Test
-    void recommend_필수값_누락은_400() throws Exception {
+    void recommend는_잘못된_필드를_모두_알려준다() throws Exception {
         mvc.perform(post("/api/courses/recommend")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"startDate\": \"%s\", \"people\": 2}".formatted(day1)))
+                        .content("{\"people\": 0, \"budget\": 0}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors.length()").value(2));
     }

@@ -60,8 +60,9 @@ class OpenAiCompatibleLlmClientTest {
                 .complete(new LlmRequest(LlmTask.PARSE, "규칙", "문장", 100, timeout, true, correction));
     }
 
+    /** 멈춘 응답만 짧게 기다린다. 나머지는 PC가 바빠도 제한 시간에 걸리지 않게 넉넉히 준다. */
     private void assertFails(LlmException.Kind kind) {
-        assertThatThrownBy(() -> complete(Duration.ofMillis(700), null))
+        assertThatThrownBy(() -> complete(stallInBody ? Duration.ofMillis(700) : Duration.ofSeconds(3), null))
                 .isInstanceOfSatisfying(LlmException.class, e -> assertThat(e.kind()).isEqualTo(kind));
     }
 

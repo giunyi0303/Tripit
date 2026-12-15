@@ -49,7 +49,7 @@ public class QualityEvaluator {
     public Report run(int count, long seed, List<String> regions) {
         List<Pair> pairs = new ArrayList<>();
         for (CourseConditions c : scenarios(count, seed, LocalDate.now(clock), regions)) {
-            List<Product> candidates = candidateFilter.findCandidates(SearchSpec.from(c), c.region());
+            List<Product> candidates = candidateFilter.findCandidates(SearchSpec.from(c, null, c.startDate(), null), c.region());
             Set<Long> preferred = candidates.stream()
                     .filter(p -> c.preferences().stream().anyMatch(tag -> preferenceTags.matches(tag, p.searchableText())))
                     .map(Product::getId)

@@ -63,7 +63,7 @@
 
 | 메서드와 경로 | 요청 본문 | 성공 응답 |
 | --- | --- | --- |
-| `POST /api/courses/parse` | `sentence` (500자 이하), `previousConditions` (선택) | `200`, `conditions`, `missingFields`, `fallback`, `promptVersion` |
+| `POST /api/courses/parse` | `sentence` (500자 이하), `previousConditions` (선택) | `200`, `conditions`, `missingFields`, `nights`, `fallback`, `promptVersion` |
 | `POST /api/courses/recommend` | 아래 조건 | `200`, `requestId`, `courses`, `fallback`, `relaxed`, `nextAction` |
 | `POST /api/courses/reasons` | `requestId` | `200`, `requestId`, `promptVersion`, `reasons` (`rank`, `text`, `reasonSource`) |
 | `POST /api/courses` | `requestId`, `rank` | `201`, `id` |
@@ -73,12 +73,13 @@
 | `POST /api/courses/replace` | `requestId`, `rank`, `productId`, `excludedProductIds` (선택) | `200`, 바뀐 `course`, `reason` |
 | `GET /api/locations` | `query` (쿼리 문자열) | `200`, 장소 최대 5개 (`name`, `address`, `region`, `regionName`, `latitude`, `longitude`) |
 
-`recommend`의 요청 본문은 다음과 같다. `previousConditions`도 같은 형식이며 모르는 값은 `null`로 둔다.
+`recommend`의 요청 본문은 다음과 같다. 모든 값이 선택이고 정하지 않은 값은 `null`로 둔다. `previousConditions`도 `nights`를 뺀 같은 형식이다.
 
 ```json
 {
   "startDate": "2026-12-22",
   "endDate": "2026-12-23",
+  "nights": null,
   "people": 2,
   "budget": 300000,
   "region": "GANGNEUNG",
@@ -88,9 +89,12 @@
 }
 ```
 
-- 날짜, 인원(1~10), 예산은 필수다. `region`이 `null`이면 모든 지역, `productTypes`가 비어 있으면 모든 유형에서 찾는다. `flexibleDays`는 0~7이다. 여행은 14박까지, 날짜는 3년 뒤까지 받는다.
+- 정하지 않은 조건은 빼고 찾는다. `region`이 없으면 모든 지역, 인원이 없으면 인원 제한 없이, 예산이 없으면 금액 제한 없이, `productTypes`가 비어 있으면 모든 유형에서 찾는다.
+- 날짜가 둘 다 없으면 오늘부터 60일 안의 매물로, 매물이 시작하는 날마다 출발해 보고 점수가 높은 코스를 고른다. 길이는 `nights`(0~14박)이고, 비우면 1박 2일부터 3박 4일까지 코스가 나올 때까지 늘린다. 숙박을 뺀 유형만 골랐으면 당일부터 찾는다.
+- 날짜를 하나만 주면 `nights`(없으면 1박, 숙박을 뺐으면 당일)로 나머지 날짜를 정한다. `flexibleDays`는 0~7이고 날짜가 있을 때만 쓴다. 여행은 14박까지, 날짜는 3년 뒤까지 받는다.
+- **아무 조건도 없으면** 매물이 있는 지역 중 3곳을 무작위로 골라 지역과 출발일마다 점수 상위 코스를 모은 뒤, 그중 20개를 무작위로 뽑아 3개를 고른다. 매번 다른 결과가 나오도록 캐시하지 않고, 추천 이유도 LLM 없이 템플릿으로 쓴다.
 - 후보는 `ON_SALE`이고 마감 전이며 지역과 좌표가 있는 매물이다. 코스는 최대 3개이고 코스 하나는 한 지역 안에서 만든다.
-- 각 코스에는 `rank`, `startDate`, `endDate`, `region`, `items`, `fillers`, `totalPrice`, `totalOriginPrice`, `score`, `travelEstimated`가 들어간다. `items`와 `fillers`는 `dayNo`별로 `seq` 순번을 나눠 쓴다. 코스의 시각은 한국 시간이며 시차 표기가 없다.
+- 각 코스에는 `rank`, `startDate`, `endDate`, `region`, `items`, `fillers`, `totalPrice`, `totalOriginPrice`, `score`, `travelEstimated`가 들어간다. 매물(`items`)에는 이용 가능 인원 `capacity`가 있어 화면에 코스를 쓸 수 있는 최대 인원을 보여준다. `items`와 `fillers`는 `dayNo`별로 `seq` 순번을 나눠 쓴다. 코스의 시각은 한국 시간이며 시차 표기가 없다.
 - 조건에 맞는 코스가 없으면 날짜 ±1일, 가까운 지역, 예산 +10% 순으로 넓히고 적용한 항목을 `relaxed`에 담는다. 그래도 없으면 `courses`가 비고 `nextAction`은 `WRITE_WANTED_POST`다.
 - 추천 결과는 1시간 보관한다. 지난 `requestId`로 이유를 요청하거나 저장하면 `404 RECOMMEND_RESULT_NOT_FOUND`다.
 - `replace`는 바꿀 매물이 없으면 `404 REPLACEMENT_NOT_FOUND`, 코스의 매물이 팔렸거나 수정됐으면 `404 COURSE_CHANGED`다.
@@ -153,11 +157,11 @@ DELETE p FROM products p JOIN members m ON m.id = p.seller_id WHERE m.login_id I
 5. 3, 4번에 걸리면 걸린 이유(`endDate가 startDate보다 앞섬`)와 이전 답을 보내 한 번만 다시 요청한다.
 6. 그래도 실패하거나, 시간이 1.5초도 남지 않았거나, 호출 자체가 실패하면 규칙 파서(`RuleConditionParser`)를 쓰고 `fallback=true`로 알린다.
 
-`15명이서`처럼 사용자가 말한 값이 허용 범위를 벗어난 경우, 다시 요청할 때 다른 값을 지어내지 않고 비우게 한다. 비운 값은 사용자에게 다시 묻는다.
+`15명이서`처럼 사용자가 말한 값이 허용 범위를 벗어난 경우, 다시 요청할 때 다른 값을 지어내지 않고 비우게 한다. 비운 값은 그 조건 없이 추천한다.
 
 규칙 파서는 `20일`처럼 월 없이 쓴 날짜를 다음으로 돌아오는 날로 읽는다. 확신할 수 없는 표현은 비워 두고 사용자가 입력하게 한다.
 
-비어 있는 필수 값(`missingFields`)은 LLM 응답 대신 서버가 다시 계산한다.
+비어 있는 값(`missingFields`)은 LLM 응답 대신 서버가 다시 계산한다. 조건 JSON에는 박 수가 없어서, 날짜 없이 `2박 3일`만 말하면 규칙 파서로 읽어 `nights`로 돌려준다.
 
 | 설정 | 값 |
 | --- | --- |
@@ -220,6 +224,13 @@ DB의 UTC 시각은 조회할 때 한국 시간으로 바꿔 계산한다.
 - 같은 날 이동 거리는 직선거리 합계 60km까지 허용한다.
 - 최종 후보는 카카오모빌리티 이동시간으로 다시 확인하고, 시간이 맞지 않는 코스는 다음 후보로 바꾼다.
 
+### 코스 추천 화면
+
+- 문장을 입력하면 조건을 채우고 바로 추천한다. 찾은 조건은 아래 선택 칸에 표시되어 고칠 수 있다.
+- 지역, 날짜(언제든 또는 날짜 고르기), 기간, 인원, 예산은 모두 골라도 되고 비워도 된다. 상품 유형과 취향은 접어 둔다.
+- 아무것도 고르지 않으면 버튼이 `아무거나 추천받기`, 결과를 본 뒤에는 `다른 코스 보기`가 된다.
+- 인원 없이 추천받아 저장한 코스는 `people`과 `budget`을 0으로 저장하고 목록에서 인원을 표시하지 않는다.
+
 ### 매물 하나만 바꾸기
 
 추천 화면의 `바꾸기`는 나머지 매물을 그대로 두고 하나만 바꾼다. 숙박은 같은 밤, 체험·이용권은 같은 날에 쓸 수 있는 매물 중 점수가 가장 높은 것을 고른다. 이미 보여준 매물은 다시 나오지 않는다. 추천 이유는 LLM을 다시 부르지 않고 템플릿으로 바꾼다.
@@ -241,7 +252,7 @@ DB의 UTC 시각은 조회할 때 한국 시간으로 바꿔 계산한다.
 
 ### 조건 완화
 
-코스가 없으면 날짜 ±1일, 가까운 지역, 예산 +10% 순으로 조건을 누적해 넓힌다. 적용한 단계는 응답의 `relaxed`에 담기고 화면에도 표시된다.
+코스가 없으면 날짜 ±1일, 가까운 지역, 예산 +10% 순으로 조건을 누적해 넓힌다. 사용자가 정하지 않은 조건은 넓히지 않는다. 적용한 단계는 응답의 `relaxed`에 담기고 화면에도 표시된다.
 
 ### 이동시간 표시
 

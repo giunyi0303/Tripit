@@ -205,6 +205,36 @@ class CourseApiEdgeCaseTest {
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"region\": \"GANGNEUNG\"}", "{\"budget\": 50000}", "{\"people\": 2}", "{\"nights\": 0}",
+            "{\"productTypes\": [\"EXPERIENCE\"]}", "{\"preferences\": [\"바다\"]}", "{\"flexibleDays\": 3}"})
+    void 조건을_하나만_주거나_비워도_추천부터_저장까지_된다(String body) throws Exception {
+        ResultActions recommended = send("edge", "/api/courses/recommend", body);
+        recommended.andExpect(status().isOk()).andExpect(jsonPath("$.courses").isNotEmpty())
+                .andExpect(jsonPath("$.courses[0].startDate").value(day1.toString()))
+                .andExpect(jsonPath("$.courses[0].items[0].capacity").value(4));
+
+        String id = read(send("edge", "/api/courses", "{\"requestId\": \"%s\", \"rank\": 1}"
+                .formatted(read(recommended, "$.requestId"))).andExpect(status().isCreated()), "$.id");
+        mvc.perform(get("/api/courses/" + id).with(user("edge"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.people").value(body.contains("people") ? 2 : 0));
+    }
+
+    @Test
+    void 기간이_범위를_벗어나면_400이다() throws Exception {
+        for (int nights : new int[]{-1, 15}) {
+            send("edge", "/api/courses/recommend", "{\"nights\": %d}".formatted(nights)).andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
+    void 날짜_없이_말한_기간도_돌려준다() throws Exception {
+        send("edge", "/api/courses/parse", "{\"sentence\": \"강릉 2박 3일\"}")
+                .andExpect(jsonPath("$.conditions.startDate").isEmpty()).andExpect(jsonPath("$.nights").value(2));
+        send("edge", "/api/courses/parse", "{\"sentence\": \"강릉 99박\"}").andExpect(jsonPath("$.nights").isEmpty());
+        send("edge", "/api/courses/parse", "{\"sentence\": \"내일부터 강릉 2박 3일\"}").andExpect(jsonPath("$.nights").isEmpty());
+    }
+
     @Test
     void 모르는_취향은_무시하고_추천한다() throws Exception {
         send("edge", "/api/courses/recommend",

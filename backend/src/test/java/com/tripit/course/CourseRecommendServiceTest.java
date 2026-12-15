@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 import com.tripit.ai.parse.ConditionValidator;
 import com.tripit.common.error.InvalidRequestException;
 import com.tripit.condition.CourseConditions;
+import com.tripit.condition.ProductType;
 import com.tripit.course.cache.RecommendResultStore;
 import com.tripit.course.cache.RecommendSession;
 import com.tripit.course.dto.CourseDto;
@@ -32,6 +33,7 @@ import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -245,11 +247,113 @@ class CourseRecommendServiceTest {
     }
 
     @Test
-    void 필수_값이_없거나_업무_규칙에_어긋나면_400() {
-        CourseConditions noBudget = new CourseConditions(DAY1, DAY2, 2, null, null, null, null, null);
+    void 업무_규칙에_어긋나면_400() {
         CourseConditions reversed = new CourseConditions(DAY2, DAY1, 2, 100_000, null, null, null, null);
+        CourseConditions past = new CourseConditions(null, LocalDate.of(2026, 12, 10), null, null, null, null, null, null);
 
-        assertThatThrownBy(() -> service.recommend(noBudget)).isInstanceOf(InvalidRequestException.class);
         assertThatThrownBy(() -> service.recommend(reversed)).isInstanceOf(InvalidRequestException.class);
+        assertThatThrownBy(() -> service.recommend(past)).isInstanceOf(InvalidRequestException.class);
+    }
+
+    private static CourseConditions only(LocalDate start, LocalDate end, Integer budget, String region, List<ProductType> types) {
+        return new CourseConditions(start, end, null, budget, region, types, null, null);
+    }
+
+    @Test
+    void 날짜가_없으면_매물이_있는_날짜로_1박_2일_코스를_만든다() {
+        LocalDate later = DAY1.plusDays(9);
+        Product hotel = stay(later.atTime(15, 0), later.plusDays(1).atTime(11, 0), 100_000, 150_000);
+        Product surf = activity(later.plusDays(1).atTime(13, 0), later.plusDays(1).atTime(15, 0), 50_000, 80_000);
+        Product alone = activity(DAY1.atTime(13, 0), DAY1.atTime(15, 0), 50_000, 60_000);
+        stubFilter(Map.of("GANGNEUNG", List.of(hotel, surf, alone)), List.of());
+
+        RecommendResponse response = service.recommend(only(null, null, null, "GANGNEUNG", null));
+
+        CourseDto best = response.courses().get(0);
+        assertThat(best.startDate()).isEqualTo(later);
+        assertThat(best.endDate()).isEqualTo(later.plusDays(1));
+        assertThat(best.items()).extracting(CourseItemDto::productId).containsExactly(hotel.getId(), surf.getId());
+        assertThat(response.relaxed()).isNull();
+    }
+
+    @Test
+    void 날짜_없이_기간만_정하면_그_길이로_찾는다() {
+        Product twoNights = stay(DAY1.atTime(15, 0), DAY1.plusDays(2).atTime(11, 0), 100_000, 150_000);
+        Product surf = activity(DAY2.atTime(13, 0), DAY2.atTime(15, 0), 50_000, 80_000);
+        stubFilter(Map.of("GANGNEUNG", List.of(twoNights, surf)), List.of());
+        CourseConditions anytime = only(null, null, null, "GANGNEUNG", null);
+
+        assertThat(service.recommend(anytime, 0, null).courses()).allSatisfy(c -> assertThat(c.endDate()).isEqualTo(c.startDate()));
+        assertThat(service.recommend(anytime, 2, null).courses().get(0).items()).hasSize(2);
+    }
+
+    @Test
+    void 기간도_정하지_않았고_1박_코스가_없으면_더_긴_코스를_찾는다() {
+        Product twoNights = stay(DAY1.atTime(15, 0), DAY1.plusDays(2).atTime(11, 0), 100_000, 150_000);
+        stubFilter(Map.of("GANGNEUNG", List.of(twoNights)), List.of());
+
+        assertThat(service.recommend(only(null, null, null, "GANGNEUNG", null)).courses()).singleElement()
+                .satisfies(c -> assertThat(c.endDate()).isEqualTo(DAY1.plusDays(2)));
+        assertThat(service.recommend(only(null, null, null, "GANGNEUNG", null), 1, null).courses()).isEmpty();
+    }
+
+    @Test
+    void 날짜를_하나만_정하면_1박으로_보고_숙박을_뺐으면_당일로_본다() {
+        Product hotel = stay(DAY1.atTime(15, 0), DAY2.atTime(11, 0), 100_000, 150_000);
+        Product surf = activity(DAY2.atTime(13, 0), DAY2.atTime(15, 0), 50_000, 80_000);
+        stubFilter(Map.of("GANGNEUNG", List.of(hotel, surf)), List.of());
+
+        for (CourseConditions c : List.of(only(DAY1, null, null, "GANGNEUNG", null), only(null, DAY2, null, "GANGNEUNG", null))) {
+            CourseDto course = service.recommend(c).courses().get(0);
+            assertThat(List.of(course.startDate(), course.endDate())).containsExactly(DAY1, DAY2);
+        }
+        CourseDto dayTrip = service.recommend(only(DAY2, null, null, "GANGNEUNG", List.of(ProductType.EXPERIENCE))).courses().get(0);
+        assertThat(dayTrip.endDate()).isEqualTo(DAY2);
+    }
+
+    @Test
+    void 날짜와_예산이_없으면_늘릴_조건도_없다() {
+        stubFilter(Map.of(), List.of());
+
+        assertThat(service.recommend(only(null, null, null, "GANGNEUNG", null)).relaxed()).containsExactly("NEARBY_REGION");
+        assertThat(service.recommend(only(null, null, 100_000, null, null)).relaxed()).containsExactly("BUDGET_PLUS_10");
+    }
+
+    @Test
+    void 아무_조건도_없으면_매번_무작위로_3개를_고르고_캐시하지_않는다() {
+        List<Product> products = new java.util.ArrayList<>();
+        for (int day = 0; day < 20; day++) {
+            LocalDate date = DAY1.plusDays(day);
+            products.add(activity(date.atTime(10, 0), date.atTime(12, 0), 10_000, 20_000));
+            products.add(stay(date.atTime(15, 0), date.plusDays(1).atTime(11, 0), 50_000, 90_000));
+        }
+        stubFilter(Map.of("GANGNEUNG", products), List.of());
+        when(filter.randomRegions(any())).thenReturn(List.of("GANGNEUNG"));
+        CourseConditions nothing = only(null, null, null, null, null);
+
+        Set<List<LocalDate>> seen = new java.util.HashSet<>();
+        for (int i = 0; i < 10; i++) {
+            RecommendResponse response = service.recommend(nothing);
+            assertThat(response.courses()).hasSize(3);
+            seen.add(response.courses().stream().map(CourseDto::startDate).toList());
+        }
+        assertThat(seen).hasSizeGreaterThan(1);
+        verify(filter, times(10)).findCandidates(any(), anyString());
+    }
+
+    @Test
+    void 날짜_없이_추천받은_코스도_매물_하나를_바꾼다() {
+        Product hotel = stay(DAY1.atTime(15, 0), DAY2.atTime(11, 0), 100_000, 150_000);
+        Product other = stay(DAY1.atTime(16, 0), DAY2.atTime(11, 0), 110_000, 150_000);
+        Product nextDay = stay(DAY2.atTime(15, 0), DAY2.plusDays(1).atTime(11, 0), 10_000, 150_000);
+        stubFilter(Map.of("GANGNEUNG", List.of(nextDay, hotel, other)), List.of());
+        RecommendResponse response = service.recommend(only(null, null, null, "GANGNEUNG", null));
+        CourseDto course = response.courses().stream().filter(c -> c.items().size() == 1
+                && c.items().get(0).productId().equals(hotel.getId())).findFirst().orElseThrow();
+
+        CourseDto changed = service.replaceItem(response.requestId(), course.rank(), hotel.getId(), Set.of(), null);
+
+        assertThat(changed.startDate()).isEqualTo(course.startDate());
+        assertThat(changed.items()).extracting(CourseItemDto::productId).containsExactly(other.getId());
     }
 }
