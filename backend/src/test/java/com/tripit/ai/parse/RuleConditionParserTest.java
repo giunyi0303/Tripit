@@ -33,6 +33,34 @@ class RuleConditionParserTest {
     }
 
     @Test
+    void 싫다고_한_취향은_선호가_아니라_피할_취향이다() {
+        assertThat(parse("강릉 1박 2일 등산은 싫어").preferences()).isEmpty();
+        assertThat(parse("강릉 1박 2일 등산은 싫어").avoid()).containsExactly("산");
+        assertThat(parse("바다는 이제 질렸어 맛집 위주로").avoid()).containsExactly("바다");
+        assertThat(parse("바다는 이제 질렸어 맛집 위주로").preferences()).containsExactly("맛집");
+        CourseConditions both = parse("바다 말고 산으로 등산 가고 싶어");
+        assertThat(both.preferences()).containsExactly("산");
+        assertThat(both.avoid()).containsExactly("바다");
+    }
+
+    @Test
+    void 일정_밀도와_고정_조건() {
+        assertThat(parse("이동 적게 여유롭게").pace()).isEqualTo("RELAXED");
+        assertThat(parse("빡빡하지 않게 다니고 싶어").pace()).isEqualTo("RELAXED");
+        assertThat(parse("알차게 돌고 싶어").pace()).isEqualTo("PACKED");
+        assertThat(parse("바다 보러 가고 싶어").pace()).isNull();
+        assertThat(parse("날짜는 고정이고 예산은 절대 넘으면 안 돼").fixedFields()).containsExactly("dates", "budget");
+        assertThat(parse("부산 가고 싶어").fixedFields()).isEmpty();
+    }
+
+    @Test
+    void 반영하지_못하는_희망사항() {
+        assertThat(RuleConditionParser.unsupported("아이랑 강아지 데리고 실내 위주로"))
+                .containsExactly("반려동물 동반", "아이 동반", "실내 위주");
+        assertThat(RuleConditionParser.unsupported("부산 1박 2일 바다")).isEmpty();
+    }
+
+    @Test
     void 빠진_값은_null이고_missingFields로_나온다() {
         CourseConditions c = parse("혼자 20만 원으로 여행 가고 싶어");
 

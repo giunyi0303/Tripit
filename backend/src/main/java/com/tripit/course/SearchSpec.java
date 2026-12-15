@@ -16,6 +16,9 @@ import lombok.With;
  * @param endDate 여행 종료일. 날짜를 정하지 않았으면 찾아볼 기간의 마지막 날
  * @param excludedSellerId 이 회원이 올린 매물은 뺀다. 뺄 것이 없으면 null
  * @param openNights 날짜를 정하지 않았을 때 찾아볼 여행 길이(박). 앞에서부터 코스가 나올 때까지 찾는다. 날짜를 정했으면 비어 있다
+ * @param avoid 이 취향 태그와 맞는 매물은 후보에서 뺀다
+ * @param pace 일정 밀도 (RELAXED, PACKED). null이면 보통
+ * @param fixedFields 바꾸면 안 되는 조건. 조건 완화와 대안 제안에서 건드리지 않는다
  */
 @With(AccessLevel.PACKAGE)
 public record SearchSpec(
@@ -29,7 +32,10 @@ public record SearchSpec(
         List<String> preferences,
         int flexibleDays,
         Long excludedSellerId,
-        List<Integer> openNights
+        List<Integer> openNights,
+        List<String> avoid,
+        String pace,
+        List<String> fixedFields
 ) {
 
     static final int NO_BUDGET_LIMIT = Integer.MAX_VALUE;
@@ -57,7 +63,8 @@ public record SearchSpec(
                 : nights != null ? List.of(nights) : IntStream.rangeClosed(length, MAX_DEFAULT_NIGHTS).boxed().toList();
         return new SearchSpec(start, end, c.people() == null ? 1 : c.people(),
                 c.budget() == null ? NO_BUDGET_LIMIT : c.budget(), c.region(), false,
-                c.productTypes(), c.preferences(), open ? 0 : c.flexibleDays(), excludedSellerId, openNights);
+                c.productTypes(), c.preferences(), open ? 0 : c.flexibleDays(), excludedSellerId, openNights,
+                c.avoid(), c.pace(), c.fixedFields());
     }
 
     public boolean hasOpenDates() {

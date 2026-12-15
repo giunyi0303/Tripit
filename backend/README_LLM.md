@@ -123,6 +123,7 @@
 | 코스 알림 (조건에 맞는 매물이 올라오면 알림) | 구현, MySQL 확인. LLM을 부르지 않음 |
 | 탐색 과정 보기 (개발자) | 구현, MySQL 확인 |
 | 사용일 임박 가산점 | 구현, 가중치별 비교 측정 |
+| 희망사항 (싫은 것, 일정 밀도, 고정 조건, 반영 못 하는 말 안내) | 구현, 규칙 파서와 모의 LLM으로 확인. `parse_v3`는 GMS 측정 전이라 아직 `parse_v2` 사용 |
 | Vue 화면 (`#/courses`, `#/courses/saved`, `#/courses/alerts`, 헤더 종 아이콘) | 연결 |
 
 ## 전체 흐름
@@ -152,7 +153,7 @@
 
 | 메서드와 경로 | 요청 본문 | 성공 응답 |
 | --- | --- | --- |
-| `POST /api/courses/parse` | `sentence` (500자 이하), `previousConditions` (선택) | `200`, `conditions`, `missingFields`, `nights`, `fallback`, `promptVersion` |
+| `POST /api/courses/parse` | `sentence` (500자 이하), `previousConditions` (선택) | `200`, `conditions`, `missingFields`, `nights`, `fallback`, `promptVersion`, `unsupported` |
 | `POST /api/courses/recommend` | 아래 조건 | `200`, `requestId`, `courses`, `fallback`, `relaxed`, `nextAction` |
 | `POST /api/courses/reasons` | `requestId` | `200`, `requestId`, `promptVersion`, `reasons` (`rank`, `text`, `reasonSource`) |
 | `POST /api/courses` | `requestId`, `rank` | `201`, `id` |
@@ -180,9 +181,14 @@
   "region": "GANGNEUNG",
   "productTypes": ["STAY", "EXPERIENCE"],
   "preferences": ["바다"],
-  "flexibleDays": 0
+  "flexibleDays": 0,
+  "avoid": ["산"],
+  "pace": "RELAXED",
+  "fixedFields": ["dates"]
 }
 ```
+
+`avoid`, `pace`, `fixedFields`는 [희망사항](#희망사항-싫은-것-일정-바꾸면-안-되는-조건)이다. 빼도 되고, 빼면 전과 같이 동작한다.
 
 - 정하지 않은 조건은 빼고 찾는다. `region`이 없으면 모든 지역, 인원이 없으면 인원 제한 없이, 예산이 없으면 금액 제한 없이, `productTypes`가 비어 있으면 모든 유형에서 찾는다.
 - 날짜가 둘 다 없으면 오늘부터 60일 안의 매물로, 매물이 시작하는 날마다 출발해 보고 점수가 높은 코스를 고른다. 길이는 `nights`(0~14박)이고, 비우면 1박 2일부터 3박 4일까지 코스가 나올 때까지 늘린다. 숙박을 뺀 유형만 골랐으면 당일부터 찾는다.
@@ -291,7 +297,7 @@ DELETE p FROM products p JOIN members m ON m.id = p.seller_id WHERE m.login_id I
 | `field-merge` | 검증에 걸린 필드만 규칙 파서 값으로 바꾸고 나머지는 LLM 값을 쓴다. 시작일과 종료일은 함께 바꾼다. 답을 받지 못했으면 통째로 쓴다 |
 | `rule-first` (기본) | 규칙 파서가 확실하게 읽은 문장은 LLM을 부르지 않는다. 그 밖에는 `full-fallback`과 같다 |
 
-`rule-first`는 필수 값과 지역이 모두 있고, 인원과 금액이 하나씩만 나오고, `말고`·`빼고`·`정도`·`출발`·`1인 20만 원`처럼 앞뒤를 함께 읽어야 하는 말이 없을 때만 확실하다고 본다(`RuleCertainty`).
+`rule-first`는 필수 값과 지역이 모두 있고, 인원과 금액이 하나씩만 나오고, `말고`·`빼고`·`정도`·`출발`·`1인 20만 원`처럼 앞뒤를 함께 읽어야 하는 말이 없을 때만 확실하다고 본다(`RuleCertainty`). `싫어`·`질렸어`·`여유롭게`·`고정`·`아이랑`처럼 [희망사항](#희망사항-싫은-것-일정-바꾸면-안-되는-조건)이 들어 있어도 LLM에 맡긴다.
 
 ### 이어서 말해 조건 고치기
 
@@ -311,6 +317,26 @@ DELETE p FROM products p JOIN members m ON m.id = p.seller_id WHERE m.login_id I
 - 이전 조건은 화면에서 온 값이라 허용 범위를 벗어난 값과 모르는 태그를 지우고 쓴다.
 
 화면은 폼에 값이 하나라도 있으면 그 값을 `previousConditions`로 보낸다. 손으로 고친 값도 유지되고, `조건 비우기`를 누르면 새로 시작한다.
+
+### 희망사항 (싫은 것, 일정, 바꾸면 안 되는 조건)
+
+전에는 "등산은 싫어"가 선호 `산`으로 들어갔다. 규칙 파서는 키워드만 찾고 부정을 보지 않았고, 이런 문장도 필수 값이 다 있으면 `rule-first`가 LLM을 부르지 않았다. 지금은 조건에 세 칸을 더했다.
+
+| 칸 | 예 | 추천에서 하는 일 |
+| --- | --- | --- |
+| `avoid` | "등산은 싫어" → `["산"]`, "바다는 질렸어" → `["바다"]` | 이 태그와 맞는 매물을 후보에서 뺀다. 같은 태그가 `preferences`에 함께 있으면 검증에서 걸린다 |
+| `pace` | "여유롭게", "이동 적게" → `RELAXED`, "알차게" → `PACKED` | `RELAXED`는 하루 체험 1개, 이동 감점 2배. `PACKED`는 하루 체험 3개, 목표 매물 수 4개 |
+| `fixedFields` | "날짜는 고정이야" → `["dates"]` | 코스가 없을 때 그 조건은 넓히지 않는다 |
+
+"아이랑", "강아지 데리고", "실내 위주로", "부모님 모시고"처럼 지금 매물 정보로 확인할 수 없는 말은 조건에 넣지 않는다. 대신 `parse` 응답의 `unsupported`에 담아 화면에 "‘아이 동반’은 아직 매물 정보로 확인할 수 없어서 추천에 반영하지 못했어요"라고 알린다. 못 알아들은 척하지 않고, 알아들었지만 반영하지 못한다고 말하는 것이다.
+
+- **규칙 파서**: 취향 키워드 바로 뒤에 `싫`·`질렸`·`별로`·`빼고`·`말고`·`피하`가 오면 `avoid`로 넣는다(`PreferenceTagRegistry.split`). 일정 밀도, 고정 조건, 반영하지 못하는 말도 정해 둔 표현으로 찾는다.
+- **LLM**: `prompts/parse_v3.txt`와 `schema/parse-output-v3.schema.json`에 네 칸(`avoid`, `pace`, `fixedFields`, `unsupported`)을 더했다. 스키마는 프롬프트 버전으로 고르므로 `parse_v1`, `parse_v2`는 전과 같다.
+- **보정**: LLM 답에 규칙 파서가 찾은 희망사항을 더하고, 싫다고 한 태그는 선호에서 뺀다(`ConditionResolver.withRuleWishes`). `parse_v2`와 고치는 말의 출력에는 희망사항 칸이 없어서다.
+- **이어서 고치기**: 희망사항은 이전 조건에서 이어받는다. "바다는 질렸어"라고 하면 더하고, 다시 "바다 보고 싶어"라고 하면 `avoid`에서 뺀다(`RuleConditionEditor`).
+- **화면**: `상품 유형, 취향, 일정 고르기`에 `빼고 싶은 것`, `일정`, `바꾸면 안 되는 조건`을 더했다. 선호로 고른 태그는 `빼고 싶은 것`에서 고를 수 없고, 반대도 같다. 코스 알림 요약에도 "산 빼고 · 여유롭게"로 나온다.
+
+지금 쓰는 프롬프트는 아직 `parse_v2`다. `parse_v3`로 바꾸려면 `tripit.ai.parse.prompt-version=parse_v3`로 둔다. 바꾸기 전에 [희망사항 읽기](#희망사항-읽기)를 GMS로 재서 비교한다.
 
 ## 코스 조합
 
@@ -386,7 +412,7 @@ DB의 UTC 시각은 조회할 때 한국 시간으로 바꿔 계산한다.
 
 ### 조건 완화
 
-코스가 없으면 날짜 ±1일, 가까운 지역, 예산 +10% 순으로 조건을 누적해 넓힌다. 사용자가 정하지 않은 조건은 넓히지 않는다. 적용한 단계는 응답의 `relaxed`에 담기고 화면에도 표시된다.
+코스가 없으면 날짜 ±1일, 가까운 지역, 예산 +10% 순으로 조건을 누적해 넓힌다. 사용자가 정하지 않은 조건과 바꾸면 안 된다고 한 조건(`fixedFields`)은 넓히지 않는다. 적용한 단계는 응답의 `relaxed`에 담기고 화면에도 표시된다.
 
 ### 이동시간 표시
 
@@ -553,7 +579,7 @@ cd backend
 ./gradlew bootRun --args='--spring.profiles.active=mysql,eval'
 ```
 
-[시연용 매물](#시연용-매물)을 먼저 넣어야 한다. **실제 LLM을 700번 정도 호출하므로** 필요할 때만 실행한다. 25분쯤 걸린다. `quality`와 `urgency`는 LLM을 쓰지 않는다. 결과는 `build/eval`에 텍스트로 남고, 문장 변환 결과는 `eval_cases`와 `eval_results`에도 쌓인다. 일부만 재려면 `--tripit.eval.targets=quality`처럼 `parse`, `edit`(이어서 고치기), `retry`(다시 요청, 합치는 방식), `quality`, `flow`, `urgency`(사용일 임박 가산점, 기본 목록에는 없음) 중에서 고른다.
+[시연용 매물](#시연용-매물)을 먼저 넣어야 한다. **실제 LLM을 700번 정도 호출하므로** 필요할 때만 실행한다. 25분쯤 걸린다. `quality`와 `urgency`는 LLM을 쓰지 않는다. 결과는 `build/eval`에 텍스트로 남고, 문장 변환 결과는 `eval_cases`와 `eval_results`에도 쌓인다. 일부만 재려면 `--tripit.eval.targets=quality`처럼 `parse`, `edit`(이어서 고치기), `retry`(다시 요청, 합치는 방식), `quality`, `flow`, `urgency`(사용일 임박 가산점), `wish`(희망사항 읽기) 중에서 고른다. `urgency`와 `wish`는 기본 목록에 없다.
 
 ### 문장 변환 정확도
 
@@ -669,6 +695,22 @@ cd backend
 - 판매자 쪽 지표는 **추천에 들어간 비율**이다. 구매 기능이 없어 실제로 사용일 전에 팔리는 비율은 재지 않았다.
 - 구매자 점수는 같은 코스를 가산점 없는 점수 함수로 다시 매긴 값이다.
 
+### 희망사항 읽기
+
+`eval/wish_cases.jsonl`의 40문장이다. 싫은 취향 8, 일정 밀도 9, 고정 조건 6, 반영하지 못하는 말 15문장에 희망사항이 없는 문장 4개를 섞었고(한 문장에 여러 개가 있기도 하다), 정답은 실행 전에 정했다. `--tripit.eval.targets=wish`로 재며 규칙 파서, `parse_v2`, `parse_v3`를 비교한다. LLM 버전마다 [보정](#희망사항-싫은-것-일정-바꾸면-안-되는-조건)을 한 줄 더 보여주는데, 같은 답으로 계산하므로 LLM을 더 부르지 않는다(LLM 80회).
+
+| 항목 | 규칙 파서 |
+| --- | ---: |
+| 전부 맞음 | 92.5% |
+| 피할 취향 | 100% |
+| 일정 밀도 | 97.5% |
+| 고정 조건 | 97.5% |
+| 반영 못 함 안내 | 97.5% |
+| 기본 조건(날짜·인원·예산·지역) | 100% |
+| 싫다를 좋다로 읽음 | 0문장 |
+
+규칙 파서 결과는 LLM 없이 `WishEvaluatorTest`에서 잰 것이다. **평가 문장과 규칙을 같은 사람이 함께 만들어서 규칙 파서 수치는 실제보다 좋게 나온다.** 틀린 3문장("사람 많은 곳은 싫어", "너무 빡빡한 일정은 싫어", "꼭 강릉이어야 해")은 정해 둔 표현 밖의 말이다. LLM 수치는 아직 재지 않았다.
+
 ### 조합 엔진 탐색
 
 `탐색 과정 보기`로 2026-12-15에 본 값이다. 이동시간 검증과 전체 시간은 카카오모빌리티 호출을 포함한다.
@@ -704,7 +746,7 @@ cd backend
 | `common/cache`, `common/config` | 캐시 구현과 설정, `tripit.*` 설정값 등록, 호출 기록용 비동기 스레드, 기준 시각(한국 시간) |
 | `common/error` | 코스 API 전용 오류 응답. 회원·매물 API에는 적용되지 않는다 |
 
-프롬프트·스키마·지역 데이터는 `src/main/resources`의 `prompts`, `schema`, `data`에 있고, SQL은 `mappers`의 `CourseProductMapper.xml`(후보 조회), `SavedCourseMapper.xml`(코스 저장), `AiCallLogMapper.xml`(호출 기록), `EvalMapper.xml`(측정 결과), `CourseAlertMapper.xml`·`NotificationMapper.xml`(코스 알림)에 있다. 평가 문장은 `eval`에 한 줄에 하나씩 있다. `parse_cases.jsonl`은 새 문장, `strategy_cases.jsonl`은 합치는 방식 비교, `retry_cases.jsonl`은 허용 범위를 벗어난 문장, `edit_cases.jsonl`은 이전 조건과 후속 문장이다. 화면은 `frontend/src`의 `CourseRecommend.vue`, `SavedCourses.vue`, `CourseAlerts.vue`, `NotificationPanel.vue`, `SearchProcess.vue`, `CourseRecommend.css`, `courseOptions.js`다.
+프롬프트·스키마·지역 데이터는 `src/main/resources`의 `prompts`, `schema`, `data`에 있고, SQL은 `mappers`의 `CourseProductMapper.xml`(후보 조회), `SavedCourseMapper.xml`(코스 저장), `AiCallLogMapper.xml`(호출 기록), `EvalMapper.xml`(측정 결과), `CourseAlertMapper.xml`·`NotificationMapper.xml`(코스 알림)에 있다. 평가 문장은 `eval`에 한 줄에 하나씩 있다. `parse_cases.jsonl`은 새 문장, `strategy_cases.jsonl`은 합치는 방식 비교, `retry_cases.jsonl`은 허용 범위를 벗어난 문장, `edit_cases.jsonl`은 이전 조건과 후속 문장, `wish_cases.jsonl`은 희망사항 문장이다. 화면은 `frontend/src`의 `CourseRecommend.vue`, `SavedCourses.vue`, `CourseAlerts.vue`, `NotificationPanel.vue`, `SearchProcess.vue`, `CourseRecommend.css`, `courseOptions.js`다.
 
 프롬프트를 고칠 때는 기존 파일을 덮어쓰지 않고 `parse_v3.txt`처럼 새 버전을 만든 뒤 `prompt-version`을 바꾼다. 버전이 호출 기록에 남아 결과를 비교할 수 있다.
 
@@ -754,6 +796,7 @@ H2와 모의 LLM을 사용하므로 키와 MySQL 없이 실행되고 외부 API�
 | `RuleConditionEditorTest` | 무작위로 섞은 후속 문장 2만 개로 고쳐도 예외가 없고 결과가 허용 범위 안임 |
 | `CombinationEngineRandomTest` | 무작위 매물 500세트에서 예산·시간·숙박 규칙을 지키고, 1등이 모든 조합 중 최고점임 |
 | `CourseApiEdgeCaseTest` | LLM이 모두 실패할 때의 전체 흐름, 잘못된 요청, 권한, 20명 동시 요청 |
+| `WishEvaluatorTest` | 희망사항 40문장을 규칙 파서로 읽어 싫다는 취향을 선호로 읽지 않음 |
 
 LLM 실패를 확인하려면 호출의 일부를 일부러 실패시킬 수 있다.
 
@@ -773,4 +816,5 @@ LLM 실패를 확인하려면 호출의 일부를 일부러 실패시킬 수 있
 
 - [ ] 이용 장소 입력을 매물 담당과 확인하고, 매물 수정 화면에도 추가
 - [ ] 실제 사용자 문장을 모아 정확도 다시 측정 (`eval/parse_cases.jsonl`에 추가)
-- [ ] 요일 계산과 `1박당` 예산을 보완한 `parse_v3`. 지금 문장에 맞추지 않도록 새로 모은 문장으로 비교한다
+- [ ] `parse_v3`(희망사항)를 GMS로 재고 결과가 좋으면 `prompt-version`을 바꾸기
+- [ ] 요일 계산과 `1박당` 예산을 보완한 다음 프롬프트. 지금 문장에 맞추지 않도록 새로 모은 문장으로 비교한다

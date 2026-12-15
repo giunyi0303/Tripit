@@ -73,6 +73,15 @@ public class ConditionValidator {
         if (c.flexibleDays() < 0 || c.flexibleDays() > 7) {
             errors.add(new Violation("flexibleDays는 0~7", List.of("flexibleDays")));
         }
+        if (c.avoid().stream().anyMatch(c.preferences()::contains)) {
+            errors.add(new Violation("같은 태그가 preferences와 avoid에 함께 있음", List.of("avoid")));
+        }
+        if (c.pace() != null && !CourseConditions.PACES.contains(c.pace())) {
+            errors.add(new Violation("pace는 RELAXED, PACKED 또는 null", List.of("pace")));
+        }
+        if (!CourseConditions.FIXABLE_FIELDS.containsAll(c.fixedFields())) {
+            errors.add(new Violation("fixedFields는 dates, region, budget 중에서", List.of("fixedFields")));
+        }
         return errors;
     }
 

@@ -1,5 +1,6 @@
 package com.tripit.course;
 
+import com.tripit.condition.CourseConditions;
 import java.time.Duration;
 import java.time.LocalTime;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -41,6 +42,27 @@ public record CourseProperties(
                 "15:00", "11:00", null, null, Score.defaults());
     }
 
+    /**
+     * 일정 밀도에 맞춘 설정. 여유롭게(RELAXED)는 하루 체험 1개와 이동 감점 2배, 알차게(PACKED)는 하루 체험 3개와
+     * 목표 매물 수 4개. 그 밖에는 그대로 돌려준다.
+     */
+    public CourseProperties forPace(String pace) {
+        if (CourseConditions.RELAXED.equals(pace)) {
+            return withActivitiesAndScore(1, score.withTravelAndItems(score.travelPenalty() * 2, score.targetItemCount()));
+        }
+        if (CourseConditions.PACKED.equals(pace)) {
+            return withActivitiesAndScore(Math.max(3, maxActivitiesPerDay),
+                    score.withTravelAndItems(score.travelPenalty(), score.targetItemCount() + 1));
+        }
+        return this;
+    }
+
+    private CourseProperties withActivitiesAndScore(int activities, Score newScore) {
+        return new CourseProperties(candidateLimit, anyRegionTopN, maxNodes, topK, courseCount, maxTripNights, activities,
+                maxDailyDistanceKm, travelSpeedKmh, detourFactor, defaultCheckIn, defaultCheckOut, eveningEnd, resultCache,
+                newScore);
+    }
+
     public LocalTime checkInTime() {
         return LocalTime.parse(defaultCheckIn);
     }
@@ -75,6 +97,11 @@ public record CourseProperties(
 
         public static Score defaults() {
             return new Score(0.30, 0.20, 0.20, 0.15, 0.05, 0.10, 0.20, 0.30, 180, 3, 0, 7);
+        }
+
+        public Score withTravelAndItems(double newTravelPenalty, int newTargetItemCount) {
+            return new Score(discount, nightCoverage, dayCoverage, itemCount, budgetSlack, preference, newTravelPenalty,
+                    diversityPenalty, maxDailyTravelMinutes, newTargetItemCount, urgency, urgencyDays);
         }
 
         public Score withUrgency(double weight) {

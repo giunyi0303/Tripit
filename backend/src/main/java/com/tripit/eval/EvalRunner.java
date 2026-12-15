@@ -42,6 +42,7 @@ public class EvalRunner implements ApplicationRunner {
     private final ParseEvaluator parseEvaluator;
     private final QualityEvaluator qualityEvaluator;
     private final UrgencyEvaluator urgencyEvaluator;
+    private final WishEvaluator wishEvaluator;
     private final FlowEvaluator flowEvaluator;
     private final RetryEvaluator retryEvaluator;
     private final StrategyEvaluator strategyEvaluator;
@@ -56,8 +57,11 @@ public class EvalRunner implements ApplicationRunner {
     private final Resource retryCasesFile;
     private final Resource newCasesFile;
     private final Resource editCasesFile;
+    private final Resource wishCasesFile;
+    private final List<String> wishVersions;
 
-    public EvalRunner(ParseEvaluator parseEvaluator, QualityEvaluator qualityEvaluator, UrgencyEvaluator urgencyEvaluator, FlowEvaluator flowEvaluator,
+    public EvalRunner(ParseEvaluator parseEvaluator, QualityEvaluator qualityEvaluator, UrgencyEvaluator urgencyEvaluator,
+                      WishEvaluator wishEvaluator, FlowEvaluator flowEvaluator,
                       RetryEvaluator retryEvaluator, StrategyEvaluator strategyEvaluator, EvalMapper mapper, ObjectMapper objectMapper, ApplicationContext context, Clock clock,
                       @Value("${tripit.eval.targets:parse,edit,retry,quality,flow}") List<String> targets,
                       @Value("${tripit.eval.versions:rule,parse_v1,parse_v2}") List<String> versions,
@@ -65,10 +69,13 @@ public class EvalRunner implements ApplicationRunner {
                       @Value("${tripit.eval.cases:classpath:eval/parse_cases.jsonl}") Resource casesFile,
                       @Value("${tripit.eval.retry-cases:classpath:eval/retry_cases.jsonl}") Resource retryCasesFile,
                       @Value("${tripit.eval.new-cases:classpath:eval/strategy_cases.jsonl}") Resource newCasesFile,
-                      @Value("${tripit.eval.edit-cases:classpath:eval/edit_cases.jsonl}") Resource editCasesFile) {
+                      @Value("${tripit.eval.edit-cases:classpath:eval/edit_cases.jsonl}") Resource editCasesFile,
+                      @Value("${tripit.eval.wish-cases:classpath:eval/wish_cases.jsonl}") Resource wishCasesFile,
+                      @Value("${tripit.eval.wish-versions:rule,parse_v2,parse_v3}") List<String> wishVersions) {
         this.parseEvaluator = parseEvaluator;
         this.qualityEvaluator = qualityEvaluator;
         this.urgencyEvaluator = urgencyEvaluator;
+        this.wishEvaluator = wishEvaluator;
         this.flowEvaluator = flowEvaluator;
         this.retryEvaluator = retryEvaluator;
         this.strategyEvaluator = strategyEvaluator;
@@ -83,6 +90,8 @@ public class EvalRunner implements ApplicationRunner {
         this.retryCasesFile = retryCasesFile;
         this.newCasesFile = newCasesFile;
         this.editCasesFile = editCasesFile;
+        this.wishCasesFile = wishCasesFile;
+        this.wishVersions = wishVersions;
     }
 
     @Override
@@ -121,6 +130,10 @@ public class EvalRunner implements ApplicationRunner {
                 strategyEvaluator.run(report.outcomes()).forEach(out::append);
                 out.append('\n');
             }
+        }
+        if (targets.contains("wish")) {
+            List<WishEvaluator.WishCase> wishCases = WishEvaluator.WishCase.load(wishCasesFile, objectMapper);
+            out.append(wishEvaluator.run(wishVersions, wishCases).toTable()).append('\n');
         }
         if (targets.contains("quality")) {
             out.append(qualityEvaluator.run(scenarios, SEED, regions).toTable()).append('\n');

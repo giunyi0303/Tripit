@@ -30,6 +30,21 @@ class RuleConditionEditorTest {
     }
 
     @Test
+    void 희망사항은_이어받고_새로_말한_것만_더한다() {
+        CourseConditions disliked = edit("바다는 질렸어, 여유롭게");
+        assertThat(disliked.avoid()).containsExactly("바다");
+        assertThat(disliked.preferences()).doesNotContain("바다");
+        assertThat(disliked.pace()).isEqualTo("RELAXED");
+
+        CourseConditions next = editor.edit("예산은 40만으로", TODAY, disliked);
+        assertThat(next.avoid()).containsExactly("바다");
+        assertThat(next.pace()).isEqualTo("RELAXED");
+        assertThat(next.budget()).isEqualTo(400_000);
+
+        assertThat(editor.edit("역시 바다 보고 싶어", TODAY, disliked).avoid()).isEmpty();
+    }
+
+    @Test
     void 바꾸지_말라고_한_필드와_버릴_값을_구분한다() {
         assertThat(edit("예산 말고 날짜만 1월 2일로 바꿔줘"))
                 .isEqualTo(PREVIOUS.withDates(LocalDate.of(2027, 1, 2), LocalDate.of(2027, 1, 4)));

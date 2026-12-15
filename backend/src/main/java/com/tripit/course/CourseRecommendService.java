@@ -15,6 +15,7 @@ import com.tripit.course.dto.FillerDto;
 import com.tripit.course.dto.RecommendResponse;
 import com.tripit.course.engine.CombinationEngine;
 import com.tripit.course.engine.CourseCandidate;
+import com.tripit.course.engine.CourseScorer;
 import com.tripit.course.engine.CourseSelector;
 import com.tripit.course.engine.EngineInput;
 import com.tripit.course.engine.EngineResult;
@@ -38,6 +39,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -73,6 +75,7 @@ public class CourseRecommendService {
     private final CourseProperties props;
     private final Clock clock;
     private final SearchReportStore reports;
+    private final Map<String, CombinationEngine> paceEngines = new ConcurrentHashMap<>();
 
     public CourseRecommendService(CandidateFilter candidateFilter, CombinationEngine engine,
                                   TravelTimeVerifier verifier, ScheduleFiller filler, ScheduleTravel scheduleTravel,
@@ -208,11 +211,11 @@ public class CourseRecommendService {
             spec = Relaxation.valueOf(relaxed).apply(spec);
         }
         spec = spec.withTrip(course.startDate(), course.endDate());
-        List<Product> candidates = candidateFilter.findCandidates(spec, course.region());
+        List<Product> candidates = candidates(spec, course.region());
         EngineInput input = new EngineInput(course.startDate(), course.endDate(), spec.budget(), candidates,
                 !spec.preferences().isEmpty(), preferenceMatches(candidates, spec.preferences()), props.maxNodes(),
                 LocalDate.now(clock));
-        List<CourseCandidate> replaced = engine.replace(input, courseIds, productId, excludedIds);
+        List<CourseCandidate> replaced = engineFor(spec.pace()).replace(input, courseIds, productId, excludedIds);
         if (replaced == null) {
             throw new NotFoundException("COURSE_CHANGED", "코스의 매물이 바뀌었습니다. 다시 추천받아 주세요.");
         }
@@ -249,7 +252,7 @@ public class CourseRecommendService {
             return false;
         }
         spec = spec.withRegion(productRegion).withIncludeNeighbors(false);
-        List<Product> candidates = candidateFilter.findCandidates(spec, productRegion);
+        List<Product> candidates = candidates(spec, productRegion);
         if (candidates.stream().noneMatch(p -> p.getId() == productId)) {
             return false;
         }
@@ -265,6 +268,28 @@ public class CourseRecommendService {
         List<CourseCandidate> courses = explore(spec, List.of(productRegion), byRegion, withProduct, 0, today).ranked().stream()
                 .filter(course -> course.productIds().contains(productId)).toList();
         return !courses.isEmpty() && !verifier.select(courses, 1).selected().isEmpty();
+    }
+
+    /** 피하고 싶은 취향과 맞는 매물을 뺀 후보. */
+    private List<Product> candidates(SearchSpec spec, String region) {
+        List<Product> found = candidateFilter.findCandidates(spec, region);
+        if (spec.avoid().isEmpty()) {
+            return found;
+        }
+        return found.stream()
+                .filter(p -> spec.avoid().stream().noneMatch(tag -> preferenceTags.matches(tag, p.searchableText())))
+                .toList();
+    }
+
+    /** 여유롭게·알차게는 하루 체험 수와 점수 설정이 달라 엔진을 따로 둔다. */
+    private CombinationEngine engineFor(String pace) {
+        if (pace == null) {
+            return engine;
+        }
+        return paceEngines.computeIfAbsent(pace, p -> {
+            CourseProperties paced = props.forPace(p);
+            return new CombinationEngine(paced, new CourseScorer(paced.score()));
+        });
     }
 
     private Long excludedSellerId(Long memberId) {
@@ -294,9 +319,11 @@ public class CourseRecommendService {
     static String conditionKey(LocalDate today, CourseConditions c) {
         String types = c.productTypes().stream().map(ProductType::name).sorted().collect(Collectors.joining(","));
         String preferences = c.preferences().stream().sorted().collect(Collectors.joining(","));
+        String avoid = c.avoid().stream().sorted().collect(Collectors.joining(","));
+        String fixed = c.fixedFields().stream().sorted().collect(Collectors.joining(","));
         return String.join("|", today.toString(), String.valueOf(c.startDate()), String.valueOf(c.endDate()),
                 String.valueOf(c.people()), String.valueOf(c.budget()), String.valueOf(c.region()),
-                types, preferences, String.valueOf(c.flexibleDays()));
+                types, preferences, String.valueOf(c.flexibleDays()), avoid, String.valueOf(c.pace()), fixed);
     }
 
     // ------------------------------------------------------------------
@@ -327,7 +354,7 @@ public class CourseRecommendService {
         List<String> regions = random ? candidateFilter.randomRegions(spec) : candidateFilter.searchRegions(spec);
         Map<String, List<Product>> candidatesByRegion = new LinkedHashMap<>();
         for (String region : regions) {
-            List<Product> candidates = candidateFilter.findCandidates(spec, region);
+            List<Product> candidates = candidates(spec, region);
             if (!candidates.isEmpty()) {
                 candidatesByRegion.put(region, candidates);
             }
@@ -387,7 +414,7 @@ public class CourseRecommendService {
         boolean truncated = false;
         EngineStats stats = EngineStats.EMPTY;
         for (Trip trip : trips) {
-            EngineResult result = engine.search(new EngineInput(trip.start(), trip.end(), spec.budget(), trip.candidates(),
+            EngineResult result = engineFor(spec.pace()).search(new EngineInput(trip.start(), trip.end(), spec.budget(), trip.candidates(),
                     !spec.preferences().isEmpty(), preferenceMatches(trip.candidates(), spec.preferences()), nodesPerRun,
                     today));
             all.addAll(result.courses());

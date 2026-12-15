@@ -25,6 +25,8 @@ public class ConditionSchemaValidator {
     private static final String SCHEMA_PATH = "schema/parse-output.schema.json";
     /** 이전 조건을 고칠 때의 출력. 바꿀 필드만 있으면 되므로 필수 필드가 없다. */
     private static final String EDIT_SCHEMA_PATH = "schema/parse-edit-output.schema.json";
+    /** parse_v3부터: 희망사항(avoid, pace, fixedFields, unsupported)을 더한 출력 */
+    private static final String V3_SCHEMA_PATH = "schema/parse-output-v3.schema.json";
 
     private final String schemaText;
     private final Schema schema;
@@ -35,6 +37,10 @@ public class ConditionSchemaValidator {
 
     static ConditionSchemaValidator forEdit() {
         return new ConditionSchemaValidator(EDIT_SCHEMA_PATH);
+    }
+
+    static ConditionSchemaValidator forWishes() {
+        return new ConditionSchemaValidator(V3_SCHEMA_PATH);
     }
 
     private ConditionSchemaValidator(String path) {

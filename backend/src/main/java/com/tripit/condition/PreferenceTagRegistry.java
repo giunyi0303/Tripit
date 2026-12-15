@@ -6,7 +6,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
@@ -18,6 +21,11 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class PreferenceTagRegistry {
+
+    /** 취향 키워드 바로 뒤에 오는 싫다는 말. "등산은 싫어", "바다는 이제 질렸어", "카페 같은 건 별로" */
+    private static final Pattern DISLIKE_AFTER = Pattern.compile(
+            "^\\s*(?:같은\\s*(?:건|거|곳은?)|쪽은?|은|는|이|가|도|을|를)?\\s*(?:이제|좀|너무|진짜|정말)?\\s*"
+                    + "(?:싫|질렸|질려|지겨|지겹|별로|빼고|말고|제외|피하|피해|안\\s*(?:좋|땡|가고|갈래)|노노|패스)");
 
     private final List<TagEntry> tags;
 
@@ -50,6 +58,35 @@ public class PreferenceTagRegistry {
             }
         }
         return found;
+    }
+
+    /**
+     * 좋아하는 취향과 싫어하는 취향을 나눠 찾는다. 키워드 바로 뒤에 "싫어", "질렸어", "빼고", "말고", "피하고",
+     * "별로"가 오면 싫어하는 것으로 본다. 같은 태그를 좋다고도 했으면 싫다는 쪽을 따른다.
+     */
+    public Split split(String text) {
+        Set<String> liked = new LinkedHashSet<>();
+        Set<String> disliked = new LinkedHashSet<>();
+        for (TagEntry entry : tags) {
+            List<String> words = new ArrayList<>(entry.keywords());
+            if (!"산".equals(entry.tag())) {
+                words.add(entry.tag());
+            }
+            for (String word : words) {
+                int from = 0;
+                for (int at = text.indexOf(word, from); at >= 0; at = text.indexOf(word, from)) {
+                    from = at + word.length();
+                    (DISLIKE_AFTER.matcher(text.substring(from)).find() ? disliked : liked).add(entry.tag());
+                }
+            }
+        }
+        liked.removeAll(disliked);
+        List<String> order = allTags();
+        return new Split(order.stream().filter(liked::contains).toList(), order.stream().filter(disliked::contains).toList());
+    }
+
+    /** @param liked 사전 순서. @param disliked 사전 순서 */
+    public record Split(List<String> liked, List<String> disliked) {
     }
 
     /** 상품 제목·태그 문자열이 선호 태그와 맞는지 (점수 가산용). */

@@ -92,6 +92,29 @@ public class RuleConditionParser implements ConditionParser {
     private static final Pattern FLEX_WORD = Pattern.compile("(?:앞뒤|전후)(?:로)?\\s*(하루|이틀|사흘)");
     private static final Pattern FLEX_LOOSE = Pattern.compile("날짜\\s*(?:는|가)?\\s*(?:조정|변경|유연|바꿔도)");
 
+    // ---------- 희망사항 ----------
+    /** "빡빡하지 않게"는 여유롭게다. 알차게보다 먼저 본다 */
+    private static final Pattern RELAXED = Pattern.compile(
+            "여유|느긋|천천히|쉬엄쉬엄|널널|빡빡하지\\s*않|무리하지\\s*않|무리\\s*없|이동\\s*(?:은|을|이)?\\s*(?:적게|최소|짧게|많지\\s*않|조금)|조금만\\s*움직");
+    private static final Pattern PACKED = Pattern.compile("알차|알찬|빡빡하게|꽉\\s*(?:차|채)|부지런히|최대한\\s*많이|많이\\s*(?:보고|돌아|다니)");
+    private static final Pattern FIXED_DATES_WISH = Pattern.compile(
+            "날짜\\s*(?:는|가)?\\s*(?:고정|꼭|반드시|못\\s*바꿔|바꿀\\s*수\\s*없|변경\\s*(?:안|불가)|안\\s*돼)|그\\s*날(?:짜)?\\s*(?:만|에만)\\s*(?:가능|돼)");
+    private static final Pattern FIXED_BUDGET_WISH = Pattern.compile(
+            "예산\\s*(?:은|이)?\\s*(?:고정|꼭|반드시|빠듯|넘으면\\s*안|넘기면\\s*안|넘지\\s*않게|절대)|(?:넘으면|넘기면)\\s*안\\s*돼");
+    private static final Pattern FIXED_REGION_WISH = Pattern.compile(
+            "지역\\s*(?:은|이)?\\s*(?:고정|꼭|반드시)|다른\\s*(?:지역|데|곳)\\s*(?:은|는)?\\s*(?:싫|안\\s*돼|별로)");
+    /** 지금 엔진이 반영할 수 없는 희망사항. 알아들었지만 반영하지 못했다고 화면에 알린다 */
+    private static final List<Map.Entry<Pattern, String>> UNSUPPORTED = List.of(
+            Map.entry(Pattern.compile("반려|강아지|애견|댕댕|고양이|펫"), "반려동물 동반"),
+            Map.entry(Pattern.compile("아이랑|아이와|아이들|아이\\s*(?:\\d|한|둘|셋|데리|동반)|아기|애들|애기|유아|키즈|어린이|초등"), "아이 동반"),
+            Map.entry(Pattern.compile("부모님|어르신|할머니|할아버지|효도"), "부모님 동반"),
+            Map.entry(Pattern.compile("실내|비\\s*(?:와도|오면|올\\s*때)|우천"), "실내 위주"),
+            Map.entry(Pattern.compile("조용|한적|사람\\s*(?:없|적|많지\\s*않)|북적"), "한적한 곳"),
+            Map.entry(Pattern.compile("유모차|휠체어|거동"), "이동 편의"),
+            Map.entry(Pattern.compile("주차"), "주차"),
+            Map.entry(Pattern.compile("사진|인스타|감성"), "사진 명소"),
+            Map.entry(Pattern.compile("가성비"), "가성비"));
+
     private final RegionRegistry regionRegistry;
     private final PreferenceTagRegistry preferenceTags;
 
@@ -121,10 +144,40 @@ public class RuleConditionParser implements ConditionParser {
         Integer budget = parseBudget(text, people, effectiveNights);
         String region = parseRegion(text, regionMentions);
         List<ProductType> productTypes = parseProductTypes(text);
-        List<String> preferences = preferenceTags.findTags(blankOut(text, regionMentions));
+        PreferenceTagRegistry.Split tastes = preferenceTags.split(blankOut(text, regionMentions));
         int flexibleDays = parseFlexibleDays(text);
 
-        return new CourseConditions(start, end, people, budget, region, productTypes, preferences, flexibleDays);
+        return new CourseConditions(start, end, people, budget, region, productTypes, tastes.liked(), flexibleDays,
+                tastes.disliked(), parsePace(text), parseFixedFields(text));
+    }
+
+    /** 일정 밀도. 말하지 않았으면 null(보통). */
+    public static String parsePace(String text) {
+        if (RELAXED.matcher(text).find()) {
+            return CourseConditions.RELAXED;
+        }
+        return PACKED.matcher(text).find() ? CourseConditions.PACKED : null;
+    }
+
+    /** "날짜는 고정이야"처럼 바꾸면 안 된다고 한 조건. */
+    static List<String> parseFixedFields(String text) {
+        List<String> fixed = new ArrayList<>();
+        if (FIXED_DATES_WISH.matcher(text).find()) {
+            fixed.add("dates");
+        }
+        if (FIXED_REGION_WISH.matcher(text).find()) {
+            fixed.add("region");
+        }
+        if (FIXED_BUDGET_WISH.matcher(text).find()) {
+            fixed.add("budget");
+        }
+        return fixed;
+    }
+
+    /** 알아들었지만 지금은 반영할 수 없는 희망사항 (화면 안내용). */
+    public static List<String> unsupported(String sentence) {
+        String text = normalize(sentence);
+        return UNSUPPORTED.stream().filter(e -> e.getKey().matcher(text).find()).map(Map.Entry::getValue).toList();
     }
 
     static String normalize(String sentence) {

@@ -10,6 +10,7 @@ import com.tripit.condition.CourseConditions;
 import java.text.NumberFormat;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Locale;
 import java.util.random.RandomGenerator;
 import java.util.regex.Matcher;
@@ -31,6 +32,10 @@ public class MockLlmClient implements LlmClient {
     private static final Pattern BASE_DATE = Pattern.compile("기준일\\s*=\\s*(\\d{4}-\\d{2}-\\d{2})");
 
     private static final Pattern PREVIOUS = Pattern.compile("이전 조건\\s*=\\s*(\\{.*})");
+
+    /** 이 필드가 프롬프트의 출력 형식에 있으면 희망사항까지 답한다 (parse_v3부터) */
+    private static final String WISH_FIELD = "\"avoid\"";
+    private static final List<String> WISH_FIELDS = List.of("avoid", "pace", "fixedFields");
 
     private final RuleConditionParser ruleParser;
     private final RuleConditionEditor ruleEditor;
@@ -66,6 +71,12 @@ public class MockLlmClient implements LlmClient {
     private String conditions(LlmRequest request) {
         CourseConditions conditions = ruleParser.parseConditions(request.userMessage(), baseDate(request.systemPrompt()));
         ObjectNode json = objectMapper.valueToTree(conditions);
+        if (request.systemPrompt().contains(WISH_FIELD)) {
+            // parse_v3부터는 희망사항 필드가 있다
+            json.set("unsupported", objectMapper.valueToTree(RuleConditionParser.unsupported(request.userMessage())));
+        } else {
+            json.remove(WISH_FIELDS);
+        }
         json.set("missingFields", objectMapper.valueToTree(conditions.missingFields()));
         return json.toString();
     }
@@ -80,6 +91,8 @@ public class MockLlmClient implements LlmClient {
         ObjectNode edited = objectMapper.valueToTree(ruleEditor.edit(request.userMessage(), baseDate(request.systemPrompt()),
                 objectMapper.treeToValue(previous, CourseConditions.class)));
         edited.properties().removeIf(field -> field.getValue().equals(previous.get(field.getKey())));
+        // 고치는 말의 출력 형식에는 희망사항 필드가 없다
+        edited.remove(WISH_FIELDS);
         return edited.toString();
     }
 

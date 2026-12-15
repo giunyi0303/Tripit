@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.time.format.TextStyle;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -42,6 +43,7 @@ public class LlmConditionParser implements ConditionParser {
     private final PreferenceTagRegistry preferenceTags;
     private final ConditionSchemaValidator schemaValidator;
     private final ConditionSchemaValidator editSchemaValidator = ConditionSchemaValidator.forEdit();
+    private final ConditionSchemaValidator wishSchemaValidator = ConditionSchemaValidator.forWishes();
     private final ConditionValidator conditionValidator;
     private final ObjectMapper objectMapper;
     private final ParseProperties props;
@@ -70,7 +72,7 @@ public class LlmConditionParser implements ConditionParser {
 
     /** @param previous 이어서 고칠 이전 조건. 새 문장이면 null */
     public ParseAttempt parse(String sentence, LocalDate today, String promptVersion, CourseConditions previous) {
-        return call(request(sentence, today, promptVersion, previous), today, previous);
+        return call(request(sentence, today, promptVersion, previous), today, previous, schemaFor(promptVersion, previous));
     }
 
     public List<ParseAttempt> parseWithRetry(String sentence, LocalDate today, String promptVersion) {
@@ -87,14 +89,31 @@ public class LlmConditionParser implements ConditionParser {
                                              CourseConditions previous) {
         long started = System.nanoTime();
         LlmRequest request = request(sentence, today, promptVersion, previous);
-        ParseAttempt first = call(request, today, previous);
+        ConditionSchemaValidator schema = schemaFor(promptVersion, previous);
+        ParseAttempt first = call(request, today, previous, schema);
         Duration remaining = props.timeout().minusNanos(System.nanoTime() - started);
         if (!first.rejected() || remaining.compareTo(props.retryMinTime()) < 0) {
             return List.of(first);
         }
         // LLM 클라이언트가 제한 시간별로 연결 설정을 만들어 두므로 0.1초 단위로 맞춰 종류를 줄인다
         Duration timeout = Duration.ofMillis(remaining.toMillis() / 100 * 100);
-        return List.of(first, call(correction(request, first, timeout), today, previous));
+        return List.of(first, call(correction(request, first, timeout), today, previous, schema));
+    }
+
+    /** 고치는 말의 출력 형식에는 희망사항 칸이 없어서 이전 조건에서도 뺀다. 희망사항은 규칙 편집기가 이어받는다. */
+    private String previousJson(CourseConditions previous) {
+        ObjectNode json = objectMapper.valueToTree(previous);
+        json.remove(List.of("avoid", "pace", "fixedFields"));
+        return json.toString();
+    }
+
+    /** 고치는 말은 바꿀 필드만 받는다. parse_v3부터는 희망사항 필드가 있는 스키마를 쓴다. */
+    private ConditionSchemaValidator schemaFor(String promptVersion, CourseConditions previous) {
+        if (previous != null) {
+            return editSchemaValidator;
+        }
+        return promptVersion.matches("parse_v\\d+") && Integer.parseInt(promptVersion.substring(7)) >= 3
+                ? wishSchemaValidator : schemaValidator;
     }
 
     private LlmRequest correction(LlmRequest request, ParseAttempt failed, Duration timeout) {
@@ -109,14 +128,14 @@ public class LlmConditionParser implements ConditionParser {
         String systemPrompt = promptRegistry.render(promptVersion, Map.of(
                 "today", previous == null ? today.toString()
                         : today + "(" + today.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.KOREAN) + ")",
-                "previousConditions", previous == null ? "" : objectMapper.writeValueAsString(previous),
+                "previousConditions", previous == null ? "" : previousJson(previous),
                 "regionCodes", regionRegistry.toPromptText(),
                 "preferenceTags", preferenceTags.toPromptText(),
-                "jsonSchema", (previous == null ? schemaValidator : editSchemaValidator).schemaText()));
+                "jsonSchema", schemaFor(promptVersion, previous).schemaText()));
         return new LlmRequest(previous == null ? LlmTask.PARSE : LlmTask.EDIT, systemPrompt, sentence, props.maxOutputTokens(), props.timeout(), true);
     }
 
-    private ParseAttempt call(LlmRequest request, LocalDate today, CourseConditions previous) {
+    private ParseAttempt call(LlmRequest request, LocalDate today, CourseConditions previous, ConditionSchemaValidator validator) {
         LlmResponse response;
         try {
             response = llmClient.complete(request);
@@ -135,7 +154,6 @@ public class LlmConditionParser implements ConditionParser {
                     response.content(), null);
         }
 
-        ConditionSchemaValidator validator = previous == null ? schemaValidator : editSchemaValidator;
         List<String> schemaErrors = validator.validate(node);
         Set<String> invalidFields = validator.invalidFields(node);
         if (previous != null && node instanceof ObjectNode changes) {
@@ -150,9 +168,12 @@ public class LlmConditionParser implements ConditionParser {
         }
 
         CourseConditions conditions;
+        List<String> unsupported = new ArrayList<>();
         try {
             ObjectNode copy = (ObjectNode) node.deepCopy();
             copy.remove("missingFields");
+            copy.path("unsupported").forEach(item -> unsupported.add(item.asString()));
+            copy.remove("unsupported");
             conditions = objectMapper.treeToValue(copy, CourseConditions.class);
         } catch (JacksonException | IllegalArgumentException e) {
             // 스키마는 통과했지만 2026-02-30 같은 존재하지 않는 날짜
@@ -165,7 +186,7 @@ public class LlmConditionParser implements ConditionParser {
             return ParseAttempt.rejected(ParseAttempt.ErrorType.BUSINESS_INVALID, String.join("; ", businessErrors), usage,
                     response.content(), validFields(node, conditionValidator.invalidFields(conditions, today)));
         }
-        return ParseAttempt.success(conditions, usage);
+        return ParseAttempt.success(conditions, usage, unsupported);
     }
 
     /** 조건 필드 중 검증에 걸리지 않았고 값으로 바꿀 수 있는 것만 남긴다. */

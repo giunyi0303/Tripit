@@ -72,10 +72,15 @@ public class RuleConditionEditor {
         LocalDate[] dates = dates(values, today, previous);
         CourseConditions moved = previous.withDates(dates[0], dates[1]);
         Integer people = people(values, previous.people());
+        Tastes tastes = tastes(text, previous);
+        String pace = RuleConditionParser.parsePace(text);
+        Set<String> fixed = new LinkedHashSet<>(previous.fixedFields());
+        fixed.addAll(RuleConditionParser.parseFixedFields(text));
         CourseConditions edited = new CourseConditions(dates[0], dates[1], people,
                 budget(values, people, moved.nights(), previous.budget()), region(text, previous.region()),
-                productTypes(text, previous.productTypes()), preferences(text, previous.preferences()),
-                flexibleDays(values, previous.flexibleDays()));
+                productTypes(text, previous.productTypes()), tastes.preferences(),
+                flexibleDays(values, previous.flexibleDays()),
+                tastes.avoid(), pace == null ? previous.pace() : pace, List.copyOf(fixed));
         return clearInvalid(edited, today);
     }
 
@@ -171,16 +176,26 @@ public class RuleConditionEditor {
         }
     }
 
-    /** 새로 말한 취향은 더하고, "바다 말고"처럼 빼라고 한 것만 뺀다. */
-    private List<String> preferences(String text, List<String> previous) {
+    private record Tastes(List<String> preferences, List<String> avoid) {
+    }
+
+    /**
+     * 새로 말한 취향은 더하고, "바다 말고"처럼 빼라고 한 것은 선호에서 뺀다.
+     * "바다는 질렸어"처럼 싫다고 한 것은 피할 취향에 넣고, 다시 좋다고 하면 피할 취향에서 뺀다.
+     */
+    private Tastes tastes(String text, CourseConditions previous) {
         String withoutRegions = RuleConditionParser.blankOut(text, regions.findMentions(text));
-        Set<String> removed = new LinkedHashSet<>();
+        PreferenceTagRegistry.Split split = preferenceTags.split(withoutRegions);
+        Set<String> removed = new LinkedHashSet<>(split.disliked());
         REMOVED_PREFERENCE.matcher(withoutRegions).results()
                 .forEach(m -> removed.addAll(preferenceTags.findTags(m.group())));
-        Set<String> tags = new LinkedHashSet<>(previous);
-        tags.addAll(preferenceTags.findTags(withoutRegions));
+        Set<String> tags = new LinkedHashSet<>(previous.preferences());
+        tags.addAll(split.liked());
         tags.removeAll(removed);
-        return new ArrayList<>(tags);
+        Set<String> avoid = new LinkedHashSet<>(previous.avoid());
+        avoid.removeAll(split.liked());
+        avoid.addAll(split.disliked());
+        return new Tastes(new ArrayList<>(tags), new ArrayList<>(avoid));
     }
 
     private static int flexibleDays(String text, int previous) {
@@ -202,7 +217,8 @@ public class RuleConditionEditor {
         return new CourseConditions(keepStart ? c.startDate() : null, badDates ? null : c.endDate(),
                 invalid.contains("people") ? null : c.people(), invalid.contains("budget") ? null : c.budget(),
                 invalid.contains("region") ? null : c.region(), c.productTypes(), c.preferences(),
-                invalid.contains("flexibleDays") ? 0 : c.flexibleDays());
+                invalid.contains("flexibleDays") ? 0 : c.flexibleDays(),
+                invalid.contains("avoid") ? List.of() : c.avoid(), c.pace(), c.fixedFields());
     }
 
     private static int days(String token) {

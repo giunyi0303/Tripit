@@ -120,6 +120,52 @@ class CourseRecommendServiceTest {
         assertThat(response.courses().get(0).startDate()).isEqualTo(DAY2);
     }
 
+    private static CourseConditions wishes(List<String> avoid, String pace, List<String> fixed) {
+        return conditions("GANGNEUNG", 300_000).withWishes(avoid, pace, fixed);
+    }
+
+    @Test
+    void 피하고_싶은_취향과_맞는_매물은_후보에서_뺀다() {
+        Product hotel = stay(DAY1.atTime(15, 0), DAY2.atTime(11, 0), 100_000, 150_000);
+        Product hiking = activity(DAY2.atTime(9, 0), DAY2.atTime(12, 0), 30_000, 60_000);
+        hiking.setTitle("대관령 등산 트레킹");
+        Product cafe = activity(DAY2.atTime(13, 0), DAY2.atTime(15, 0), 20_000, 40_000);
+        cafe.setTitle("안목 카페 투어");
+        stubFilter(Map.of("GANGNEUNG", List.of(hotel, hiking, cafe)), List.of());
+
+        RecommendResponse response = service.recommend(wishes(List.of("산"), null, List.of()));
+
+        assertThat(response.courses()).isNotEmpty();
+        assertThat(response.courses()).flatExtracting(CourseDto::items).extracting(CourseItemDto::productId)
+                .doesNotContain(hiking.getId()).contains(cafe.getId());
+    }
+
+    @Test
+    void 여유롭게는_하루에_체험을_하나만_넣는다() {
+        Product hotel = stay(DAY1.atTime(15, 0), DAY2.atTime(11, 0), 100_000, 150_000);
+        Product morning = activity(DAY2.atTime(12, 0), DAY2.atTime(13, 0), 20_000, 40_000);
+        Product afternoon = activity(DAY2.atTime(14, 0), DAY2.atTime(15, 0), 20_000, 40_000);
+        stubFilter(Map.of("GANGNEUNG", List.of(hotel, morning, afternoon)), List.of());
+
+        RecommendResponse normal = service.recommend(conditions("GANGNEUNG", 300_000));
+        RecommendResponse relaxed = service.recommend(wishes(List.of(), "RELAXED", List.of()));
+
+        assertThat(normal.courses().get(0).items()).hasSize(3);
+        assertThat(relaxed.courses()).allSatisfy(course -> assertThat(course.items()).hasSizeLessThanOrEqualTo(2));
+    }
+
+    @Test
+    void 고정한_조건은_완화하지_않는다() {
+        // 요청보다 하루 뒤 상품만 있는데 날짜를 고정함
+        Product hotel = stay(DAY2.atTime(15, 0), DAY2.plusDays(1).atTime(11, 0), 100_000, 150_000);
+        stubFilter(Map.of("GANGNEUNG", List.of(hotel)), List.of());
+
+        RecommendResponse response = service.recommend(wishes(List.of(), null, List.of("dates")));
+
+        assertThat(response.relaxed()).doesNotContain("DATE_PLUS_MINUS_1");
+        assertThat(response.courses()).isEmpty();
+    }
+
     @Test
     void 날짜_다음은_인접_지역() {
         // 강릉에는 없고 인접한 강원에만 있음

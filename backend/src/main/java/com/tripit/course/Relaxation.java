@@ -8,7 +8,7 @@ public enum Relaxation {
     DATE_PLUS_MINUS_1 {
         @Override
         boolean applicable(SearchSpec spec) {
-            return !spec.hasOpenDates();
+            return !spec.hasOpenDates() && !spec.fixedFields().contains("dates");
         }
 
         @Override
@@ -19,7 +19,7 @@ public enum Relaxation {
     NEARBY_REGION {
         @Override
         boolean applicable(SearchSpec spec) {
-            return spec.region() != null;
+            return spec.region() != null && !spec.fixedFields().contains("region");
         }
 
         @Override
@@ -30,7 +30,7 @@ public enum Relaxation {
     BUDGET_PLUS_10 {
         @Override
         boolean applicable(SearchSpec spec) {
-            return spec.budget() != SearchSpec.NO_BUDGET_LIMIT;
+            return spec.budget() != SearchSpec.NO_BUDGET_LIMIT && !spec.fixedFields().contains("budget");
         }
 
         @Override

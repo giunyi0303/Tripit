@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import SearchProcess from './SearchProcess.vue';
-import { budgets, changedFields, fieldLabels, mainRegions, preferenceTags, productTypes, regions, relaxedLabels, travelLabel, tripLength, tripLengths } from './courseOptions.js';
+import { budgets, changedFields, fieldLabels, fixableFields, mainRegions, paces, preferenceTags, productTypes, regions, relaxedLabels, travelLabel, tripLength, tripLengths } from './courseOptions.js';
 import { discountPercent } from './productPrice.js';
 import { isTourPhoto, tourPhotoCredit } from './photoCredit.js';
 import { dayColor, stopNo } from './kakaoMap.js';
@@ -27,7 +27,7 @@ const won = new Intl.NumberFormat('ko-KR');
 const sentence = ref('');
 const emptyForm = () => ({
   startDate: '', endDate: '', nights: '', people: '', budget: '', region: '',
-  productTypes: [], preferences: [], flexibleDays: 0,
+  productTypes: [], preferences: [], flexibleDays: 0, avoid: [], pace: '', fixedFields: [],
 });
 const form = ref(emptyForm());
 // 정한 조건이 하나라도 있으면 다음 문장은 그 조건을 고치는 말로 본다.
@@ -51,6 +51,8 @@ const summary = computed(() => {
   return [
     regions[region], dates, people && `${people}명`, budget && `${won.format(budget)}원 이하`,
     ...form.value.productTypes.map(type => productTypes[type]), ...form.value.preferences,
+    ...form.value.avoid.map(tag => `${tag} 빼고`), paces[form.value.pace],
+    form.value.fixedFields.length ? `${form.value.fixedFields.map(field => fixableFields[field]).join('·')} 고정` : '',
   ].filter(Boolean).join(' · ');
 });
 const examples = ['강릉 바다 1박 2일', '둘이서 20만 원', '부산 당일치기'];
@@ -59,6 +61,13 @@ const questions = { region: '어디로 갈까요?', dates: '언제 떠나세요?
 const asked = ref([]);
 const parsing = ref(false);
 const parseFeedback = ref('');
+// 문장에서 알아들었지만 추천에 반영하지 못한 희망사항 ("아이 동반" 등)
+const unsupported = ref([]);
+function wishesOf(conditions) {
+  return {
+    avoid: [...(conditions.avoid ?? [])], pace: conditions.pace ?? '', fixedFields: [...(conditions.fixedFields ?? [])],
+  };
+}
 const searching = ref(false);
 const feedback = ref('');
 const result = ref(null);
@@ -107,9 +116,10 @@ function failureMessage(status) {
 }
 
 // 비운 조건은 null로 보내면 서버가 그 조건을 빼고 추천한다.
-function conditionsOf({ nights, startDate, endDate, people, budget, region, ...rest }) {
+function conditionsOf({ nights, startDate, endDate, people, budget, region, pace, ...rest }) {
   return {
     ...rest,
+    pace: pace || null,
     startDate: startDate || null,
     endDate: endDate || null,
     people: people || null,
@@ -145,6 +155,7 @@ function clearConditions() {
   picksDates.value = false;
   sentence.value = '';
   parseFeedback.value = '';
+  unsupported.value = [];
   asked.value = [];
 }
 
@@ -171,7 +182,7 @@ async function parseSentence() {
       parseFeedback.value = failureMessage(response.status);
       return;
     }
-    const { conditions, nights, missingFields } = await response.json();
+    const { conditions, nights, missingFields, unsupported: notApplied = [] } = await response.json();
     const hasDates = Boolean(conditions.startDate || conditions.endDate);
     form.value = {
       startDate: conditions.startDate ?? '',
@@ -184,7 +195,9 @@ async function parseSentence() {
       productTypes: [...conditions.productTypes],
       preferences: [...conditions.preferences],
       flexibleDays: conditions.flexibleDays,
+      ...wishesOf(conditions),
     };
+    unsupported.value = notApplied;
     sentence.value = '';
     const names = fields => fields.map(field => fieldLabels[field] ?? field).join(', ');
     const changed = changedFields(before, form.value);
@@ -453,7 +466,9 @@ async function openAlertFromHash() {
       nights: conditions.nights ?? '', people: conditions.people ?? '', budget: conditions.budget ?? '',
       region: conditions.region ?? '', productTypes: [...(conditions.productTypes ?? [])],
       preferences: [...(conditions.preferences ?? [])], flexibleDays: conditions.flexibleDays ?? 0,
+      ...wishesOf(conditions),
     };
+    unsupported.value = [];
     picksDates.value = hasDates;
     sentence.value = '';
     parseFeedback.value = '';
@@ -503,6 +518,9 @@ onUnmounted(() => {
           </div>
           <button type="submit" :disabled="parsing || searching || !sentence.trim()">{{ parsing ? '조건 찾는 중…' : editing ? '고쳐서 추천받기' : '이 문장으로 추천받기' }}</button>
           <p v-if="parseFeedback" role="status">{{ parseFeedback }}</p>
+          <p v-if="unsupported.length" class="course-unsupported">
+            {{ unsupported.map(wish => `‘${wish}’`).join(', ') }}{{ unsupported.length > 1 ? '는' : '은' }} 아직 매물 정보로 확인할 수 없어서 추천에 반영하지 못했어요.
+          </p>
         </form>
 
         <form @submit.prevent="recommend">
@@ -563,7 +581,7 @@ onUnmounted(() => {
             </div>
 
             <details class="course-more">
-              <summary>상품 유형과 취향 고르기</summary>
+              <summary>상품 유형, 취향, 일정 고르기</summary>
               <div role="group" aria-labelledby="course-types">
                 <span id="course-types" class="course-group-label">상품 유형</span>
                 <label v-for="(name, type) in productTypes" :key="type" class="course-chip">
@@ -573,7 +591,26 @@ onUnmounted(() => {
               <div role="group" aria-labelledby="course-preferences">
                 <span id="course-preferences" class="course-group-label">취향</span>
                 <label v-for="tag in preferenceTags" :key="tag" class="course-chip">
-                  <input v-model="form.preferences" type="checkbox" :value="tag">{{ tag }}
+                  <input v-model="form.preferences" type="checkbox" :value="tag" :disabled="form.avoid.includes(tag)">{{ tag }}
+                </label>
+              </div>
+              <div role="group" aria-labelledby="course-avoid">
+                <span id="course-avoid" class="course-group-label">빼고 싶은 것</span>
+                <label v-for="tag in preferenceTags" :key="tag" class="course-chip course-chip-avoid">
+                  <input v-model="form.avoid" type="checkbox" :value="tag" :disabled="form.preferences.includes(tag)">{{ tag }}
+                </label>
+              </div>
+              <div role="radiogroup" aria-labelledby="course-pace">
+                <span id="course-pace" class="course-group-label">일정</span>
+                <label class="course-chip"><input v-model="form.pace" type="radio" value="">보통</label>
+                <label v-for="(name, pace) in paces" :key="pace" class="course-chip">
+                  <input v-model="form.pace" type="radio" :value="pace">{{ name }}
+                </label>
+              </div>
+              <div role="group" aria-labelledby="course-fixed">
+                <span id="course-fixed" class="course-group-label">바꾸면 안 되는 조건</span>
+                <label v-for="(name, field) in fixableFields" :key="field" class="course-chip">
+                  <input v-model="form.fixedFields" type="checkbox" :value="field">{{ name }}
                 </label>
               </div>
             </details>
