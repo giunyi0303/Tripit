@@ -15,6 +15,7 @@ import TripHeader from './TripHeader.vue';
 import CourseRecommend from './CourseRecommend.vue';
 import SavedCourses from './SavedCourses.vue';
 import LlmDashboard from './LlmDashboard.vue';
+import CourseAlerts from './CourseAlerts.vue';
 import PreviewTab from './PreviewTab.vue';
 import { sessionPost } from './security.js';
 import './App.css';
@@ -181,8 +182,9 @@ onUnmounted(() => {
                      @updated="nickname = $event" />
     </template>
   </main>
-  <CourseRecommend v-else-if="currentHash === '#/courses'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
+  <CourseRecommend v-else-if="currentHash === '#/courses' || currentHash.startsWith('#/courses?')" :signed-in-as="signedInAs" :checking-session="checkingSession" />
   <SavedCourses v-else-if="currentHash === '#/courses/saved'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
+  <CourseAlerts v-else-if="currentHash === '#/courses/alerts'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
   <LlmDashboard v-else-if="currentHash === '#/dev/llm'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
   <PreviewTab v-else-if="chatRoomId || ['#/courses', '#/courses/saved', '#/chat', '#/trades'].includes(currentHash)"
               :key="currentHash" :route="chatRoomId ? '#/chat' : currentHash" :room="currentRoom" />

@@ -1,5 +1,7 @@
 package com.tripit.ai.stats;
 
+import com.tripit.course.alert.CourseAlertService;
+import com.tripit.course.alert.CourseAlertStats;
 import java.security.Principal;
 import java.util.Arrays;
 import java.util.Set;
@@ -19,10 +21,13 @@ import org.springframework.web.server.ResponseStatusException;
 public class LlmStatsController {
 
     private final LlmStatsService service;
+    private final CourseAlertService courseAlertService;
     private final Set<String> devLoginIds;
 
-    public LlmStatsController(LlmStatsService service, @Value("${tripit.dev.login-ids:}") String devLoginIds) {
+    public LlmStatsController(LlmStatsService service, CourseAlertService courseAlertService,
+                              @Value("${tripit.dev.login-ids:}") String devLoginIds) {
         this.service = service;
+        this.courseAlertService = courseAlertService;
         this.devLoginIds = Arrays.stream(devLoginIds.split(",")).map(String::trim).filter(id -> !id.isEmpty())
                 .collect(Collectors.toUnmodifiableSet());
     }
@@ -32,12 +37,23 @@ public class LlmStatsController {
     public LlmStats stats(@RequestParam(name = "days", defaultValue = "7") int days,
                           @RequestParam(name = "includeMock", defaultValue = "false") boolean includeMock,
                           Principal principal) {
+        checkAccess(principal, days);
+        return service.stats(days, includeMock);
+    }
+
+    /** 코스 알림 지표: 조건 하나를 확인하는 데 걸린 시간, 알림을 눌러 본 비율 */
+    @GetMapping("/api/dev/course-alert-stats")
+    public CourseAlertStats courseAlertStats(@RequestParam(name = "days", defaultValue = "7") int days, Principal principal) {
+        checkAccess(principal, days);
+        return courseAlertService.stats(days);
+    }
+
+    private void checkAccess(Principal principal, int days) {
         if (principal == null || !devLoginIds.contains(principal.getName())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "개발자만 볼 수 있습니다.");
         }
         if (days < 0 || days > 365) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "days는 0~365입니다.");
         }
-        return service.stats(days, includeMock);
     }
 }

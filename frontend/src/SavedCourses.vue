@@ -122,6 +122,7 @@ onUnmounted(() => {
     <nav class="account-tabs" aria-label="코스 메뉴">
       <a href="#/courses">코스 추천</a>
       <a href="#/courses/saved" aria-current="page">저장한 코스</a>
+      <a href="#/courses/alerts">코스 알림</a>
     </nav>
 
     <p v-if="checkingSession" role="status">로그인 상태를 확인 중이에요.</p>

@@ -220,6 +220,42 @@ public class CourseRecommendService {
         return changed;
     }
 
+    /**
+     * 코스 알림용: 저장한 조건 그대로(넓히지 않고) 찾았을 때 이 매물이 들어간 코스가 나오는지.
+     * 매물의 지역과 날짜가 들어가는 여행만 탐색하고, 이동시간 검증까지 통과해야 true다. LLM은 부르지 않는다.
+     *
+     * @param memberId 조건을 저장한 회원. 이 회원이 올린 매물은 빼고 찾는다
+     */
+    public boolean completesCourse(CourseConditions conditions, Integer nights, long productId, String productRegion,
+                                   Long memberId) {
+        LocalDate today = LocalDate.now(clock);
+        if (!conditionValidator.validate(conditions, today).isEmpty()) {
+            return false;
+        }
+        SearchSpec spec = SearchSpec.from(conditions, nights, today, excludedSellerId(memberId));
+        if (spec.endDate().isBefore(spec.startDate())
+                || (spec.region() != null && !spec.region().equals(productRegion))) {
+            return false;
+        }
+        spec = spec.withRegion(productRegion).withIncludeNeighbors(false);
+        List<Product> candidates = candidateFilter.findCandidates(spec, productRegion);
+        if (candidates.stream().noneMatch(p -> p.getId() == productId)) {
+            return false;
+        }
+        Map<String, List<Product>> byRegion = Map.of(productRegion, candidates);
+        List<Trip> trips = new ArrayList<>();
+        if (spec.hasOpenDates()) {
+            spec.openNights().forEach(n -> trips.addAll(openTrips(byRegion, n)));
+        } else {
+            trips.addAll(fixedTrips(spec, byRegion, today));
+        }
+        List<Trip> withProduct = trips.stream()
+                .filter(trip -> trip.candidates().stream().anyMatch(p -> p.getId() == productId)).toList();
+        List<CourseCandidate> courses = explore(spec, List.of(productRegion), byRegion, withProduct, 0).ranked().stream()
+                .filter(course -> course.productIds().contains(productId)).toList();
+        return !courses.isEmpty() && !verifier.select(courses, 1).selected().isEmpty();
+    }
+
     private Long excludedSellerId(Long memberId) {
         return memberId != null && candidateFilter.isSelling(memberId) ? memberId : null;
     }

@@ -2,6 +2,7 @@
 
 여행 조건을 문장이나 폼으로 받아, 판매 중인 매물을 조합한 코스를 최대 3개 추천하는 기능을 정리한 문서다. 서비스 소개와 실행 방법은 [전체 README](../README.md), 테이블은 [ERD](db/ERD.md)에서 관리한다.
 
+- [처음 실행할 때](#처음-실행할-때)
 - [현재 상태](#현재-상태)
 - [전체 흐름](#전체-흐름)
 - [API](#api)
@@ -12,6 +13,7 @@
 - [코스 조합](#코스-조합)
 - [추천 이유 생성](#추천-이유-생성)
 - [코스 저장](#코스-저장)
+- [코스 알림](#코스-알림)
 - [실패 시 동작](#실패-시-동작)
 - [캐시](#캐시)
 - [호출 기록](#호출-기록)
@@ -22,6 +24,14 @@
 - [테스트](#테스트)
 - [다른 기능과 맞출 점](#다른-기능과-맞출-점)
 - [남은 작업](#남은-작업)
+
+## 처음 실행할 때
+
+[전체 README](../README.md)의 순서(`mysql-dev.sql`, `mysql-planned-features.sql`, `mysql-demo-seed.sql`)대로 DB를 만든 뒤 아래를 더 한다. 프론트엔드와 백엔드에 새 패키지를 추가하지 않았으므로 원래대로 `npm install`과 Gradle 빌드만 하면 된다.
+
+1. 코스 알림 테이블: `mysql -u root -p --default-character-set=utf8mb4 < backend/db/mysql-course-alerts.sql` ([코스 알림](#코스-알림))
+2. 시연용 매물(선택): `backend/db/mysql-course-seed.sql`, `backend/db/mysql-demo-photos.sql` ([시연용 매물](#시연용-매물))
+3. 키(선택): `backend/.env`에 GMS·카카오·TourAPI 키와 `TRIPIT_DEV_IDS`, `frontend/.env.local`에 `VITE_KAKAO_MAP_KEY` ([키 설정](#키-설정)). `.env.example` 그대로(`LLM_PROVIDER=mock`)면 키 없이 뜨고 LLM 대신 모의 응답을 쓴다. 키가 없으면 이동시간은 직선거리로 추정하고, 주변 장소는 비우고, 지도 자리에는 안내 문구가 나온다. `LLM_PROVIDER=openai`로 바꾸면 GMS 키가 꼭 있어야 한다.
 
 ## 현재 상태
 
@@ -34,7 +44,8 @@
 | 이동시간 (카카오모빌리티) | 구현, 실제 호출 확인 |
 | 주변 관광지·음식점 (TourAPI) | 구현, 실제 호출 확인 |
 | 코스 저장·목록·상세·삭제 | 구현, MySQL 확인 |
-| Vue 화면 (`#/courses`, `#/courses/saved`) | 연결 |
+| 코스 알림 (조건에 맞는 매물이 올라오면 알림) | 구현, MySQL 확인. LLM을 부르지 않음 |
+| Vue 화면 (`#/courses`, `#/courses/saved`, `#/courses/alerts`, 헤더 종 아이콘) | 연결 |
 
 ## 전체 흐름
 
@@ -59,7 +70,7 @@
 
 ## API
 
-문장 변환(`parse`), 추천(`recommend`), 매물 바꾸기(`replace`), 추천 이유(`reasons`)는 로그인하지 않아도 쓸 수 있다. 코스 저장, 저장한 코스 조회와 삭제는 로그인이 필요하고, 하지 않으면 `401`이다. 비회원 요청도 CSRF 토큰은 필요하다. 오류는 `{ "code": "...", "message": "...", "fieldErrors": [] }` 형식이며 입력 오류는 `400 INVALID_REQUEST`다.
+문장 변환(`parse`), 추천(`recommend`), 매물 바꾸기(`replace`), 추천 이유(`reasons`)는 로그인하지 않아도 쓸 수 있다. 코스 저장, 저장한 코스 조회와 삭제, 코스 알림과 알림 조회는 로그인이 필요하고, 하지 않으면 `401`이다. 비회원 요청도 CSRF 토큰은 필요하다. 오류는 `{ "code": "...", "message": "...", "fieldErrors": [] }` 형식이며 입력 오류는 `400 INVALID_REQUEST`다.
 
 | 메서드와 경로 | 요청 본문 | 성공 응답 |
 | --- | --- | --- |
@@ -71,6 +82,12 @@
 | `GET /api/courses/{id}` | 없음 | `200`, 코스 정보와 `reason`, `items`, `fillers` |
 | `DELETE /api/courses/{id}` | 없음 | `204` |
 | `POST /api/courses/replace` | `requestId`, `rank`, `productId`, `excludedProductIds` (선택) | `200`, 바뀐 `course`, `reason` |
+| `POST /api/course-alerts` | `recommend`와 같은 조건 | `201`, `id`, `summary` |
+| `GET /api/course-alerts` | 없음 | `200`, 알림 배열 (`id`, `summary`, `conditions`, `expiresOn`, `active`, `createdAt`, `hitCount`, `lastHitAt`) |
+| `GET /api/course-alerts/{id}` | 없음 | `200`, 알림 하나 |
+| `DELETE /api/course-alerts/{id}` | 없음 | `204` |
+| `GET /api/notifications` | 없음 | `200`, `unreadCount`, `items` 최근 20개 (`id`, `type`, `title`, `body`, `productId`, `link`, `createdAt`, `read`) |
+| `POST /api/notifications/{id}/read`, `POST /api/notifications/read-all` | 없음 | `204` |
 | `GET /api/locations` | `query` (쿼리 문자열) | `200`, 장소 최대 5개 (`name`, `address`, `region`, `regionName`, `latitude`, `longitude`) |
 
 `recommend`의 요청 본문은 다음과 같다. 모든 값이 선택이고 정하지 않은 값은 `null`로 둔다. `previousConditions`도 `nights`를 뺀 같은 형식이다.
@@ -330,6 +347,27 @@ DB의 UTC 시각은 조회할 때 한국 시간으로 바꿔 계산한다.
 
 매물의 제목과 이용 시각은 현재 값을 보여준다. 주변 장소를 들르는 시각은 테이블에 없어 저장하지 않고 순서만 유지한다. 코스를 삭제하면 일정도 함께 지워지고 매물은 그대로다.
 
+## 코스 알림
+
+맞는 코스가 없을 때(또는 조건을 넓혀서만 나왔을 때) "이 조건으로 코스가 생기면 알림 받기"를 누르면 조건을 저장해 두고, 매물이 새로 올라오면 거꾸로 그 매물로 코스가 완성되는 조건을 찾아 알린다. LLM은 부르지 않고 추천과 같은 조합 엔진만 쓴다.
+
+1. 팀원의 `ProductService.createProduct`가 매물을 넣은 뒤 `ProductRegisteredEvent`를 낸다.
+2. `CourseAlertService`가 트랜잭션이 커밋된 뒤 별도 스레드 하나(`courseAlertExecutor`)에서 받는다. 매물 등록 응답은 기다리지 않고, 확인이 실패해도 등록에는 영향이 없다.
+3. 아직 확인하지 않은 판매 중 매물마다, 같은 지역이거나 지역을 정하지 않은 알림 중 기간이 남은 것만 고른다. 판매자 본인의 알림은 뺀다.
+4. 알림마다 `CourseRecommendService.completesCourse`로 저장한 조건 그대로(넓히지 않고) 그 지역을 탐색해, 새 매물이 들어간 코스가 이동시간 검증까지 통과하는지 본다.
+5. 완성되면 `notifications`에 `COURSE_ALERT` 알림을 넣고 `course_alert_hits`에 남긴다. 같은 알림과 매물로는 한 번만 보낸다.
+
+- 헤더 종 아이콘이 30초마다(탭을 보고 있을 때만) 안 읽은 수를 확인한다. 알림을 누르면 읽음 처리하고 `#/courses?alert=번호`로 가서 그 조건을 채워 바로 다시 찾는다.
+- 회원 한 명이 기다리는 알림은 10개까지다. 같은 조건을 다시 누르면 새로 만들지 않는다. 날짜를 정한 알림은 도착일(날짜 조정을 했으면 그만큼 뒤)이 지나면, 날짜가 없으면 30일 뒤에 끝난다.
+- 서버가 뜰 때 가장 큰 매물 번호부터 확인을 시작하므로, 서버가 꺼져 있던 동안 올라온 매물로는 알리지 않는다.
+- 매물 하나를 확인한 시간과 맞춰 본 알림 수는 `course_alert_runs`에 남는다. LLM 지표 대시보드의 "코스 알림"에서 조건 하나를 확인하는 평균 시간과 알림을 눌러 본 비율을 볼 수 있다(`GET /api/dev/course-alert-stats?days=7`). 구매 기능이 없어 구매 전환 대신 열어 본 비율을 쓴다.
+
+테이블은 [`mysql-course-alerts.sql`](db/mysql-course-alerts.sql)로 만든다. 팀원의 `mysql-planned-features.sql`에 있는 `notifications` 테이블을 쓰므로 그 파일을 먼저 실행해야 한다.
+
+```sh
+mysql -u root -p --default-character-set=utf8mb4 < backend/db/mysql-course-alerts.sql
+```
+
 ## 실패 시 동작
 
 | 상황 | 동작 |
@@ -529,18 +567,19 @@ cd backend
 | `course/travel`, `course/filler`, `course/cache` | 이동시간 검증, 주변 장소, 추천 캐시 |
 | `external` | 카카오모빌리티, 카카오 로컬(장소 검색), TourAPI 호출 |
 | `course/saved` | 코스 저장·조회·삭제 |
+| `course/alert`, `notification` | 코스 알림, 헤더 알림 조회와 읽음 처리 |
 | `eval` | 변환 정확도, 추천 품질, LLM 실패 상황 측정. `eval` 프로필로 실행할 때만 동작 |
 | `region`, `condition` | 지역 목록, 여행 조건, 선호 태그 |
 | `common/cache`, `common/config` | 캐시 구현과 설정, `tripit.*` 설정값 등록, 호출 기록용 비동기 스레드, 기준 시각(한국 시간) |
 | `common/error` | 코스 API 전용 오류 응답. 회원·매물 API에는 적용되지 않는다 |
 
-프롬프트·스키마·지역 데이터는 `src/main/resources`의 `prompts`, `schema`, `data`에 있고, SQL은 `mappers`의 `CourseProductMapper.xml`(후보 조회), `SavedCourseMapper.xml`(코스 저장), `AiCallLogMapper.xml`(호출 기록), `EvalMapper.xml`(측정 결과)에 있다. 평가 문장은 `eval`에 한 줄에 하나씩 있다. `parse_cases.jsonl`은 새 문장, `strategy_cases.jsonl`은 합치는 방식 비교, `retry_cases.jsonl`은 허용 범위를 벗어난 문장, `edit_cases.jsonl`은 이전 조건과 후속 문장이다. 화면은 `frontend/src`의 `CourseRecommend.vue`, `SavedCourses.vue`, `CourseRecommend.css`, `courseOptions.js`다.
+프롬프트·스키마·지역 데이터는 `src/main/resources`의 `prompts`, `schema`, `data`에 있고, SQL은 `mappers`의 `CourseProductMapper.xml`(후보 조회), `SavedCourseMapper.xml`(코스 저장), `AiCallLogMapper.xml`(호출 기록), `EvalMapper.xml`(측정 결과), `CourseAlertMapper.xml`·`NotificationMapper.xml`(코스 알림)에 있다. 평가 문장은 `eval`에 한 줄에 하나씩 있다. `parse_cases.jsonl`은 새 문장, `strategy_cases.jsonl`은 합치는 방식 비교, `retry_cases.jsonl`은 허용 범위를 벗어난 문장, `edit_cases.jsonl`은 이전 조건과 후속 문장이다. 화면은 `frontend/src`의 `CourseRecommend.vue`, `SavedCourses.vue`, `CourseAlerts.vue`, `NotificationPanel.vue`, `CourseRecommend.css`, `courseOptions.js`다.
 
 프롬프트를 고칠 때는 기존 파일을 덮어쓰지 않고 `parse_v3.txt`처럼 새 버전을 만든 뒤 `prompt-version`을 바꾼다. 버전이 호출 기록에 남아 결과를 비교할 수 있다.
 
 ## 추가한 라이브러리
 
-Java, Spring Boot, MyBatis, Vue 버전과 DB 테이블 구조는 바꾸지 않았고 프론트엔드 패키지도 추가하지 않았다. `build.gradle`에 다음을 추가했다.
+Java, Spring Boot, MyBatis, Vue 버전과 기존 DB 테이블 구조는 바꾸지 않았고 프론트엔드 패키지도 추가하지 않았다. 코스 알림용 테이블 3개(`course_alerts`, `course_alert_hits`, `course_alert_runs`)는 기존 SQL 파일을 고치지 않고 `mysql-course-alerts.sql`에 따로 만들었다. 팀원의 `ERD.md`에는 아직 넣지 않았다. `build.gradle`에 다음을 추가했다.
 
 | 라이브러리 | 용도 |
 | --- | --- |
@@ -557,8 +596,10 @@ Java, Spring Boot, MyBatis, Vue 버전과 DB 테이블 구조는 바꾸지 않�
 | --- | --- |
 | `backend/build.gradle` | 위 라이브러리 |
 | `application.properties`, `.env.example` | 추천 설정과 키 항목 |
-| `frontend/src/App.vue` | `#/courses`, `#/courses/saved`, `#/dev/llm` 화면 연결 (6줄) |
+| `frontend/src/App.vue` | `#/courses`, `#/courses/saved`, `#/courses/alerts`, `#/dev/llm` 화면 연결 |
 | `ProductCreateRequest`, `ProductService`, `ProductMapper.xml` | 매물을 등록할 때 이용 장소(지역, 좌표) 저장. 선택 입력이라 없어도 등록된다 |
+| `ProductService` | 매물을 등록한 뒤 코스 알림용 `ProductRegisteredEvent`를 냄 (3줄) |
+| `frontend/src/TripHeader.vue` | 종 아이콘 패널의 "준비 중" 문구 대신 `NotificationPanel.vue`, 안 읽은 수 표시 |
 | `frontend/src/SellListing.vue` | 이용 장소 입력(`LocationPicker.vue`) 연결 |
 | `SecurityConfig.java` | 코스 추천 API 4개를 로그인 없이 허용 (저장은 그대로 로그인 필요) |
 | `frontend/src/ListingHome.vue` | 가격을 `27,000 대한민국 원` 대신 `27,000원`으로 표시, 사진 출처 한 줄 |
@@ -594,6 +635,7 @@ LLM 실패를 확인하려면 호출의 일부를 일부러 실패시킬 수 있
 - **매물 등록**: 지역과 좌표가 없는 매물은 추천에서 제외된다. 판매하기 화면에서 이용 장소를 고르면 추천에 나온다. 매물을 수정할 때는 장소를 바꿀 수 없다.
 - **지역 코드**: `products.region`과 `data/regions.json`이 같은 값을 쓴다. 지역을 추가하면 `frontend/src/courseOptions.js`도 함께 바꾼다.
 - **거래**: 매물의 상태나 가격을 바꿀 때 지금처럼 `products.version`을 올리면 추천에 바로 반영된다. 추천 쪽에 따로 알릴 필요는 없다.
+- **알림**: 종 아이콘 패널은 `notifications` 테이블을 그대로 읽는다. 채팅 등 다른 알림도 이 테이블에 넣으면 함께 보이고, `product_id`가 있으면 매물 상세로 연결된다.
 - **구매 직전 확인**: 추천 응답의 매물 `version`을 `products.version`과 비교하면 추천 이후 바뀐 매물을 찾을 수 있다.
 
 ## 남은 작업

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import logo from './assets/tripit-logo.png';
+import NotificationPanel from './NotificationPanel.vue';
 import './TripHeader.css';
 
 const props = defineProps({
@@ -20,6 +21,7 @@ const tabs = [
   { path: '#/trades', label: '내 거래' },
 ];
 const openPanel = ref('');
+const unread = ref(0);
 const controls = ref();
 const bell = ref();
 const profile = ref();
@@ -27,7 +29,7 @@ const activeTab = computed(() => {
   const hash = props.currentHash || '#/';
   if (hash.startsWith('#/products/')) return '#/';
   if (hash.startsWith('#/chat/')) return '#/chat';
-  return hash === '#/courses/saved' ? '#/courses' : hash;
+  return hash.startsWith('#/courses') ? '#/courses' : hash;
 });
 const displayName = computed(() => props.nickname || props.signedInAs || '프로필');
 
@@ -75,12 +77,13 @@ onUnmounted(() => {
       </nav>
       <div ref="controls" class="trip-controls">
         <button ref="bell" type="button" class="trip-trigger trip-bell"
-                aria-label="알림" :aria-expanded="openPanel === 'notifications'"
+                :aria-label="unread ? `알림 ${unread}개` : '알림'" :aria-expanded="openPanel === 'notifications'"
                 aria-controls="trip-notifications" @click="toggle('notifications')">
           <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor"
                stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
           </svg>
+          <span v-if="unread" class="trip-unread" aria-hidden="true">{{ unread > 9 ? '9+' : unread }}</span>
         </button>
         <button ref="profile" type="button" class="trip-trigger trip-profile"
                 :aria-expanded="openPanel === 'profile'" aria-controls="trip-profile"
@@ -96,7 +99,7 @@ onUnmounted(() => {
           <h2 id="trip-notification-title">알림</h2>
           <p v-if="checkingSession">로그인 상태를 확인 중이에요.</p>
           <p v-else-if="!signedInAs">로그인 후 알림을 확인할 수 있어요.</p>
-          <p v-else>알림 기능을 준비 중이에요.</p>
+          <NotificationPanel v-else :open="openPanel === 'notifications'" @unread="unread = $event" @navigate="closePanel" />
         </section>
 
         <section v-show="openPanel === 'profile'" id="trip-profile"

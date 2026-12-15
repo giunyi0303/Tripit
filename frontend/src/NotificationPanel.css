@@ -1,0 +1,14 @@
+/* 헤더 알림 패널과 종 아이콘의 안 읽은 수 */
+.trip-unread { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border: 2px solid white; border-radius: 999px; background: #c2410c; color: white; font-size: 10px; font-weight: 800; line-height: 14px; text-align: center; }
+.trip-notices { display: grid; gap: 8px; }
+.trip-notices > p { margin: 0; color: #526071; }
+.trip-notices ul { display: grid; gap: 6px; max-height: 340px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.trip-notices li button { display: grid; gap: 3px; width: 100%; padding: 10px 12px; border: 1px solid #eee3da; border-radius: 10px; background: white; color: #526071; text-align: left; cursor: pointer; }
+.trip-notices li button:hover { border-color: #d98b62; }
+.trip-notices li button.unread { border-color: #f1c7ae; background: #fff6f0; }
+.trip-notices li button.unread b::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: #c2410c; vertical-align: middle; }
+.trip-notices li b { color: #1f2a37; font-size: 14px; }
+.trip-notices li span { font-size: 13px; line-height: 1.45; }
+.trip-notices li small { color: #8a97a8; font-size: 12px; }
+.trip-notices-readall { justify-self: end; padding: 0; border: 0; background: none; color: #a53f1a; font-size: 13px; font-weight: 700; cursor: pointer; }
+.trip-notices-manage { justify-self: start; color: #a53f1a; font-size: 13px; font-weight: 700; }

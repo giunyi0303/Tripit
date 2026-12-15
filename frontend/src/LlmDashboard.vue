@@ -22,6 +22,7 @@ const days = ref(7);
 const includeMock = ref(false);
 const status = ref('loading');
 const stats = ref(null);
+const alertStats = ref(null);
 const number = new Intl.NumberFormat('ko-KR');
 let controller = new AbortController();
 
@@ -39,6 +40,9 @@ async function load() {
     if (!response.ok) throw new Error('stats failed');
     stats.value = await response.json();
     status.value = 'ready';
+    // 코스 알림 지표는 없어도 LLM 지표는 보여준다
+    const alerts = await fetch(`/api/dev/course-alert-stats?days=${days.value}`, { cache: 'no-store', signal }).catch(() => null);
+    alertStats.value = alerts?.ok ? await alerts.json() : null;
   } catch {
     if (!signal.aborted) status.value = 'error';
   }
@@ -61,6 +65,17 @@ const cards = computed(() => {
     { label: '캐시 적중률', value: percent(s.cacheHitRate), note: `${number.format(s.cacheHits)}번은 LLM 없이 바로 응답` },
     { label: 'LLM 답 통과율', value: percent(s.llmSuccessRate), note: `LLM 호출 ${number.format(s.llmCalls)}번 기준` },
     { label: '토큰', value: number.format(s.inputTokens + s.outputTokens), note: `입력 ${number.format(s.inputTokens)} · 출력 ${number.format(s.outputTokens)}` },
+  ];
+});
+const alertCards = computed(() => {
+  const a = alertStats.value;
+  if (!a) return [];
+  return [
+    { label: '기다리는 조건', value: number.format(a.activeAlerts), note: '지금 알림을 기다리는 코스 조건' },
+    { label: '확인한 새 매물', value: number.format(a.productsChecked), note: `조건 ${number.format(a.alertsChecked)}개와 맞춰 봄` },
+    { label: '조건 하나 확인', value: a.avgCheckMs == null ? '–' : `${Math.round(a.avgCheckMs)}ms`, note: '새 매물로 코스가 완성되는지 확인한 평균 시간' },
+    { label: '보낸 알림', value: number.format(a.notificationsSent), note: 'LLM 없이 코스 조합 엔진으로 찾음' },
+    { label: '알림 열어 봄', value: percent(a.openRate), note: `${number.format(a.notificationsOpened)}번 눌러 봄 (구매 기능이 생기면 구매율로 바꿈)`, tone: 'warn' },
   ];
 });
 const maxLatency = computed(() => Math.max(1, ...(stats.value?.byVersion ?? []).map(v => v.avgLatencyMs ?? 0)));
@@ -171,6 +186,17 @@ const maxError = computed(() => Math.max(1, ...(stats.value?.errors ?? []).map(e
             </tbody>
           </table>
           </div>
+        </section>
+
+        <section v-if="alertCards.length" class="market-panel">
+          <h2>코스 알림</h2>
+          <ul class="llm-cards">
+            <li v-for="card in alertCards" :key="card.label" :class="card.tone">
+              <span>{{ card.label }}</span>
+              <strong>{{ card.value }}</strong>
+              <small>{{ card.note }}</small>
+            </li>
+          </ul>
         </section>
 
         <section class="market-panel">

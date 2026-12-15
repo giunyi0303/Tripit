@@ -2,6 +2,7 @@ package com.tripit.common.error;
 
 import java.util.List;
 import com.tripit.course.CourseController;
+import com.tripit.course.alert.CourseAlertController;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -13,7 +14,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 /**
  * 코스 API의 오류 응답 형식. 회원·매물 API는 기존처럼 ResponseStatusException을 쓰므로 적용하지 않는다.
  */
-@RestControllerAdvice(assignableTypes = CourseController.class)
+@RestControllerAdvice(assignableTypes = {CourseController.class, CourseAlertController.class})
 public class CourseExceptionHandler {
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

@@ -165,3 +165,17 @@
   .course-arrow { width: 34px; height: 34px; font-size: 20px; }
   .course-tabs button { flex-basis: 78px; padding: 6px 8px; }
 }
+
+/* 코스 알림: 맞는 코스가 없을 때 알림 받기, 알림 목록 */
+.course-alert-offer { display: grid; justify-items: center; gap: 8px; margin-top: 18px; padding: 16px; border: 1px dashed #e0a27f; border-radius: 14px; background: #fffaf6; }
+.course-alert-offer p { margin: 0; color: #39485a; }
+.course-alert-offer button { padding: 10px 18px; border: 0; border-radius: 999px; background: #a53f1a; color: white; font-weight: 700; cursor: pointer; }
+.course-alert-notice { border-color: #cfe5d6; background: #f1faf4; color: #1d6b3e; }
+.course-alert-intro { margin: 0 0 14px; }
+.course-alert-card h2 { margin: 0; font-size: 18px; }
+.course-alert-card header p { margin: 4px 0 0; color: #6b7685; font-size: 13px; }
+.course-alert-state { flex: none; padding: 4px 12px; border-radius: 999px; background: #e7f5ec; color: #1d6b3e; font-size: 13px; font-weight: 700; }
+.course-alert-state.ended { background: #f0ece8; color: #6b7685; }
+.course-alert-hits { margin: 0 0 12px; color: #39485a; font-size: 14px; }
+.course-actions .course-alert-search { display: inline-flex; align-items: center; padding: 8px 14px; border-radius: 10px; background: #a53f1a; color: white; font-weight: 700; text-decoration: none; }
+.course-alert-offer a, .course-notice a { color: #a53f1a; font-weight: 700; }

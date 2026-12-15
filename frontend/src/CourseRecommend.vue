@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onUnmounted, reactive, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { budgets, changedFields, fieldLabels, mainRegions, preferenceTags, productTypes, regions, relaxedLabels, travelLabel, tripLength, tripLengths } from './courseOptions.js';
 import { discountPercent } from './productPrice.js';
 import { isTourPhoto, tourPhotoCredit } from './photoCredit.js';
@@ -69,6 +69,11 @@ let shownIds = {};
 // 한국 시간 기준 오늘 날짜 (YYYY-MM-DD)
 const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date());
 // 결과를 하나씩 넘겨 보는지('one'), 나란히 비교하는지('compare')와 지금 보는 코스 순번
+// 이 결과를 얻은 조건(코스 알림을 만들 때 그대로 쓴다)과 코스 알림 상태: '' | 'saving' | 'saved' | 실패 안내 문구
+let lastRequest = null;
+const alertStatus = ref('');
+// 알림을 눌러 들어왔을 때 보여줄 안내
+const alertNotice = ref('');
 const view = ref('one');
 const current = ref(0);
 const visibleCourses = computed(() => {
@@ -203,16 +208,16 @@ async function recommend() {
   reasons.value = {};
   reasonStatus.value = 'idle';
   saveStatus.value = {};
+  alertStatus.value = '';
+  alertNotice.value = '';
   view.value = 'one';
   current.value = 0;
   replacingId.value = null;
   replaceError.value = {};
   shownIds = {};
+  lastRequest = { ...conditionsOf(form.value), nights: form.value.nights === '' ? null : form.value.nights };
   try {
-    const response = await postJson('/api/courses/recommend', {
-      ...conditionsOf(form.value),
-      nights: form.value.nights === '' ? null : form.value.nights,
-    }, signal);
+    const response = await postJson('/api/courses/recommend', lastRequest, signal);
     if (!response.ok) {
       feedback.value = failureMessage(response.status);
       return;
@@ -410,7 +415,57 @@ const compareRows = computed(() => {
   ];
 });
 
-onUnmounted(() => controller.abort());
+// 맞는 코스가 없을 때: 이 조건으로 코스가 생기면 알려 달라고 저장한다.
+async function createAlert() {
+  if (!lastRequest || ['saving', 'saved'].includes(alertStatus.value)) return;
+  alertStatus.value = 'saving';
+  try {
+    const response = await postJson('/api/course-alerts', lastRequest);
+    const data = await response.json().catch(() => ({}));
+    alertStatus.value = response.ok ? 'saved'
+      : response.status === 400 && data.message ? data.message : failureMessage(response.status);
+  } catch {
+    alertStatus.value = '알림을 만들지 못했어요. 다시 시도해 주세요.';
+  }
+}
+
+// 코스 알림을 눌러 #/courses?alert=번호로 들어오면 그 조건을 채우고 바로 다시 찾는다.
+async function openAlertFromHash() {
+  const id = window.location.hash.match(/^#\/courses\?alert=([1-9][0-9]*)$/)?.[1];
+  if (!id || !props.signedInAs) return;
+  history.replaceState(null, '', '#/courses');
+  try {
+    const response = await fetch(`/api/course-alerts/${id}`, { cache: 'no-store' });
+    if (!response.ok) throw new Error('alert failed');
+    const { summary: alertSummary, conditions } = await response.json();
+    const hasDates = Boolean(conditions.startDate || conditions.endDate);
+    form.value = {
+      startDate: conditions.startDate ?? '', endDate: conditions.endDate ?? '',
+      nights: conditions.nights ?? '', people: conditions.people ?? '', budget: conditions.budget ?? '',
+      region: conditions.region ?? '', productTypes: [...(conditions.productTypes ?? [])],
+      preferences: [...(conditions.preferences ?? [])], flexibleDays: conditions.flexibleDays ?? 0,
+    };
+    picksDates.value = hasDates;
+    sentence.value = '';
+    parseFeedback.value = '';
+    asked.value = [];
+    await recommend();
+    alertNotice.value = `코스 알림 "${alertSummary}" 조건으로 다시 찾았어요.`;
+  } catch {
+    alertNotice.value = '코스 알림을 불러오지 못했어요. 코스 알림 목록에서 다시 열어 주세요.';
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('hashchange', openAlertFromHash);
+  void openAlertFromHash();
+});
+watch(() => props.signedInAs, () => void openAlertFromHash());
+
+onUnmounted(() => {
+  controller.abort();
+  window.removeEventListener('hashchange', openAlertFromHash);
+});
 </script>
 
 <template>
@@ -423,6 +478,7 @@ onUnmounted(() => controller.abort());
     <nav class="account-tabs" aria-label="코스 메뉴">
       <a href="#/courses" aria-current="page">코스 추천</a>
       <a v-if="canSave" href="#/courses/saved">저장한 코스</a>
+      <a v-if="canSave" href="#/courses/alerts">코스 알림</a>
     </nav>
 
     <div class="market-split course-split">
@@ -539,13 +595,32 @@ onUnmounted(() => controller.abort());
         <div v-else-if="!result.courses.length" class="market-panel market-empty">
           <h2 ref="resultHeading" tabindex="-1">조건에 맞는 코스가 없어요</h2>
           <p>날짜나 지역, 예산을 비우거나 바꿔 다시 찾아보세요.</p>
+          <div class="course-alert-offer">
+            <template v-if="alertStatus === 'saved'">
+              <p>알림을 만들었어요. 이 조건으로 코스를 만들 수 있는 매물이 올라오면 위의 종 아이콘으로 알려 드릴게요.</p>
+              <a href="#/courses/alerts">코스 알림 보기</a>
+            </template>
+            <template v-else-if="canSave">
+              <p>기다리면 생길 수도 있어요. 조건에 맞는 매물이 올라오면 먼저 찾아 알려 드릴까요?</p>
+              <button type="button" :disabled="alertStatus === 'saving'" @click="createAlert">{{ alertStatus === 'saving' ? '만드는 중…' : '이 조건으로 코스가 생기면 알림 받기' }}</button>
+              <span v-if="alertStatus && alertStatus !== 'saving'" class="signup-error" role="alert">{{ alertStatus }}</span>
+            </template>
+            <p v-else><a href="#/login">로그인</a>하면 이 조건으로 코스가 생길 때 알림을 받을 수 있어요.</p>
+          </div>
         </div>
         <template v-else>
           <div class="course-results-heading">
             <h2 ref="resultHeading" tabindex="-1">{{ randomResult ? '무작위 추천' : '추천 코스' }} {{ result.courses.length }}개</h2>
             <button v-if="result.courses.length > 1" type="button" class="course-compare-toggle" :aria-pressed="view === 'compare'"
                     @click="view = view === 'compare' ? 'one' : 'compare'">{{ view === 'compare' ? '하나씩 보기' : `${result.courses.length}개 비교하기` }}</button>
-            <p v-if="relaxed.length" class="course-notice">조건에 딱 맞는 코스가 없어 {{ relaxed.join(', ') }}.</p>
+            <p v-if="alertNotice" class="course-notice course-alert-notice">{{ alertNotice }}</p>
+            <p v-if="relaxed.length" class="course-notice">조건에 딱 맞는 코스가 없어 {{ relaxed.join(', ') }}.
+              <template v-if="canSave">
+                <span v-if="alertStatus === 'saved'"> 딱 맞는 코스가 생기면 알려 드릴게요. <a href="#/courses/alerts">코스 알림 보기</a></span>
+                <button v-else type="button" class="course-link" :disabled="alertStatus === 'saving'" @click="createAlert">딱 맞는 코스가 생기면 알림 받기</button>
+                <span v-if="alertStatus && !['saving', 'saved'].includes(alertStatus)" class="signup-error">{{ alertStatus }}</span>
+              </template>
+            </p>
           </div>
 
           <nav v-if="view === 'one' && result.courses.length > 1" class="course-pager" aria-label="추천 코스 넘기기">

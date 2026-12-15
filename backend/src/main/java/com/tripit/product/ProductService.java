@@ -10,6 +10,7 @@ import com.tripit.member.MemberMapper;
 import com.tripit.region.Region;
 import com.tripit.region.RegionRegistry;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,6 +25,8 @@ public class ProductService {
     private final MemberMapper memberMapper;
     // 이용 장소의 지역 코드 확인
     private final RegionRegistry regionRegistry;
+
+    private final ApplicationEventPublisher eventPublisher;
 
     // 홈에 보여줄 판매 가능 매물과 페이지 정보를 조회
     @Transactional(readOnly = true)
@@ -105,6 +108,8 @@ public class ProductService {
                 toUtc(saleEndsAt),
                 sellerId
         );
+        // 코스 알림이 이 매물로 완성되는 조건을 찾는다 (커밋 뒤 따로 실행)
+        eventPublisher.publishEvent(new ProductRegisteredEvent(sellerId));
     }
 
     // 검증한 수정 값을 UTC로 변환해 본인의 판매 가능 매물에 저장한다.

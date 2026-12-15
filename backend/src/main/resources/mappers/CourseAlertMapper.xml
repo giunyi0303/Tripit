@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tripit.course.alert.CourseAlertMapper">
+    <sql id="alertColumns">
+        a.id, a.member_id, a.conditions_json, a.region, a.summary, a.expires_on, a.active, a.created_at
+    </sql>
+
+    <insert id="insertAlert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO course_alerts (member_id, conditions_json, region, summary, expires_on, active, created_at)
+        VALUES (#{memberId}, #{conditionsJson}, #{region,jdbcType=VARCHAR}, #{summary}, #{expiresOn}, TRUE, #{createdAt})
+    </insert>
+
+    <select id="findByMember" resultType="com.tripit.course.alert.CourseAlert">
+        SELECT <include refid="alertColumns"/>,
+        (SELECT COUNT(*) FROM course_alert_hits h WHERE h.alert_id = a.id) AS hit_count,
+        (SELECT MAX(h.created_at) FROM course_alert_hits h WHERE h.alert_id = a.id) AS last_hit_at
+        FROM course_alerts a
+        WHERE a.member_id = #{memberId}
+        ORDER BY a.created_at DESC, a.id DESC
+    </select>
+
+    <select id="findByIdAndMember" resultType="com.tripit.course.alert.CourseAlert">
+        SELECT <include refid="alertColumns"/>
+        FROM course_alerts a
+        WHERE a.id = #{id} AND a.member_id = #{memberId}
+    </select>
+
+    <select id="findActiveSame" resultType="com.tripit.course.alert.CourseAlert">
+        SELECT <include refid="alertColumns"/>
+        FROM course_alerts a
+        WHERE a.member_id = #{memberId} AND a.conditions_json = #{conditionsJson}
+        AND a.active = TRUE AND a.expires_on &gt;= #{today}
+        ORDER BY a.id DESC LIMIT 1
+    </select>
+
+    <select id="countActive" resultType="int">
+        SELECT COUNT(*) FROM course_alerts
+        WHERE member_id = #{memberId} AND active = TRUE AND expires_on &gt;= #{today}
+    </select>
+
+    <select id="countAllActive" resultType="int">
+        SELECT COUNT(*) FROM course_alerts WHERE active = TRUE AND expires_on &gt;= #{today}
+    </select>
+
+    <delete id="deleteByIdAndMember">
+        DELETE FROM course_alerts WHERE id = #{id} AND member_id = #{memberId}
+    </delete>
+
+    <select id="findMaxProductId" resultType="long">
+        SELECT COALESCE(MAX(id), 0) FROM products
+    </select>
+
+    <select id="findProductsAfter" resultType="com.tripit.course.alert.NewProduct">
+        SELECT id, title, region, seller_id
+        FROM products
+        WHERE id &gt; #{afterId} AND status = 'ON_SALE'
+        ORDER BY id
+    </select>
+
+    <select id="findWaiting" resultType="com.tripit.course.alert.CourseAlert">
+        SELECT <include refid="alertColumns"/>
+        FROM course_alerts a
+        WHERE a.active = TRUE AND a.expires_on &gt;= #{today}
+        AND (a.region IS NULL OR a.region = #{region})
+        <if test="sellerId != null">AND a.member_id &lt;&gt; #{sellerId}</if>
+        ORDER BY a.id
+    </select>
+
+    <insert id="insertNotification" useGeneratedKeys="true" keyProperty="id" keyColumn="id" parameterType="map">
+        INSERT INTO notifications (member_id, type, title, body, product_id, created_at)
+        VALUES (#{memberId}, #{type}, #{title}, #{body}, #{productId}, #{createdAt})
+    </insert>
+
+    <insert id="insertHit">
+        INSERT INTO course_alert_hits (alert_id, product_id, notification_id, check_ms, created_at)
+        VALUES (#{alertId}, #{productId}, #{notificationId}, #{checkMs}, #{createdAt})
+    </insert>
+
+    <insert id="insertRun">
+        INSERT INTO course_alert_runs (product_id, alerts_checked, matched, elapsed_ms, created_at)
+        VALUES (#{productId}, #{alertsChecked}, #{matched}, #{elapsedMs}, #{createdAt})
+    </insert>
+
+    <select id="runStats" resultType="map">
+        SELECT COUNT(*) AS products_checked, COALESCE(SUM(alerts_checked), 0) AS alerts_checked,
+        COALESCE(SUM(elapsed_ms), 0) AS elapsed_ms
+        FROM course_alert_runs
+        <where><if test="from != null">created_at &gt;= #{from}</if></where>
+    </select>
+
+    <select id="notificationStats" resultType="map">
+        SELECT COUNT(*) AS sent, COALESCE(SUM(CASE WHEN read_at IS NOT NULL THEN 1 ELSE 0 END), 0) AS opened
+        FROM notifications
+        WHERE type = 'COURSE_ALERT'
+        <if test="from != null">AND created_at &gt;= #{from}</if>
+    </select>
+</mapper>

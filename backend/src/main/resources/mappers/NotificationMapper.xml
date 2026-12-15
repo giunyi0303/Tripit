@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tripit.notification.NotificationMapper">
+    <select id="findRecent" resultType="com.tripit.notification.NotificationItem">
+        SELECT n.id, n.type, n.title, n.body, n.product_id, h.alert_id, n.created_at, n.read_at
+        FROM notifications n
+        LEFT JOIN course_alert_hits h ON h.notification_id = n.id
+        WHERE n.member_id = #{memberId}
+        ORDER BY n.created_at DESC, n.id DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="countUnread" resultType="int">
+        SELECT COUNT(*) FROM notifications WHERE member_id = #{memberId} AND read_at IS NULL
+    </select>
+
+    <update id="markRead">
+        UPDATE notifications SET read_at = #{now}
+        WHERE id = #{id} AND member_id = #{memberId} AND read_at IS NULL
+    </update>
+
+    <update id="markAllRead">
+        UPDATE notifications SET read_at = #{now} WHERE member_id = #{memberId} AND read_at IS NULL
+    </update>
+</mapper>
