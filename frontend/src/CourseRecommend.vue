@@ -373,8 +373,16 @@ async function editCourse() {
     }, signal);
     const data = await response.json().catch(() => ({}));
     if (signal.aborted) return;
+    if (response.ok && data.action === 'STYLE') {
+      // 여행 스타일은 코스 하나가 아니라 추천 전체를 바꾼다
+      courseEdit.busy = false;
+      form.value = { ...form.value, travelStyle: data.travelStyle };
+      parseFeedback.value = data.message;
+      await recommend();
+      return;
+    }
     if (response.ok) {
-      shownIds[data.rank] = [...(shownIds[data.rank] ?? []), data.replacedProductId].slice(-100);
+      if (data.replacedProductId) shownIds[data.rank] = [...(shownIds[data.rank] ?? []), data.replacedProductId].slice(-100);
       result.value.courses = result.value.courses.map(course => course.rank === data.rank ? data.course : course);
       reasons.value[data.rank] = data.reason;
       delete saveStatus.value[data.rank];
@@ -840,7 +848,7 @@ onUnmounted(() => {
             <label for="course-edit-input">말로 코스 고치기</label>
             <div>
               <input id="course-edit-input" v-model="courseEdit.sentence" maxlength="200" autocomplete="off"
-                     :placeholder="`예: ${result.courses.length > 1 ? '2번 코스에서 ' : ''}숙소만 더 싼 걸로, 체험은 실내로`">
+                     :placeholder="`예: ${result.courses.length > 1 ? '2번 코스 ' : ''}숙소는 마음에 드는데 서핑은 싫어 / 남은 예산으로 체험 하나 더 / 이동 좀 줄여줘`">
               <button type="submit" :disabled="courseEdit.busy || !courseEdit.sentence.trim()">{{ courseEdit.busy ? '고치는 중…' : '고치기' }}</button>
             </div>
             <p v-if="courseEdit.message" role="status">{{ courseEdit.message }}</p>

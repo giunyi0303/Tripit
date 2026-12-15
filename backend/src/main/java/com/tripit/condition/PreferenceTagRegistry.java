@@ -31,7 +31,7 @@ public class PreferenceTagRegistry {
 
     /** 활동 이름 뒤에 붙는 말. "서핑 강습은", "요트 투어 같은 건" */
     private static final String ACTIVITY_SUFFIX = "^(?:\\s*(?:강습|체험|투어|클래스|수업|타기|하기))?"
-            + "\\s*(?:같은\\s*(?:건|거)|쪽은?|은|는|이|가|도|을|를)?\\s*(?:이제|좀|너무|진짜|정말)?\\s*";
+            + "\\s*(?:같은\\s*(?:건|거)|쪽은?|은|는|이|가|도|을|를)?\\s*(?:하기|타기|하는\\s*건|타는\\s*건)?\\s*(?:이제|좀|너무|진짜|정말)?\\s*";
     private static final Pattern ACTIVITY_DISLIKED = Pattern.compile(ACTIVITY_SUFFIX
             + "(?:싫|질렸|질려|지겨|지겹|별로|빼고|말고|제외|피하|피해|안\\s*(?:좋|땡|할래|하고|해도)|노노|패스|무서|못\\s*(?:해|타))");
     /** "서핑은 꼭 하고 싶어", "요트 투어는 무조건" */
@@ -160,6 +160,12 @@ public class PreferenceTagRegistry {
 
     /** @param liked 말만 한 활동. @param disliked 싫다고 한 활동. @param required 꼭 하고 싶다고 한 활동 */
     public record Activities(List<String> liked, List<String> disliked, List<String> required) {
+    }
+
+    /** 활동 이름과 키워드 전부 (긴 것부터) */
+    public List<String> activityWords() {
+        return activities.stream().flatMap(a -> java.util.stream.Stream.concat(java.util.stream.Stream.of(a.name()), a.keywords().stream()))
+                .distinct().sorted(java.util.Comparator.comparingInt(String::length).reversed()).toList();
     }
 
     public List<String> allActivities() {

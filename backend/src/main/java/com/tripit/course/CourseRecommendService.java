@@ -235,25 +235,18 @@ public class CourseRecommendService {
      */
     public CourseDto replaceItem(String requestId, int rank, long productId, Set<Long> excludedIds, Long memberId,
                                  Predicate<Product> allowed) {
-        RecommendSession session = store.findSession(requestId).orElseThrow(CourseRecommendService::resultNotFound);
+        EditContext ctx = editContext(requestId, rank, memberId);
+        RecommendSession session = ctx.session();
         RecommendResponse response = session.response();
-        CourseDto course = response.courses().stream().filter(c -> c.rank() == rank).findFirst()
-                .orElseThrow(CourseRecommendService::resultNotFound);
-        Set<Long> courseIds = course.items().stream().map(CourseItemDto::productId).collect(Collectors.toSet());
+        CourseDto course = ctx.course();
+        Set<Long> courseIds = ctx.courseIds();
+        SearchSpec spec = ctx.spec();
         if (!courseIds.contains(productId)) {
             throw new InvalidRequestException("코스에 없는 매물입니다.");
         }
         if (Long.valueOf(productId).equals(session.anchorProductId())) {
             throw new InvalidRequestException("코스의 중심 매물은 바꿀 수 없어요.");
         }
-
-        // 추천할 때 넓힌 조건까지 그대로 적용해야 지금 코스의 매물이 후보에 들어온다
-        SearchSpec spec = SearchSpec.from(session.conditions(), null, LocalDate.now(clock), excludedSellerId(memberId))
-                .withKeptProductIds(idsOf(session.anchorProductId()));
-        for (String relaxed : response.relaxed() == null ? List.<String>of() : response.relaxed()) {
-            spec = Relaxation.valueOf(relaxed).apply(spec);
-        }
-        spec = spec.withTrip(course.startDate(), course.endDate());
         List<Product> candidates = candidates(spec, course.region()).stream()
                 .filter(p -> courseIds.contains(p.getId()) || allowed.test(p))
                 .toList();
@@ -274,12 +267,100 @@ public class CourseRecommendService {
         ScheduleFiller.CourseFill fill = filler.fillAll(List.of(selected.course()), spec.preferences(), spec.travelStyle())
                 .fillOf(selected.course());
         CourseDto changed = toDto(rank, selected, travel, fill, verification.stats().failures() == 0);
-
-        List<CourseDto> courses = response.courses().stream().map(c -> c.rank() == rank ? changed : c).toList();
-        store.saveSession(new RecommendSession(requestId, session.conditions(), new RecommendResponse(requestId, courses,
-                response.fallback() || travel.failed() || fill.failed(), response.relaxed(), response.nextAction()),
-                session.anchorProductId()));
+        saveEdited(session, changed, travel.failed() || fill.failed());
         return changed;
+    }
+
+    /** 추천 결과 하나를 고칠 때 쓰는 것: 세션, 그 코스, 추천할 때와 같은 탐색 조건(넓힌 조건 포함, 코스 날짜로 좁힘) */
+    private record EditContext(RecommendSession session, CourseDto course, Set<Long> courseIds, SearchSpec spec) {
+    }
+
+    private EditContext editContext(String requestId, int rank, Long memberId) {
+        RecommendSession session = store.findSession(requestId).orElseThrow(CourseRecommendService::resultNotFound);
+        RecommendResponse response = session.response();
+        CourseDto course = response.courses().stream().filter(c -> c.rank() == rank).findFirst()
+                .orElseThrow(CourseRecommendService::resultNotFound);
+        Set<Long> courseIds = course.items().stream().map(CourseItemDto::productId).collect(Collectors.toSet());
+        // 추천할 때 넓힌 조건까지 그대로 적용해야 지금 코스의 매물이 후보에 들어온다
+        SearchSpec spec = SearchSpec.from(session.conditions(), null, LocalDate.now(clock), excludedSellerId(memberId))
+                .withKeptProductIds(idsOf(session.anchorProductId()));
+        for (String relaxed : response.relaxed() == null ? List.<String>of() : response.relaxed()) {
+            spec = Relaxation.valueOf(relaxed).apply(spec);
+        }
+        return new EditContext(session, course, courseIds, spec.withTrip(course.startDate(), course.endDate()));
+    }
+
+    private void saveEdited(RecommendSession session, CourseDto changed, boolean fallback) {
+        RecommendResponse response = session.response();
+        List<CourseDto> courses = response.courses().stream().map(c -> c.rank() == changed.rank() ? changed : c).toList();
+        store.saveSession(new RecommendSession(session.requestId(), session.conditions(), new RecommendResponse(
+                session.requestId(), courses, response.fallback() || fallback, response.relaxed(), response.nextAction()),
+                session.anchorProductId()));
+    }
+
+    /**
+     * 추천 코스에서 매물을 빼거나 하나 더한다. 남길 매물은 모두 그대로 담는다.
+     * 더할 때는 allowedNew를 만족하는 매물을 하나씩 넣어 보고(예산·시간·이동 제약은 엔진이 확인) 점수가 가장 높은 코스를 고른다.
+     *
+     * @param keep 그대로 둘 매물. 빼기면 뺄 매물을 뺀 나머지
+     * @param add true면 매물 하나를 더한다
+     * @return 고친 코스. 조건에 맞게 만들 수 없으면 REPLACEMENT_NOT_FOUND
+     */
+    public CourseDto recompose(String requestId, int rank, Set<Long> keep, boolean add, Predicate<Product> allowedNew,
+                               Long memberId) {
+        EditContext ctx = editContext(requestId, rank, memberId);
+        if (!ctx.courseIds().containsAll(keep) || keep.isEmpty()) {
+            throw new InvalidRequestException("코스에 남길 매물이 없어요.");
+        }
+        Long anchor = ctx.session().anchorProductId();
+        if (anchor != null && ctx.courseIds().contains(anchor) && !keep.contains(anchor)) {
+            throw new InvalidRequestException("코스의 중심 매물은 뺄 수 없어요.");
+        }
+        SearchSpec spec = ctx.spec();
+        CourseDto course = ctx.course();
+        List<Product> all = candidates(spec, course.region());
+        List<Product> kept = all.stream().filter(p -> keep.contains(p.getId())).toList();
+        if (kept.size() != keep.size()) {
+            throw new NotFoundException("COURSE_CHANGED", "코스의 매물이 바뀌었습니다. 다시 추천받아 주세요.");
+        }
+        List<List<Product>> tries = new ArrayList<>();
+        if (add) {
+            all.stream().filter(p -> !ctx.courseIds().contains(p.getId()) && allowedNew.test(p)).forEach(p -> {
+                List<Product> next = new ArrayList<>(kept);
+                next.add(p);
+                tries.add(next);
+            });
+        } else {
+            tries.add(kept);
+        }
+        CombinationEngine engine = engineFor(spec.pace(), spec.travelStyle());
+        List<CourseCandidate> found = new ArrayList<>();
+        for (List<Product> products : tries) {
+            List<Set<Long>> groups = new ArrayList<>(tagGroups(products, spec.requiredActivities()));
+            products.forEach(p -> groups.add(Set.of(p.getId())));
+            engine.search(new EngineInput(course.startDate(), course.endDate(), spec.budget(), products,
+                    !spec.preferences().isEmpty(), preferenceMatches(products, spec.preferences()), 10_000, LocalDate.now(clock),
+                    groups, spec.allNights(), tagGroups(products, spec.preferences()))).courses().stream()
+                    .filter(c -> c.products().size() == products.size())
+                    .findFirst().ifPresent(found::add);
+        }
+        found.sort(Comparator.comparingDouble(CourseCandidate::score).reversed());
+        TravelTimeVerifier.Verification verification = verifier.select(found, 1);
+        if (verification.selected().isEmpty()) {
+            throw new NotFoundException("REPLACEMENT_NOT_FOUND", "조건에 맞게 코스를 고칠 수 없어요.");
+        }
+        CourseSelector.Selected selected = verification.selected().get(0);
+        TravelTimeVerifier.CourseTravel travel = verification.travelOf(selected.course());
+        ScheduleFiller.CourseFill fill = filler.fillAll(List.of(selected.course()), spec.preferences(), spec.travelStyle())
+                .fillOf(selected.course());
+        CourseDto changed = toDto(rank, selected, travel, fill, verification.stats().failures() == 0);
+        saveEdited(ctx.session(), changed, travel.failed() || fill.failed());
+        return changed;
+    }
+
+    /** 코스의 예산. 정하지 않았으면 null */
+    public Integer budgetOf(String requestId) {
+        return store.findSession(requestId).map(s -> s.conditions().budget()).orElse(null);
     }
 
     /**

@@ -35,6 +35,39 @@ class CourseEditParserTest {
     }
 
     @Test
+    void 빼기_더하기_가깝게_스타일을_구분한다() {
+        CourseEdit remove = parser.parse("서핑은 빼줘");
+        assertThat(remove.action()).isEqualTo(CourseEdit.Action.REMOVE);
+        assertThat(remove.unwanted()).containsExactly("서핑");
+
+        // "빼고 다른 걸로"는 빼기가 아니라 바꾸기
+        assertThat(parser.parse("서핑 빼고 다른 걸로").action()).isEqualTo(CourseEdit.Action.REPLACE);
+
+        CourseEdit add = parser.parse("그럼 남은 예산으로 카페 체험 하나 더 넣을 수 있어?");
+        assertThat(add.action()).isEqualTo(CourseEdit.Action.ADD);
+        assertThat(add.target()).isEqualTo(ProductType.EXPERIENCE);
+        assertThat(add.wanted()).containsExactly("카페");
+
+        assertThat(parser.parse("이동 좀 줄여줘").action()).isEqualTo(CourseEdit.Action.CLOSER);
+        assertThat(parser.parse("동선이 너무 멀어").action()).isEqualTo(CourseEdit.Action.CLOSER);
+
+        CourseEdit style = parser.parse("휴양 스타일로 바꿔줘");
+        assertThat(style.action()).isEqualTo(CourseEdit.Action.STYLE);
+        assertThat(style.travelStyle()).isEqualTo("REST");
+    }
+
+    @Test
+    void 마음에_든다고_한_유형은_고칠_대상이_아니다() {
+        CourseEdit edit = parser.parse("2번 코스 숙소는 마음에 드는데 서핑은 하기 싫어. 다른 걸로 바꿔줘");
+
+        assertThat(edit.rank()).isEqualTo(2);
+        assertThat(edit.locked()).containsExactly(ProductType.STAY);
+        assertThat(edit.target()).isNull();
+        assertThat(edit.unwanted()).containsExactly("서핑");
+        assertThat(edit.action()).isEqualTo(CourseEdit.Action.REPLACE);
+    }
+
+    @Test
     void 무엇을_바꿀지_없으면_알아듣지_못한_것이다() {
         assertThat(parser.parse("고마워").understood()).isFalse();
         assertThat(parser.parse("2번 코스 좋네").understood()).isFalse();
