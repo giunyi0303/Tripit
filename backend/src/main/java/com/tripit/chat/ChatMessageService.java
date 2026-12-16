@@ -5,6 +5,7 @@ import java.util.List;
 import com.tripit.member.MemberLoginInfo;
 import com.tripit.member.MemberMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +19,7 @@ public class ChatMessageService {
 
     private final MemberMapper memberMapper;
     private final ChatMessageMapper chatMessageMapper;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional(readOnly = true)
     public List<ChatMessageResponse> getMessages(long roomId, String loginId) {
@@ -48,7 +50,12 @@ public class ChatMessageService {
             );
         }
 
-        chatMessageMapper.insertMessage(roomId, senderId, message);
+        String recipientLoginId = chatMessageMapper.findRecipientLoginId(roomId, senderId);
+
+        int inserted = chatMessageMapper.insertMessage(roomId, senderId, message);
+        if (inserted == 1 && recipientLoginId != null) {
+            eventPublisher.publishEvent(new ChatMessageStoredEvent(recipientLoginId, roomId));
+        }
     }
 
     private long requireParticipant(long roomId, String loginId) {

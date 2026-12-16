@@ -47,4 +47,15 @@
         ORDER BY recent.id ASC
     </select>
 
+    <select id="findRecipientLoginId" resultType="string">
+        SELECT recipient.login_id
+        FROM chat_rooms room
+        JOIN members recipient
+        ON recipient.id = CASE
+        WHEN room.buyer_id = #{senderId} THEN room.seller_id
+        WHEN room.seller_id = #{senderId} THEN room.buyer_id
+        END
+        WHERE room.id = #{roomId}
+    </select>
+
 </mapper>

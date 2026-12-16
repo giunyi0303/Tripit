@@ -26,4 +26,9 @@ public interface ChatMessageMapper {
             @Param("roomId") long roomId,
             @Param("memberId") long memberId
     );
+    // 보낸 사람이 방에 있는 지 확인후 -> 회원 ID를 반환
+    String findRecipientLoginId(
+            @Param("roomId") long roomId,
+            @Param("senderId") long senderId
+    );
 }

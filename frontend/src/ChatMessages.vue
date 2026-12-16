@@ -1,10 +1,12 @@
 <script setup>
-import { nextTick, onMounted, onUnmounted, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { sessionPost } from './security.js';
 
 const props = defineProps({
   roomId: { type: String, required: true },
   room: { type: Object, default: null },
+  chatEvent: Object,
+  socketVersion: Number,
 });
 
 const emit = defineEmits(['messages-updated']);
@@ -18,9 +20,18 @@ const lifetime = new AbortController();
 const endpoint = `/api/chat/rooms/${props.roomId}/messages`;
 const clock = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',
-  dateStyle: 'short',
   timeStyle: 'short',
 });
+
+const dateClock = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul', dateStyle: 'long',
+});
+function messageDate(message) {
+  return message?.createdAt ? dateClock.format(new Date(message.createdAt)) : '';
+}
+
+const partnerName = computed(() => props.room?.otherMemberNickname || '');
+const partnerInitial = computed(() => Array.from(partnerName.value)[0] || '');
 
 function unavailable(response) {
   if (response.status === 401) status.value = 'login';
@@ -30,21 +41,25 @@ function unavailable(response) {
   return true;
 }
 
+let messageRequest = 0;
 async function loadMessages() {
-  status.value = 'loading';
+  const request = ++messageRequest;
+  if (status.value !== 'ready') status.value = 'loading';
   try {
     const response = await fetch(endpoint, { cache: 'no-store', signal: lifetime.signal });
-    if (lifetime.signal.aborted || unavailable(response)) return;
+    if (lifetime.signal.aborted || request !== messageRequest || unavailable(response)) return;
     if (!response.ok) throw new Error('Message lookup failed');
 
     const result = await response.json();
-    if (lifetime.signal.aborted) return;
+    if (lifetime.signal.aborted || request !== messageRequest) return;
     messages.value = result;
     status.value = 'ready';
     await nextTick();
     if (timeline.value) timeline.value.scrollTop = timeline.value.scrollHeight;
   } catch {
-    if (!lifetime.signal.aborted) status.value = 'error';
+    if (!lifetime.signal.aborted && request === messageRequest && status.value !== 'ready') {
+      status.value = 'error';
+    }
   }
 }
 
@@ -74,15 +89,21 @@ async function sendMessage() {
 }
 
 onMounted(loadMessages);
+watch([() => props.chatEvent, () => props.socketVersion], ([event, version], [, previousVersion]) => {
+  if (version !== previousVersion || event?.roomId === props.roomId) void loadMessages();
+});
 onUnmounted(() => lifetime.abort());
 </script>
 
 <template>
   <section class="market-chat-room market-chat-room-active" aria-label="채팅방">
     <header class="market-room-heading">
-      <div>
-        <h2>{{ room?.sellerNickname || '대화' }}</h2>
-        <p>채팅방 #{{ roomId }}</p>
+      <div class="room-identity">
+        <span v-if="partnerInitial" class="chat-avatar" aria-hidden="true">{{ partnerInitial }}</span>
+        <div>
+          <h2>{{ partnerName || '대화' }}</h2>
+          <p v-if="room?.title">{{ room.title }}</p>
+        </div>
       </div>
       <div class="room-actions">
         <a v-if="room" :href="`#/products/${room.productId}`">상품 상세</a>
@@ -105,11 +126,25 @@ onUnmounted(() => lifetime.abort());
     <div v-else ref="timeline" class="message-timeline">
       <p v-if="messages.length === 0" class="empty-timeline">아직 메시지가 없어요.</p>
       <ul v-else aria-label="메시지 목록">
-        <li v-for="message in messages" :key="message.id" :class="{ mine: message.mine }">
-          <span class="message-owner">{{ message.mine ? '나' : '상대방' }}</span>
-          <p>{{ message.body }}</p>
-          <time v-if="message.createdAt" :datetime="message.createdAt">{{ clock.format(new Date(message.createdAt)) }}</time>
-        </li>
+        <template v-for="(message, index) in messages" :key="message.id">
+          <li v-if="messageDate(message) && messageDate(message) !== messageDate(messages[index - 1])"
+              class="message-date">{{ messageDate(message) }}</li>
+          <li class="chat-message" :class="{ mine: message.mine }">
+            <span v-if="!message.mine && partnerInitial" class="chat-avatar message-avatar" aria-hidden="true">
+              {{ partnerInitial }}
+            </span>
+            <div class="message-content">
+              <span v-if="!message.mine && partnerName" class="message-owner">{{ partnerName }}</span>
+              <div class="message-line">
+                <p>{{ message.body }}</p>
+                <time v-if="message.createdAt" :datetime="message.createdAt"
+                      :title="new Date(message.createdAt).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })">
+                  {{ clock.format(new Date(message.createdAt)) }}
+                </time>
+              </div>
+            </div>
+          </li>
+        </template>
       </ul>
     </div>
 
@@ -117,7 +152,7 @@ onUnmounted(() => lifetime.abort());
       <p v-if="sendError" class="signup-error" role="alert">{{ sendError }}</p>
       <form class="market-composer" @submit.prevent="sendMessage">
         <input v-model="draft" type="text" aria-label="메시지" placeholder="메시지를 입력하세요"
-               maxlength="1000" :disabled="sending">
+               maxlength="1000" :readonly="sending">
         <button type="submit" :disabled="sending || !draft.trim()">{{ sending ? '보내는 중…' : '보내기' }}</button>
       </form>
     </div>
@@ -125,15 +160,67 @@ onUnmounted(() => lifetime.abort());
 </template>
 
 <style scoped>
-.room-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.room-identity, .room-actions { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.room-identity h2 { font-size: 18px; }
+.room-identity p { overflow-wrap: anywhere; }
+.room-actions { flex-wrap: wrap; justify-content: flex-end; }
 .room-actions button { margin: 0; font-size: 13px; }
-.message-timeline { min-height: 280px; max-height: 440px; overflow-y: auto; padding: 18px; }
-.message-timeline ul { display: grid; gap: 14px; list-style: none; padding: 0; margin: 0; }
-.message-timeline li { justify-self: start; max-width: 85%; min-width: 0; }
-.message-timeline li.mine { justify-self: end; text-align: right; }
-.message-timeline li p { margin: 4px 0; padding: 10px 12px; border: 1px solid #eee3da; border-radius: 12px; background: white; color: #19283a; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
-.message-timeline li.mine p { border-color: #f4decf; background: #fff0e5; }
-.message-owner, .message-timeline time { color: #526071; font-size: 12px; }
+.chat-avatar {
+  display: grid;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: 50%;
+  background: #f9e5d7;
+  color: #923919;
+  font-weight: 700;
+}
+.message-avatar { flex-basis: 32px; width: 32px; height: 32px; font-size: 13px; }
+.message-timeline {
+  height: clamp(280px, 50vh, 540px);
+  overflow-y: auto;
+  padding: 20px;
+}
+.message-timeline ul { display: grid; gap: 16px; list-style: none; padding: 0; margin: 0; }
+.message-date {
+  justify-self: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #eee8e2;
+  color: #526071;
+  font-size: 12px;
+}
+.chat-message { display: flex; align-items: flex-start; gap: 8px; justify-self: start; max-width: 90%; min-width: 0; }
+.chat-message.mine { justify-self: end; }
+.message-content { min-width: 0; }
+.message-line { display: flex; align-items: flex-end; gap: 6px; }
+.mine .message-line { flex-direction: row-reverse; }
+.message-line p {
+  min-width: 0;
+  margin: 0;
+  padding: 9px 13px;
+  border: 1px solid #eee3da;
+  border-radius: 4px 15px 15px;
+  background: white;
+  color: #19283a;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mine .message-line p {
+  border-color: #f0d4c2;
+  border-radius: 15px 4px 15px 15px;
+  background: #fce7d9;
+}
+.message-owner { display: block; margin-bottom: 4px; color: #243346; font-size: 13px; font-weight: 700; }
+.message-line time { flex-shrink: 0; color: #526071; font-size: 11px; white-space: nowrap; }
 .empty-timeline { text-align: center; margin: 85px 0 0; }
 .composer-panel > p { margin: 0; padding: 10px 14px; }
+.market-composer input { border-radius: 20px; padding-inline: 14px; }
+.market-composer button { border-radius: 20px; }
+@media (max-width: 600px) {
+  .message-timeline { padding: 14px 12px; }
+  .chat-message { max-width: 95%; }
+  .room-actions { gap: 6px; }
+}
 </style>
