@@ -2,6 +2,8 @@ package com.tripit.eval;
 
 import com.tripit.ai.llm.FaultInjectingLlmClient;
 import com.tripit.ai.llm.LlmClient;
+import com.tripit.ai.llm.LlmResponse;
+import com.tripit.ai.reason.CourseFacts;
 import com.tripit.ai.llm.LlmProperties;
 import com.tripit.ai.log.AiCallLog;
 import com.tripit.ai.log.AiCallLogger;
@@ -118,6 +120,95 @@ public class FlowEvaluator {
                     response == null ? List.of() : response.courses(), reasons));
         }
         return new Report(failureRate, outcomes, List.copyOf(reasonLogs));
+    }
+
+    /**
+     * 추천 이유만 잰다. 문장 변환은 건너뛰고 정답 조건으로 바로 추천하므로 LLM은 이유를 만들 때만 부른다(코스마다 한 번).
+     * 선호가 있는 문장을 먼저 쓴다. 대조에 걸린 문장은 LLM이 쓴 원문과 코스 값을 함께 적어 사람이 맞게 걸렀는지 본다.
+     *
+     * @param limit 코스가 나온 문장을 이만큼만 쓴다
+     */
+    public String runReasons(int limit, List<EvalCase> cases) {
+        // 템플릿으로 바뀐 문장도 원문을 보려고 LLM 답을 사용자 메시지(코스 데이터)별로 모은다
+        java.util.Map<String, String> answers = new java.util.concurrent.ConcurrentHashMap<>();
+        LlmClient capturing = request -> {
+            LlmResponse response = llmClient.complete(request);
+            answers.put(request.userMessage(), response.content());
+            return response;
+        };
+        List<AiCallLog> logs = Collections.synchronizedList(new ArrayList<>());
+        ReasonService reasonService = new ReasonService(capturing, prompts, factChecker, recommendStore,
+                new CaffeineCacheStore<>(Duration.ofMinutes(10), 1000), new AiCallLogger(logs::add), regions,
+                preferenceTags, objectMapper, executor, reasonProps, clock);
+        List<EvalCase> ordered = new ArrayList<>(cases.stream().filter(c -> !c.expected().preferences().isEmpty()).toList());
+        cases.stream().filter(c -> c.expected().preferences().isEmpty()).forEach(ordered::add);
+
+        int used = 0;
+        int total = 0;
+        int failed = 0;
+        int onlyNew = 0;
+        int withUnmatched = 0;
+        java.util.Map<String, Integer> kinds = new java.util.TreeMap<>();
+        StringBuilder detail = new StringBuilder();
+        StringBuilder passedText = new StringBuilder();
+        for (EvalCase c : ordered) {
+            if (used >= limit) {
+                break;
+            }
+            RecommendResponse response = recommend(c, c.expected());
+            if (response == null) {
+                continue;
+            }
+            used++;
+            reasonService.reasons(response.requestId(), null);
+            CourseConditions conditions = recommendService.findSession(response.requestId()).orElseThrow().conditions();
+            for (CourseDto course : response.courses()) {
+                CourseFacts facts = CourseFacts.of(conditions, course, regions, preferenceTags);
+                String raw = answers.get(objectMapper.writeValueAsString(facts));
+                if (raw == null) {
+                    continue;
+                }
+                total++;
+                withUnmatched += facts.unmatchedPreferences().isEmpty() ? 0 : 1;
+                String text = readReason(raw);
+                if (text == null) {
+                    failed++;
+                    kinds.merge("JSON 아님", 1, Integer::sum);
+                    continue;
+                }
+                ReasonFactChecker.Result result = factChecker.check(text, facts);
+                if (result.passed()) {
+                    // 통과한 문장도 남겨 사람이 놓친 것이 없는지 읽는다
+                    passedText.append(String.format("  「%s」%n    ← 총액 %,d원, 인원 %d, 코스에 없는 선호 %s%n", text,
+                            facts.totalPrice(), facts.people(), facts.unmatchedPreferences()));
+                    continue;
+                }
+                failed++;
+                result.formatErrors().forEach(e -> kinds.merge("형식", 1, Integer::sum));
+                result.mismatches().forEach(m -> kinds.merge(m.replaceAll("\\s.*", ""), 1, Integer::sum));
+                boolean newOnly = result.formatErrors().isEmpty() && result.mismatches().stream().allMatch(m ->
+                        m.startsWith("총액 ") || m.startsWith("1인당 금액 ") || m.startsWith("코스에 없는 선호 "));
+                onlyNew += newOnly ? 1 : 0;
+                detail.append(String.format("  %s%s%n    「%s」%n    ← 총액 %,d원, 인원 %d, 선호 %s, 코스에 없는 선호 %s%n",
+                        newOnly ? "[새 규칙] " : "", result.summary(), text, facts.totalPrice(), facts.people(),
+                        facts.preferences(), facts.unmatchedPreferences()));
+            }
+        }
+        return String.format("== 추천 이유 대조: %d문장, 이유 %d개 (코스에 없는 선호가 있는 코스 %d개)%n", used, total, withUnmatched)
+                + String.format("걸림 %d개 (%.1f%%), 그중 새 규칙(총액·1인당 자리, 없는 선호)으로만 걸린 것 %d개%n",
+                        failed, total == 0 ? 0 : 100.0 * failed / total, onlyNew)
+                + "걸린 항목별: " + kinds + System.lineSeparator() + detail
+                + "통과한 문장:" + System.lineSeparator() + passedText;
+    }
+
+    private String readReason(String content) {
+        try {
+            tools.jackson.databind.JsonNode node = objectMapper.readTree(com.tripit.ai.llm.LlmJson.extractObject(content));
+            tools.jackson.databind.JsonNode reason = node.get("reason");
+            return reason != null && reason.isString() ? reason.asString("") : null;
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /** 필수 조건이 비었거나 코스가 없으면 null. */

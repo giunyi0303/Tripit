@@ -151,6 +151,9 @@ public class EvalRunner implements ApplicationRunner {
         if (targets.contains("preference")) {
             out.append(preferenceEvaluator.run(scenarios, SEED, regions).toTable()).append('\n');
         }
+        if (targets.contains("reason")) {
+            out.append(flowEvaluator.runReasons(scenarios, cases)).append('\n');
+        }
         if (targets.contains("flow")) {
             out.append(flowEvaluator.run(0, SEED, cases).toTable()).append('\n');
             out.append(flowEvaluator.run(FAILURE_RATE, SEED, cases).toTable()).append('\n');
