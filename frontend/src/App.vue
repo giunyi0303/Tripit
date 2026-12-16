@@ -96,7 +96,9 @@ function signedIn(loginId) {
   signedInAs.value = loginId;
   nickname.value = '';
   authFeedback.value = '';
-  window.location.hash = loginProductId.value ? `#/products/${loginProductId.value}` : '#/';
+  if (loginProductId.value) window.location.hash = `#/products/${loginProductId.value}`;
+  else if (loginRoomId.value) window.location.hash = `#/chat/${loginRoomId.value}`;
+  else window.location.hash = '#/';
   void loadSession();
 }
 
@@ -121,6 +123,7 @@ async function logout() {
 const currentHash = ref(window.location.hash);
 const publicProductId = computed(() => currentHash.value.match(/^#\/products\/([1-9][0-9]*)$/)?.[1]);
 const loginProductId = computed(() => currentHash.value.match(/^#\/login\?product=([1-9][0-9]*)$/)?.[1]);
+const loginRoomId = computed(() => currentHash.value.match(/^#\/login\?room=([1-9][0-9]*)$/)?.[1]);
 const chatRoomId = computed(() => currentHash.value.match(/^#\/chat\/([1-9][0-9]*)$/)?.[1]);
 const currentRoom = computed(() => {
   const room = openedRoom.value;
@@ -159,7 +162,7 @@ onUnmounted(() => {
   <SellListing v-if="currentHash === sellHash" />
   <PostBoard v-else-if="currentHash === boardHash" />
   <MemberSignup v-else-if="currentHash === signupHash" />
-  <MemberLogin v-else-if="currentHash === loginHash || loginProductId" @signed-in="signedIn" />
+  <MemberLogin v-else-if="currentHash === loginHash || loginProductId || loginRoomId" @signed-in="signedIn" />
   <main v-else-if="salesPage || currentHash === profileHash || currentHash === passwordHash || currentHash === withdrawalHash" class="container account-page">
     <h1>마이페이지</h1>
     <p v-if="checkingSession" role="status">로그인 상태를 확인 중이에요.</p>
@@ -183,7 +186,8 @@ onUnmounted(() => {
   <CourseRecommend v-else-if="currentHash === '#/courses'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
   <SavedCourses v-else-if="currentHash === '#/courses/saved'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
   <PreviewTab v-else-if="chatRoomId || ['#/courses', '#/courses/saved', '#/chat', '#/trades'].includes(currentHash)"
-              :key="currentHash" :route="chatRoomId ? '#/chat' : currentHash" :room="currentRoom" />
+              :key="currentHash" :route="chatRoomId ? '#/chat' : currentHash" :room="currentRoom"
+              :room-id="chatRoomId" />
   <ProductDetail v-else-if="publicProductId" :key="publicProductId" :product-id="publicProductId"
                  :signed-in="Boolean(signedInAs)" :checking-session="checkingSession"
                  @chat-opened="openChatRoom" />

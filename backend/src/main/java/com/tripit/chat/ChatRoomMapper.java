@@ -3,6 +3,8 @@ package com.tripit.chat;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.util.List;
+
 @Mapper
 public interface ChatRoomMapper {
 
@@ -26,4 +28,9 @@ public interface ChatRoomMapper {
     );
     // 파냄 중인 상품의 판매자 ID를 먼저 조화
     Long findAvailableSellerIdByProductId(@Param("productId") long productId);
+
+    // 로그인 한 회원이 채팅으로 들어갈떄 내역을 볼수 있게
+    List<ChatRoomSummaryResponse> findRoomsByMemberId(
+            @Param("memberId") long memberId
+    );
 }

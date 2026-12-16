@@ -1,8 +1,10 @@
 package com.tripit.chat;
 
 import java.security.Principal;
+import java.util.List;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -19,5 +21,10 @@ public class ChatRoomController {
             Principal principal
     ) {
         return chatRoomService.openRoom(productId, principal.getName());
+    }
+
+    @GetMapping("/api/chat/rooms")
+    public List<ChatRoomSummaryResponse> getMyRooms(Principal principal) {
+        return chatRoomService.getMyRooms(principal.getName());
     }
 }
