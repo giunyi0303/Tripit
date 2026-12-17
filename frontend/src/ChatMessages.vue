@@ -9,7 +9,7 @@ const props = defineProps({
   socketVersion: Number,
 });
 
-const emit = defineEmits(['messages-updated']);
+const emit = defineEmits(['messages-updated', 'messages-read']);
 const messages = ref([]);
 const status = ref('loading');
 const sending = ref(false);
@@ -41,6 +41,25 @@ function unavailable(response) {
   return true;
 }
 
+let lastReadMessageId = 0;
+async function markMessagesRead(loadedMessages) {
+  const lastIncoming = loadedMessages.findLast(message => !message.mine);
+  if (!lastIncoming || lastIncoming.id <= lastReadMessageId || lifetime.signal.aborted) return;
+
+  try {
+    const response = await sessionPost(
+      `${endpoint}/read?throughMessageId=${encodeURIComponent(lastIncoming.id)}`,
+      { signal: lifetime.signal },
+    );
+    if (response.status === 204 && !lifetime.signal.aborted) {
+      lastReadMessageId = Math.max(lastReadMessageId, lastIncoming.id);
+      emit('messages-read');
+    }
+  } catch {
+    // A later message reload can retry the read update.
+  }
+}
+
 let messageRequest = 0;
 async function loadMessages() {
   const request = ++messageRequest;
@@ -56,6 +75,7 @@ async function loadMessages() {
     status.value = 'ready';
     await nextTick();
     if (timeline.value) timeline.value.scrollTop = timeline.value.scrollHeight;
+    if (request === messageRequest) void markMessagesRead(result);
   } catch {
     if (!lifetime.signal.aborted && request === messageRequest && status.value !== 'ready') {
       status.value = 'error';

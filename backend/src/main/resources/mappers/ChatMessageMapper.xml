@@ -58,4 +58,13 @@
         WHERE room.id = #{roomId}
     </select>
 
+    <update id="markIncomingMessagesRead">
+        UPDATE chat_messages
+        SET read_at = UTC_TIMESTAMP(6)
+        WHERE room_id = #{roomId}
+          AND sender_id &lt;&gt; #{memberId}
+          AND id &lt;= #{throughMessageId}
+          AND read_at IS NULL
+    </update>
+
 </mapper>

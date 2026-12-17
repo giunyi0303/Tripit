@@ -76,4 +76,17 @@ public class ChatMessageService {
 
         return memberId;
     }
+
+    @Transactional
+    public void markMessagesRead(long roomId, String loginId, long throughMessageId) {
+        long memberId = requireParticipant(roomId, loginId);
+
+        if (throughMessageId <= 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "메시지 ID는 1 이상이어야 합니다."
+            );
+        }
+
+        chatMessageMapper.markIncomingMessagesRead(roomId, memberId, throughMessageId);
+    }
 }

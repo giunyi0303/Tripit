@@ -58,18 +58,13 @@ const checkingSession = ref(true);
 let sessionRequest;
 
 const chatEvent = ref(null);
-const notifiedRoomIds = ref([]);
-const notificationRoomNames = ref({});
-const chatNotifications = computed(() => notifiedRoomIds.value.map(roomId => ({
-  roomId,
-  nickname: notificationRoomNames.value[roomId],
-})));
+const chatNotifications = ref([]);
+let refreshChatNotifications;
 const socketVersion = ref(0);
 
 watch(signedInAs, (loginId, _previous, onCleanup) => {
   chatEvent.value = null;
-  notifiedRoomIds.value = [];
-  notificationRoomNames.value = {};
+  chatNotifications.value = [];
   if (!loginId) return;
 
   let socket;
@@ -78,7 +73,9 @@ watch(signedInAs, (loginId, _previous, onCleanup) => {
   let stopped = false;
   const lifetime = new AbortController();
 
-  async function loadNotificationNames() {
+  let notificationRequest = 0;
+  async function loadNotifications() {
+    const request = ++notificationRequest;
     try {
       const response = await fetch('/api/chat/rooms', {
         cache: 'no-store',
@@ -86,15 +83,17 @@ watch(signedInAs, (loginId, _previous, onCleanup) => {
       });
       if (!response.ok) return;
       const rooms = await response.json();
-      if (stopped || !Array.isArray(rooms)) return;
-      notificationRoomNames.value = {
-        ...notificationRoomNames.value,
-        ...Object.fromEntries(rooms.map(room => [String(room.roomId), room.otherMemberNickname])),
-      };
+      if (stopped || request !== notificationRequest || !Array.isArray(rooms)) return;
+      chatNotifications.value = rooms
+        .filter(room => room.unreadCount > 0)
+        .map(room => ({ roomId: String(room.roomId), nickname: room.otherMemberNickname }));
     } catch {
-      // The notification remains usable even if the room list is unavailable.
+      // Keep the last successful list until the next refresh.
     }
   }
+
+  refreshChatNotifications = loadNotifications;
+  void loadNotifications();
   const url = new URL('/ws', window.location.href);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
 
@@ -104,6 +103,7 @@ watch(signedInAs, (loginId, _previous, onCleanup) => {
       if (stopped) return;
       retryDelay = 1000;
       socketVersion.value += 1;
+      void loadNotifications();
     });
     socket.addEventListener('message', ({ data }) => {
       if (stopped || typeof data !== 'string') return;
@@ -119,10 +119,7 @@ watch(signedInAs, (loginId, _previous, onCleanup) => {
       if (!/^[1-9][0-9]*$/.test(roomId)) return;
 
       chatEvent.value = { roomId };
-      if (roomId !== chatRoomId.value) {
-        notifiedRoomIds.value = [roomId, ...notifiedRoomIds.value.filter(id => id !== roomId)];
-        if (!notificationRoomNames.value[roomId]) void loadNotificationNames();
-      }
+      void loadNotifications();
     });
     socket.addEventListener('close', () => {
       if (stopped) return;
@@ -133,6 +130,7 @@ watch(signedInAs, (loginId, _previous, onCleanup) => {
 
   onCleanup(() => {
     stopped = true;
+    refreshChatNotifications = undefined;
     lifetime.abort();
     window.clearTimeout(reconnectTimer);
     socket?.close();
@@ -214,9 +212,9 @@ const currentRoom = computed(() => {
   return room && room.id === chatRoomId.value && room.loginId === signedInAs.value ? room : null;
 });
 
-watch(chatRoomId, (roomId) => {
-  notifiedRoomIds.value = notifiedRoomIds.value.filter(id => id !== roomId);
-});
+function refreshAfterRead() {
+  void refreshChatNotifications?.();
+}
 
 function openChatRoom(room) {
   openedRoom.value = { ...room, loginId: signedInAs.value };
@@ -276,7 +274,8 @@ onUnmounted(() => {
   <SavedCourses v-else-if="currentHash === '#/courses/saved'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
   <PreviewTab v-else-if="chatRoomId || ['#/courses', '#/courses/saved', '#/chat', '#/trades'].includes(currentHash)"
               :key="`${signedInAs}:${currentHash}`" :route="chatRoomId ? '#/chat' : currentHash" :room="currentRoom"
-              :room-id="chatRoomId" :chat-event="chatEvent" :socket-version="socketVersion" />
+              :room-id="chatRoomId" :chat-event="chatEvent" :socket-version="socketVersion"
+              @messages-read="refreshAfterRead" />
   <ProductDetail v-else-if="publicProductId" :key="publicProductId" :product-id="publicProductId"
                  :signed-in="Boolean(signedInAs)" :checking-session="checkingSession"
                  @chat-opened="openChatRoom" />

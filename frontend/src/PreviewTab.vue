@@ -10,6 +10,7 @@ const props = defineProps({
   chatEvent: Object,
   socketVersion: Number,
 });
+const emit = defineEmits(['messages-read']);
 const courses = computed(() => props.route.startsWith('#/courses'));
 const saved = computed(() => props.route === '#/courses/saved');
 
@@ -32,6 +33,11 @@ const selectedRoom = computed(() => {
 });
 
 let roomRequest = 0;
+function refreshAfterRead() {
+  void loadRooms();
+  emit('messages-read');
+}
+
 async function loadRooms() {
   const request = ++roomRequest;
   try {
@@ -123,7 +129,8 @@ onUnmounted(() => lifetime.abort());
         </ul>
       </aside>
       <ChatMessages v-if="roomId" :room-id="roomId" :room="selectedRoom"
-                    :chat-event="chatEvent" :socket-version="socketVersion" @messages-updated="loadRooms" />
+                    :chat-event="chatEvent" :socket-version="socketVersion" @messages-updated="loadRooms"
+                    @messages-read="refreshAfterRead" />
       <section v-else class="market-empty">
         <h2>대화를 선택해 주세요</h2>
       </section>
