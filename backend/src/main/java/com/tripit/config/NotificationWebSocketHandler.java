@@ -67,6 +67,14 @@ public class NotificationWebSocketHandler extends TextWebSocketHandler {
     }
 
     public void sendChatMessageEvent(String recipientLoginId, long roomId) {
+        sendChatEvent(recipientLoginId, roomId, "CHAT_MESSAGE");
+    }
+
+    public void sendChatReadEvent(String senderLoginId, long roomId) {
+        sendChatEvent(senderLoginId, roomId, "CHAT_READ");
+    }
+
+    private void sendChatEvent(String recipientLoginId, long roomId, String eventType) {
         ConcurrentMap<String, WebSocketSession> sessions =
                 sessionsByLoginId.get(recipientLoginId);
         if (sessions == null) {
@@ -74,7 +82,7 @@ public class NotificationWebSocketHandler extends TextWebSocketHandler {
         }
 
         TextMessage event = new TextMessage(
-                "{\"type\":\"CHAT_MESSAGE\",\"roomId\":\"" + roomId + "\"}"
+                "{\"type\":\"" + eventType + "\",\"roomId\":\"" + roomId + "\"}"
         );
 
         for (WebSocketSession session : sessions.values()) {

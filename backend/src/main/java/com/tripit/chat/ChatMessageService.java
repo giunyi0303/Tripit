@@ -87,6 +87,14 @@ public class ChatMessageService {
             );
         }
 
-        chatMessageMapper.markIncomingMessagesRead(roomId, memberId, throughMessageId);
+        int updated = chatMessageMapper.markIncomingMessagesRead(roomId, memberId, throughMessageId);
+        if (updated == 0) {
+            return;
+        }
+
+        String senderLoginId = chatMessageMapper.findRecipientLoginId(roomId, memberId);
+        if (senderLoginId != null) {
+            eventPublisher.publishEvent(new ChatMessagesReadEvent(senderLoginId, roomId));
+        }
     }
 }

@@ -36,9 +36,10 @@
         recent.created_at,
         '%Y-%m-%dT%H:%i:%s.%fZ'
         ) AS created_at,
+        DATE_FORMAT(recent.read_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS read_at,
         (recent.sender_id = #{memberId}) AS mine
         FROM (
-        SELECT id, sender_id, body, created_at
+        SELECT id, sender_id, body, created_at, read_at
         FROM chat_messages
         WHERE room_id = #{roomId}
         ORDER BY id DESC

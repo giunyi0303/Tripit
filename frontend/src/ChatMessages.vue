@@ -157,10 +157,14 @@ onUnmounted(() => lifetime.abort());
               <span v-if="!message.mine && partnerName" class="message-owner">{{ partnerName }}</span>
               <div class="message-line">
                 <p>{{ message.body }}</p>
-                <time v-if="message.createdAt" :datetime="message.createdAt"
-                      :title="new Date(message.createdAt).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })">
-                  {{ clock.format(new Date(message.createdAt)) }}
-                </time>
+                <div class="message-meta">
+                  <span v-if="message.mine && message.readAt == null" class="message-unread"
+                        aria-label="상대방이 아직 읽지 않음">1</span>
+                  <time v-if="message.createdAt" :datetime="message.createdAt"
+                        :title="messageDate(message)">
+                    {{ clock.format(new Date(message.createdAt)) }}
+                  </time>
+                </div>
               </div>
             </div>
           </li>
@@ -233,7 +237,10 @@ onUnmounted(() => lifetime.abort());
   background: #fce7d9;
 }
 .message-owner { display: block; margin-bottom: 4px; color: #243346; font-size: 13px; font-weight: 700; }
-.message-line time { flex-shrink: 0; color: #526071; font-size: 11px; white-space: nowrap; }
+.message-meta { display: grid; flex-shrink: 0; gap: 2px; }
+.mine .message-meta { justify-items: end; }
+.message-unread { color: #a43d1b; font-size: 12px; font-weight: 700; line-height: 1; }
+.message-line time { color: #526071; font-size: 11px; white-space: nowrap; }
 .empty-timeline { text-align: center; margin: 85px 0 0; }
 .composer-panel > p { margin: 0; padding: 10px 14px; }
 .market-composer input { border-radius: 20px; padding-inline: 14px; }

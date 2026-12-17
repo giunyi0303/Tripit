@@ -61,8 +61,10 @@ async function loadRooms() {
 onMounted(() => {
   if (props.route === '#/chat') void loadRooms();
 });
-watch([() => props.chatEvent, () => props.socketVersion], () => {
-  if (props.route === '#/chat') void loadRooms();
+watch([() => props.chatEvent, () => props.socketVersion], ([event, version], [, previousVersion]) => {
+  if (props.route === '#/chat' && (version !== previousVersion || event?.type === 'CHAT_MESSAGE')) {
+    void loadRooms();
+  }
 });
 onUnmounted(() => lifetime.abort());
 </script>
@@ -124,6 +126,10 @@ onUnmounted(() => lifetime.abort());
                   {{ roomClock.format(new Date(entry.lastMessageAt)) }}
                 </time>
               </div>
+              <span v-if="entry.unreadCount > 0" class="inbox-unread"
+                    :aria-label="`안 읽은 메시지 ${entry.unreadCount}개`">
+                {{ entry.unreadCount }}
+              </span>
             </a>
           </li>
         </ul>
@@ -156,7 +162,7 @@ onUnmounted(() => lifetime.abort());
 .inbox-rooms { display: grid; gap: 6px; margin: 14px 0 0; padding: 0; list-style: none; }
 .inbox-rooms a { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 10px; color: #19283a; text-decoration: none; overflow-wrap: anywhere; }
 .inbox-rooms a:hover, .inbox-rooms a[aria-current="page"] { background: #fff0e5; }
-.inbox-preview { display: grid; min-width: 0; gap: 4px; }
+.inbox-preview { display: grid; flex: 1; min-width: 0; gap: 4px; }
 .inbox-avatar {
   display: grid;
   flex: 0 0 34px;
@@ -168,7 +174,18 @@ onUnmounted(() => lifetime.abort());
   font-weight: 700;
 }
 .inbox-rooms strong { margin-top: 0; }
-.inbox-rooms span { font-size: 14px; }
+.inbox-preview span { font-size: 14px; }
+.inbox-unread {
+  flex: 0 0 auto;
+  min-width: 20px;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: #a43d1b;
+  color: white;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
 .inbox-rooms small, .inbox-rooms time { color: #526071; font-size: 12px; }
 .inbox-rooms small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

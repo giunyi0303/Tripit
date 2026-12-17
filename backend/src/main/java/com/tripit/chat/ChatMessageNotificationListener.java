@@ -19,4 +19,9 @@ public class ChatMessageNotificationListener {
                 event.getRoomId()
         );
     }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void notifySenderOfRead(ChatMessagesReadEvent event) {
+        notificationWebSocketHandler.sendChatReadEvent(event.getSenderLoginId(), event.getRoomId());
+    }
 }

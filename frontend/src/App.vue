@@ -114,12 +114,12 @@ watch(signedInAs, (loginId, _previous, onCleanup) => {
         return;
       }
 
-      if (event?.type !== 'CHAT_MESSAGE') return;
+      if (event?.type !== 'CHAT_MESSAGE' && event?.type !== 'CHAT_READ') return;
       const roomId = String(event.roomId);
       if (!/^[1-9][0-9]*$/.test(roomId)) return;
 
-      chatEvent.value = { roomId };
-      void loadNotifications();
+      chatEvent.value = { type: event.type, roomId };
+      if (event.type === 'CHAT_MESSAGE') void loadNotifications();
     });
     socket.addEventListener('close', () => {
       if (stopped) return;
