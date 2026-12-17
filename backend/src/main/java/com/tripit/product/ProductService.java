@@ -27,9 +27,10 @@ public class ProductService {
 
     // 홈에 보여줄 판매 가능 매물과 페이지 정보를 조회
     @Transactional(readOnly = true)
-    public ProductPageResponse getProducts(String region, String type, int page, int size) {
-        List<ProductSummaryResponse> items = productMapper.findAvailable(region, type, size, (long) page * size);
-        long total = productMapper.countAvailable(region, type);
+    public ProductPageResponse getProducts(String region, String type, String query, int page, int size) {
+        String keyword = query == null || query.isBlank() ? null : query.strip();
+        List<ProductSummaryResponse> items = productMapper.findAvailable(region, type, keyword, size, (long) page * size);
+        long total = productMapper.countAvailable(region, type, keyword);
         long totalPages = total / size + (total % size == 0 ? 0 : 1);
         return new ProductPageResponse(items, page, size, total, totalPages);
     }

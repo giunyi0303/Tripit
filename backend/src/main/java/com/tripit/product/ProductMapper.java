@@ -9,10 +9,15 @@ import org.apache.ibatis.annotations.Param;
 @Mapper
 public interface ProductMapper {
     List<ProductSummaryResponse> findAvailable(@Param("region") String region,
-                                               @Param("type") String type, @Param("size") int size, @Param("offset") long offset);
+                                               @Param("type") String type,
+                                               @Param("keyword") String keyword,
+                                               @Param("size") int size,
+                                               @Param("offset") long offset);
 
     // 판매하는 상품의 정보를 보여주기
-    long countAvailable(@Param("region") String region, @Param("type") String type); // 검색 건수를 return 하는경우
+    long countAvailable(@Param("region") String region,
+                        @Param("type") String type,
+                        @Param("keyword") String keyword);
 
     int insertProduct(
             @Param("request") ProductCreateRequest request,
