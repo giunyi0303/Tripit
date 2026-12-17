@@ -28,6 +28,7 @@ const passwordHash = '#/my/profile/password';
 const withdrawalHash = '#/my/profile/withdrawal';
 const accountNotice = ref('');
 const openedRoom = ref(null);
+const listingView = ref({ page: 0, type: '', query: '' });
 let accountNoticeTimeout;
 
 function showAccountNotice(message, destination) {
@@ -279,5 +280,5 @@ onUnmounted(() => {
   <ProductDetail v-else-if="publicProductId" :key="publicProductId" :product-id="publicProductId"
                  :signed-in="Boolean(signedInAs)" :checking-session="checkingSession"
                  @chat-opened="openChatRoom" />
-  <ListingHome v-else />
+  <ListingHome v-else v-model:view="listingView" />
 </template>

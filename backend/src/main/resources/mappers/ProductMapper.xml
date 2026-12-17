@@ -10,6 +10,19 @@
         <include refid="activeSaleCondition"/>
         <if test="region != null">AND region = #{region}</if>
         <if test="type != null">AND type = #{type}</if>
+        <if test="keyword != null">
+            AND (
+                LOCATE(LOWER(#{keyword}), LOWER(title)) &gt; 0
+                OR LOCATE(LOWER(#{keyword}), LOWER(region_name)) &gt; 0
+                OR LOCATE(LOWER(#{keyword}), LOWER(
+                    CASE type
+                        WHEN 'STAY' THEN '숙박권'
+                        WHEN 'EXPERIENCE' THEN '체험권'
+                        WHEN 'TICKET' THEN '이용권'
+                    END
+                )) &gt; 0
+            )
+        </if>
     </sql>
 
     <select id="findAvailable" resultType="com.tripit.product.ProductSummaryResponse">
