@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import ListingHome from './ListingHome.vue';
 import ProductDetail from './ProductDetail.vue';
 import SellListing from './SellListing.vue';
@@ -56,6 +56,88 @@ const loggingOut = ref(false);
 const authFeedback = ref('');
 const checkingSession = ref(true);
 let sessionRequest;
+
+const chatEvent = ref(null);
+const chatNotifications = ref([]);
+let refreshChatNotifications;
+const socketVersion = ref(0);
+
+watch(signedInAs, (loginId, _previous, onCleanup) => {
+  chatEvent.value = null;
+  chatNotifications.value = [];
+  if (!loginId) return;
+
+  let socket;
+  let reconnectTimer;
+  let retryDelay = 1000;
+  let stopped = false;
+  const lifetime = new AbortController();
+
+  let notificationRequest = 0;
+  async function loadNotifications() {
+    const request = ++notificationRequest;
+    try {
+      const response = await fetch('/api/chat/rooms', {
+        cache: 'no-store',
+        signal: lifetime.signal,
+      });
+      if (!response.ok) return;
+      const rooms = await response.json();
+      if (stopped || request !== notificationRequest || !Array.isArray(rooms)) return;
+      chatNotifications.value = rooms
+        .filter(room => room.unreadCount > 0)
+        .map(room => ({ roomId: String(room.roomId), nickname: room.otherMemberNickname }));
+    } catch {
+      // Keep the last successful list until the next refresh.
+    }
+  }
+
+  refreshChatNotifications = loadNotifications;
+  void loadNotifications();
+  const url = new URL('/ws', window.location.href);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+
+  function connect() {
+    socket = new WebSocket(url);
+    socket.addEventListener('open', () => {
+      if (stopped) return;
+      retryDelay = 1000;
+      socketVersion.value += 1;
+      void loadNotifications();
+    });
+    socket.addEventListener('message', ({ data }) => {
+      if (stopped || typeof data !== 'string') return;
+      let event;
+      try {
+        event = JSON.parse(data);
+      } catch {
+        return;
+      }
+
+      if (event?.type !== 'CHAT_MESSAGE' && event?.type !== 'CHAT_READ') return;
+      const roomId = String(event.roomId);
+      if (!/^[1-9][0-9]*$/.test(roomId)) return;
+
+      chatEvent.value = { type: event.type, roomId };
+      if (event.type === 'CHAT_MESSAGE') void loadNotifications();
+    });
+    socket.addEventListener('close', () => {
+      if (stopped) return;
+      reconnectTimer = window.setTimeout(connect, retryDelay);
+      retryDelay = Math.min(retryDelay * 2, 30000);
+    });
+  }
+
+  onCleanup(() => {
+    stopped = true;
+    refreshChatNotifications = undefined;
+    lifetime.abort();
+    window.clearTimeout(reconnectTimer);
+    socket?.close();
+  });
+  connect();
+});
+
 
 async function loadSession() {
   sessionRequest?.abort();
@@ -130,6 +212,10 @@ const currentRoom = computed(() => {
   return room && room.id === chatRoomId.value && room.loginId === signedInAs.value ? room : null;
 });
 
+function refreshAfterRead() {
+  void refreshChatNotifications?.();
+}
+
 function openChatRoom(room) {
   openedRoom.value = { ...room, loginId: signedInAs.value };
   window.location.hash = `#/chat/${room.id}`;
@@ -156,7 +242,8 @@ onUnmounted(() => {
 
 <template>
   <TripHeader :current-hash="currentHash" :signed-in-as="signedInAs" :nickname="nickname"
-              :checking-session="checkingSession" :logging-out="loggingOut" @logout="logout" />
+               :checking-session="checkingSession" :logging-out="loggingOut"
+              :chat-notifications="chatNotifications" @logout="logout" />
   <div v-if="accountNotice" class="profile-toast" role="status">{{ accountNotice }}</div>
   <p v-if="authFeedback" class="container signup-error" role="alert">{{ authFeedback }}</p>
   <SellListing v-if="currentHash === sellHash" />
@@ -186,8 +273,9 @@ onUnmounted(() => {
   <CourseRecommend v-else-if="currentHash === '#/courses'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
   <SavedCourses v-else-if="currentHash === '#/courses/saved'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
   <PreviewTab v-else-if="chatRoomId || ['#/courses', '#/courses/saved', '#/chat', '#/trades'].includes(currentHash)"
-              :key="currentHash" :route="chatRoomId ? '#/chat' : currentHash" :room="currentRoom"
-              :room-id="chatRoomId" />
+              :key="`${signedInAs}:${currentHash}`" :route="chatRoomId ? '#/chat' : currentHash" :room="currentRoom"
+              :room-id="chatRoomId" :chat-event="chatEvent" :socket-version="socketVersion"
+              @messages-read="refreshAfterRead" />
   <ProductDetail v-else-if="publicProductId" :key="publicProductId" :product-id="publicProductId"
                  :signed-in="Boolean(signedInAs)" :checking-session="checkingSession"
                  @chat-opened="openChatRoom" />

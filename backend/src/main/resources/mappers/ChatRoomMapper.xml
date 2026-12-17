@@ -53,7 +53,14 @@
         last_msg.body AS last_message,
         DATE_FORMAT(
         last_msg.created_at, '%Y-%m-%dT%H:%i:%s.%fZ'
-        ) AS last_message_at
+        ) AS last_message_at,
+        (
+        SELECT COUNT(*)
+        FROM chat_messages unread
+        WHERE unread.room_id = r.id
+        AND unread.sender_id &lt;&gt; #{memberId}
+        AND unread.read_at IS NULL
+        ) AS unread_count
         FROM chat_rooms r
         JOIN products p ON p.id = r.product_id
         JOIN members other_member
@@ -81,4 +88,12 @@
         )
         ORDER BY COALESCE(last_msg.created_at, r.created_at) DESC, r.id DESC
     </select>
+    <update id="markIncomingMessagesRead">
+        UPDATE chat_messages
+        SET read_at = UTC_TIMESTAMP(6)
+        WHERE room_id = #{roomId}
+        AND sender_id &lt;&gt; #{memberId}
+        AND id &lt;= #{throughMessageId}
+        AND read_at IS NULL
+    </update>
 </mapper>

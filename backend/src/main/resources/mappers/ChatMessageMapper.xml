@@ -36,9 +36,10 @@
         recent.created_at,
         '%Y-%m-%dT%H:%i:%s.%fZ'
         ) AS created_at,
+        DATE_FORMAT(recent.read_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS read_at,
         (recent.sender_id = #{memberId}) AS mine
         FROM (
-        SELECT id, sender_id, body, created_at
+        SELECT id, sender_id, body, created_at, read_at
         FROM chat_messages
         WHERE room_id = #{roomId}
         ORDER BY id DESC
@@ -46,5 +47,25 @@
         ) AS recent
         ORDER BY recent.id ASC
     </select>
+
+    <select id="findRecipientLoginId" resultType="string">
+        SELECT recipient.login_id
+        FROM chat_rooms room
+        JOIN members recipient
+        ON recipient.id = CASE
+        WHEN room.buyer_id = #{senderId} THEN room.seller_id
+        WHEN room.seller_id = #{senderId} THEN room.buyer_id
+        END
+        WHERE room.id = #{roomId}
+    </select>
+
+    <update id="markIncomingMessagesRead">
+        UPDATE chat_messages
+        SET read_at = UTC_TIMESTAMP(6)
+        WHERE room_id = #{roomId}
+          AND sender_id &lt;&gt; #{memberId}
+          AND id &lt;= #{throughMessageId}
+          AND read_at IS NULL
+    </update>
 
 </mapper>

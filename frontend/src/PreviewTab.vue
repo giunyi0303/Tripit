@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import './Market.css';
 import ChatMessages from './ChatMessages.vue';
 
@@ -7,7 +7,10 @@ const props = defineProps({
   route: { type: String, required: true },
   room: { type: Object, default: null },
   roomId: String,
+  chatEvent: Object,
+  socketVersion: Number,
 });
+const emit = defineEmits(['messages-read']);
 const courses = computed(() => props.route.startsWith('#/courses'));
 const saved = computed(() => props.route === '#/courses/saved');
 
@@ -22,14 +25,24 @@ const selectedRoom = computed(() => {
   return room ? {
     productId: room.productId,
     title: room.productTitle,
-    sellerNickname: room.otherMemberNickname,
-  } : props.room;
+    otherMemberNickname: room.otherMemberNickname,
+  } : props.room && {
+    ...props.room,
+    otherMemberNickname: props.room.sellerNickname,
+  };
 });
 
+let roomRequest = 0;
+function refreshAfterRead() {
+  void loadRooms();
+  emit('messages-read');
+}
+
 async function loadRooms() {
+  const request = ++roomRequest;
   try {
     const response = await fetch('/api/chat/rooms', { cache: 'no-store', signal: lifetime.signal });
-    if (lifetime.signal.aborted) return;
+    if (lifetime.signal.aborted || request !== roomRequest) return;
     if (response.status === 401) {
       rooms.value = [];
       inboxStatus.value = 'login';
@@ -37,16 +50,21 @@ async function loadRooms() {
     }
     if (!response.ok) throw new Error('Chat list request failed');
     const result = await response.json();
-    if (lifetime.signal.aborted) return;
+    if (lifetime.signal.aborted || request !== roomRequest) return;
     rooms.value = result;
     inboxStatus.value = 'ready';
   } catch {
-    if (!lifetime.signal.aborted) inboxStatus.value = 'error';
+    if (!lifetime.signal.aborted && request === roomRequest) inboxStatus.value = 'error';
   }
 }
 
 onMounted(() => {
   if (props.route === '#/chat') void loadRooms();
+});
+watch([() => props.chatEvent, () => props.socketVersion], ([event, version], [, previousVersion]) => {
+  if (props.route === '#/chat' && (version !== previousVersion || event?.type === 'CHAT_MESSAGE')) {
+    void loadRooms();
+  }
 });
 onUnmounted(() => lifetime.abort());
 </script>
@@ -99,17 +117,26 @@ onUnmounted(() => lifetime.abort());
         <ul v-else class="inbox-rooms">
           <li v-for="entry in rooms" :key="entry.roomId">
             <a :href="`#/chat/${entry.roomId}`" :aria-current="String(entry.roomId) === roomId ? 'page' : undefined">
-              <strong>{{ entry.otherMemberNickname }}</strong>
-              <span>{{ entry.productTitle }}</span>
-              <small>{{ entry.lastMessage || '아직 메시지가 없어요' }}</small>
-              <time v-if="entry.lastMessageAt" :datetime="entry.lastMessageAt">
-                {{ roomClock.format(new Date(entry.lastMessageAt)) }}
-              </time>
+              <span class="inbox-avatar" aria-hidden="true">{{ Array.from(entry.otherMemberNickname || '')[0] || '' }}</span>
+              <div class="inbox-preview">
+                <strong>{{ entry.otherMemberNickname }}</strong>
+                <span>{{ entry.productTitle }}</span>
+                <small>{{ entry.lastMessage || '아직 메시지가 없어요' }}</small>
+                <time v-if="entry.lastMessageAt" :datetime="entry.lastMessageAt">
+                  {{ roomClock.format(new Date(entry.lastMessageAt)) }}
+                </time>
+              </div>
+              <span v-if="entry.unreadCount > 0" class="inbox-unread"
+                    :aria-label="`안 읽은 메시지 ${entry.unreadCount}개`">
+                {{ entry.unreadCount }}
+              </span>
             </a>
           </li>
         </ul>
       </aside>
-      <ChatMessages v-if="roomId" :room-id="roomId" :room="selectedRoom" @messages-updated="loadRooms" />
+      <ChatMessages v-if="roomId" :room-id="roomId" :room="selectedRoom"
+                    :chat-event="chatEvent" :socket-version="socketVersion" @messages-updated="loadRooms"
+                    @messages-read="refreshAfterRead" />
       <section v-else class="market-empty">
         <h2>대화를 선택해 주세요</h2>
       </section>
@@ -133,10 +160,32 @@ onUnmounted(() => lifetime.abort());
 .inbox-heading h2, .inbox-heading button { margin: 0; }
 .inbox-heading button { padding: 5px 8px; font-size: 12px; }
 .inbox-rooms { display: grid; gap: 6px; margin: 14px 0 0; padding: 0; list-style: none; }
-.inbox-rooms a { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; color: #19283a; text-decoration: none; overflow-wrap: anywhere; }
+.inbox-rooms a { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 10px; color: #19283a; text-decoration: none; overflow-wrap: anywhere; }
 .inbox-rooms a:hover, .inbox-rooms a[aria-current="page"] { background: #fff0e5; }
+.inbox-preview { display: grid; flex: 1; min-width: 0; gap: 4px; }
+.inbox-avatar {
+  display: grid;
+  flex: 0 0 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 50%;
+  background: #f9e5d7;
+  color: #923919;
+  font-weight: 700;
+}
 .inbox-rooms strong { margin-top: 0; }
-.inbox-rooms span { font-size: 14px; }
+.inbox-preview span { font-size: 14px; }
+.inbox-unread {
+  flex: 0 0 auto;
+  min-width: 20px;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: #a43d1b;
+  color: white;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
 .inbox-rooms small, .inbox-rooms time { color: #526071; font-size: 12px; }
 .inbox-rooms small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
