@@ -89,3 +89,36 @@ CREATE TABLE IF NOT EXISTS course_fillers (
     UNIQUE (course_id, day_no, seq),
     FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS purchase_requests (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    product_id BIGINT NOT NULL,
+    buyer_id BIGINT NOT NULL,
+    seller_id BIGINT NOT NULL,
+    price_snapshot INT NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'REQUESTED',
+    reservation_expires_at DATETIME(6) NULL,
+    created_at DATETIME(6) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+
+    CONSTRAINT fk_purchase_requests_product
+        FOREIGN KEY (product_id) REFERENCES products(id),
+    CONSTRAINT fk_purchase_requests_buyer
+        FOREIGN KEY (buyer_id) REFERENCES members(id),
+    CONSTRAINT fk_purchase_requests_seller
+        FOREIGN KEY (seller_id) REFERENCES members(id),
+    CONSTRAINT uq_purchase_requests_product_buyer
+        UNIQUE (product_id, buyer_id),
+    CONSTRAINT chk_purchase_requests_participants
+        CHECK (buyer_id <> seller_id),
+    CONSTRAINT chk_purchase_requests_price
+        CHECK (price_snapshot > 0),
+    CONSTRAINT chk_purchase_requests_status
+        CHECK (status IN (
+            'REQUESTED', 'ACCEPTED', 'PAID', 'TRANSFERRED', 'COMPLETED',
+            'REJECTED', 'CANCELED', 'EXPIRED'
+        )),
+
+    INDEX idx_purchase_requests_buyer (buyer_id, created_at, id),
+    INDEX idx_purchase_requests_seller (seller_id, created_at, id)
+);

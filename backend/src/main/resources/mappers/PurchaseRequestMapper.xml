@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.tripit.purchase.PurchaseRequestMapper">
+
+    <select id="lockProduct"
+            resultType="com.tripit.purchase.PurchaseRequestMapper$ProductForPurchase">
+        SELECT seller_id,
+               price,
+               (status = 'ON_SALE' AND sale_ends_at &gt; UTC_TIMESTAMP(6)) AS available
+        FROM products
+        WHERE id = #{productId}
+        FOR UPDATE
+    </select>
+
+    <select id="findExistingRequest"
+            resultType="com.tripit.purchase.PurchaseRequestResponse">
+        SELECT id, product_id, price_snapshot, status
+        FROM purchase_requests
+        WHERE product_id = #{productId}
+          AND buyer_id = #{buyerId}
+        FOR UPDATE
+    </select>
+
+    <insert id="insertRequest">
+        INSERT INTO purchase_requests (
+            product_id, buyer_id, seller_id, price_snapshot,
+            status, created_at, updated_at
+        )
+        VALUES (
+            #{productId}, #{buyerId}, #{sellerId}, #{priceSnapshot},
+            'REQUESTED', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)
+        )
+    </insert>
+</mapper>
