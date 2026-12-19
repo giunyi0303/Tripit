@@ -1,5 +1,7 @@
 package com.tripit.purchase;
 
+import java.util.List;
+
 import lombok.Getter;
 import lombok.Setter;
 import org.apache.ibatis.annotations.Mapper;
@@ -7,6 +9,17 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface PurchaseRequestMapper {
+
+    List<ReceivedPurchaseRequestResponse> findReceivedRequests(@Param("sellerId") long sellerId);
+
+    Long findRequestedProductId(@Param("requestId") long requestId, @Param("sellerId") long sellerId);
+
+    String lockRequestStatus(@Param("requestId") long requestId, @Param("sellerId") long sellerId);
+
+    int reserveProduct(@Param("productId") long productId, @Param("sellerId") long sellerId);
+
+    int decideRequest(@Param("requestId") long requestId, @Param("sellerId") long sellerId,
+                      @Param("status") String status);
 
     ProductForPurchase lockProduct(@Param("productId") long productId);
 

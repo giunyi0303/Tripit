@@ -28,6 +28,7 @@ const activeTab = computed(() => {
   const hash = props.currentHash || '#/';
   if (hash.startsWith('#/products/')) return '#/';
   if (hash.startsWith('#/chat/')) return '#/chat';
+  if (hash === '#/trades/sales') return '#/trades';
   return hash === '#/courses/saved' ? '#/courses' : hash;
 });
 const displayName = computed(() => props.nickname || props.signedInAs || '프로필');

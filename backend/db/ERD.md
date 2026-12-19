@@ -14,6 +14,8 @@ erDiagram
     COURSES ||--o{ COURSE_FILLERS : includes
     MEMBERS ||--o{ AI_CALL_LOGS : triggers
     EVAL_CASES ||--o{ EVAL_RESULTS : measured_by
+    PRODUCTS ||--o| PRODUCT_EVIDENCE_REVIEWS : has
+    MEMBERS o|--o{ PRODUCT_EVIDENCE_REVIEWS : reviews
     PRODUCTS ||--o{ PURCHASE_REQUESTS : receives
     MEMBERS ||--o{ PURCHASE_REQUESTS : requests_as_buyer
     MEMBERS ||--o{ PURCHASE_REQUESTS : receives_as_seller
@@ -142,6 +144,18 @@ erDiagram
         datetime created_at
         datetime read_at
     }
+    PRODUCT_EVIDENCE_REVIEWS {
+        bigint product_id PK, FK
+        varchar evidence_reference
+        date usage_date
+        int people
+        varchar transfer_method
+        varchar status
+        datetime submitted_at
+        bigint reviewer_id FK
+        datetime reviewed_at
+        varchar review_reason
+    }
     PURCHASE_REQUESTS {
         bigint id PK
         bigint product_id FK
@@ -177,3 +191,5 @@ erDiagram
 - 알림 조회와 읽음 처리는 수신 회원을 기준으로 제한한다.
 - 구매 요청은 상품과 구매자 조합마다 한 건을 보관한다. 요청 당시 판매자와 양도 판매가를 저장하며, 수락 후 모의 결제 기한은 `reservation_expires_at`에 기록한다. 모든 시각은 UTC를 사용한다.
 - 구매 요청은 `REQUESTED → ACCEPTED → PAID → TRANSFERRED → COMPLETED` 순서로 진행한다. 종료 상태는 `REJECTED`, `CANCELED`, `EXPIRED`다. 상품 예약과 요청 수락은 같은 트랜잭션에서 처리할 예정이다.
+
+- 상품마다 현재 증빙 검토 상태 한 건을 관리한다. 증빙 참조값은 내부 자료 식별자이며 실제 예약번호나 QR을 담지 않는다.

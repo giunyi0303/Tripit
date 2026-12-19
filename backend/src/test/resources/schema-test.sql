@@ -122,3 +122,31 @@ CREATE TABLE IF NOT EXISTS purchase_requests (
     INDEX idx_purchase_requests_buyer (buyer_id, created_at, id),
     INDEX idx_purchase_requests_seller (seller_id, created_at, id)
 );
+
+CREATE TABLE IF NOT EXISTS product_evidence_reviews (
+    product_id BIGINT NOT NULL PRIMARY KEY,
+    evidence_reference VARCHAR(150) NOT NULL,
+    usage_date DATE NOT NULL,
+    people INT NOT NULL,
+    transfer_method VARCHAR(300) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+    submitted_at DATETIME(6) NOT NULL,
+    reviewer_id BIGINT NULL,
+    reviewed_at DATETIME(6) NULL,
+    review_reason VARCHAR(500) NULL,
+
+    CONSTRAINT fk_product_evidence_product FOREIGN KEY (product_id) REFERENCES products(id),
+    CONSTRAINT fk_product_evidence_reviewer FOREIGN KEY (reviewer_id) REFERENCES members(id),
+    CONSTRAINT chk_product_evidence_fields CHECK (
+        CHAR_LENGTH(TRIM(evidence_reference)) > 0 AND people > 0
+        AND CHAR_LENGTH(TRIM(transfer_method)) > 0
+    ),
+    CONSTRAINT chk_product_evidence_review CHECK (
+        (status = 'PENDING' AND reviewer_id IS NULL AND reviewed_at IS NULL AND review_reason IS NULL)
+        OR (status = 'APPROVED' AND reviewer_id IS NOT NULL AND reviewed_at IS NOT NULL)
+        OR (status IN ('NEEDS_CHANGES', 'REJECTED') AND reviewer_id IS NOT NULL
+            AND reviewed_at IS NOT NULL AND review_reason IS NOT NULL
+            AND CHAR_LENGTH(TRIM(review_reason)) > 0)
+    ),
+    INDEX idx_product_evidence_queue (status, submitted_at)
+);

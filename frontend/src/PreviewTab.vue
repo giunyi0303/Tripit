@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import './Market.css';
 import ChatMessages from './ChatMessages.vue';
+import ReceivedPurchaseRequests from './ReceivedPurchaseRequests.vue';
 
 const props = defineProps({
   route: { type: String, required: true },
@@ -148,9 +149,14 @@ onUnmounted(() => lifetime.abort());
       <h1>내 거래</h1>
       <a class="market-button" href="#/my/sales">내 판매 내역</a>
     </div>
-    <section class="market-panel market-empty">
-      <h2>거래 내역</h2>
-      <p>구매·판매 거래 내역 기능을 준비 중이에요.</p>
+    <nav class="account-tabs" aria-label="거래 유형">
+      <a href="#/trades" :aria-current="route === '#/trades' ? 'page' : undefined">구매</a>
+      <a href="#/trades/sales" :aria-current="route === '#/trades/sales' ? 'page' : undefined">판매</a>
+    </nav>
+    <ReceivedPurchaseRequests v-if="route === '#/trades/sales'" />
+    <section v-else class="market-panel market-empty">
+      <h2>구매 내역</h2>
+      <p>구매 내역을 준비 중이에요.</p>
     </section>
   </main>
 </template>

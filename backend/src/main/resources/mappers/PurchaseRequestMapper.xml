@@ -4,6 +4,50 @@
 
 <mapper namespace="com.tripit.purchase.PurchaseRequestMapper">
 
+    <select id="findReceivedRequests" resultType="com.tripit.purchase.ReceivedPurchaseRequestResponse">
+        SELECT pr.id,
+               pr.product_id,
+               p.title AS product_title,
+               p.status AS product_status,
+               buyer.nickname AS buyer_nickname,
+               pr.price_snapshot,
+               pr.status,
+               pr.created_at AS created_at_utc
+        FROM purchase_requests pr
+        JOIN products p ON p.id = pr.product_id
+        JOIN members buyer ON buyer.id = pr.buyer_id
+        WHERE pr.seller_id = #{sellerId}
+        ORDER BY pr.created_at DESC, pr.id DESC
+    </select>
+
+    <select id="findRequestedProductId" resultType="long">
+        SELECT product_id
+        FROM purchase_requests
+        WHERE id = #{requestId} AND seller_id = #{sellerId}
+    </select>
+
+    <select id="lockRequestStatus" resultType="string">
+        SELECT status
+        FROM purchase_requests
+        WHERE id = #{requestId} AND seller_id = #{sellerId}
+        FOR UPDATE
+    </select>
+
+    <update id="reserveProduct">
+        UPDATE products
+        SET status = 'RESERVED', version = version + 1
+        WHERE id = #{productId}
+          AND seller_id = #{sellerId}
+          AND status = 'ON_SALE'
+          AND sale_ends_at &gt; UTC_TIMESTAMP(6)
+    </update>
+
+    <update id="decideRequest">
+        UPDATE purchase_requests
+        SET status = #{status}, updated_at = UTC_TIMESTAMP(6)
+        WHERE id = #{requestId} AND seller_id = #{sellerId} AND status = 'REQUESTED'
+    </update>
+
     <select id="lockProduct"
             resultType="com.tripit.purchase.PurchaseRequestMapper$ProductForPurchase">
         SELECT seller_id,

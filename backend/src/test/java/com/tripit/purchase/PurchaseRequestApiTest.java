@@ -1,8 +1,10 @@
 package com.tripit.purchase;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -52,6 +54,116 @@ class PurchaseRequestApiTest {
                         TIMESTAMP '2099-02-02 00:00:00', 2, 'ON_SALE',
                         TIMESTAMP '2099-01-01 00:00:00', CURRENT_TIMESTAMP, 1)
                 """);
+    }
+
+    @Test
+    void 판매자는_다른_판매자의_요청을_볼_수_없다() throws Exception {
+        jdbc.update("""
+                INSERT INTO members (id, login_id, password_hash, email, nickname, created_at)
+                VALUES (3, 'other-seller', 'unused', 'other-seller@example.com', 'Other Seller', CURRENT_TIMESTAMP),
+                       (4, 'second-buyer', 'unused', 'second-buyer@example.com', 'Second Buyer', CURRENT_TIMESTAMP)
+                """);
+        jdbc.update("""
+                INSERT INTO products (id, title, type, price, usage_start_at, usage_end_at,
+                                      capacity, status, sale_ends_at, created_at, seller_id)
+                SELECT 2, 'Other stay', type, price, usage_start_at, usage_end_at,
+                       capacity, status, sale_ends_at, created_at, 3
+                FROM products WHERE id = 1
+                """);
+
+        mvc.perform(post("/api/products/1/purchase-requests").with(user("buyer")).with(csrf()))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/products/1/purchase-requests").with(user("second-buyer")).with(csrf()))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/products/2/purchase-requests").with(user("buyer")).with(csrf()))
+                .andExpect(status().isOk());
+
+        String url = "/api/me/purchase-requests/received";
+        mvc.perform(get(url).with(user("seller")).param("sellerId", "3"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].productId").value(1))
+                .andExpect(jsonPath("$[1].productId").value(1))
+                .andExpect(jsonPath("$[*].buyerNickname", containsInAnyOrder("Buyer", "Second Buyer")))
+                .andExpect(jsonPath("$[0].productTitle").value("Test stay"))
+                .andExpect(jsonPath("$[0].priceSnapshot").value(12000))
+                .andExpect(jsonPath("$[0].status").value("REQUESTED"))
+                .andExpect(jsonPath("$[0].createdAt").isString());
+
+        mvc.perform(get(url).with(user("other-seller")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].productId").value(2));
+    }
+
+    @Test
+    void 받은_요청이_없으면_빈_목록을_반환하고_비로그인은_거절한다() throws Exception {
+        String url = "/api/me/purchase-requests/received";
+        mvc.perform(get(url).with(user("seller")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get(url)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void 같은_상품의_두_요청을_동시에_수락하면_한_건만_성공한다() throws Exception {
+        jdbc.update("""
+                INSERT INTO members (id, login_id, password_hash, email, nickname, created_at)
+                VALUES (3, 'other-buyer', 'unused', 'other-buyer@example.com', 'Other Buyer', CURRENT_TIMESTAMP)
+                """);
+        요청을_저장한다(10, 2);
+        요청을_저장한다(11, 3);
+
+        CyclicBarrier start = new CyclicBarrier(2);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Integer> first = executor.submit(() -> 동시에_수락한다(start, 10));
+            Future<Integer> second = executor.submit(() -> 동시에_수락한다(start, 11));
+
+            assertThat(java.util.List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(204, 409);
+            assertThat(jdbc.queryForList("SELECT status FROM purchase_requests WHERE product_id = 1", String.class))
+                    .containsExactlyInAnyOrder("ACCEPTED", "REQUESTED");
+            assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class))
+                    .isEqualTo("RESERVED");
+            assertThat(jdbc.queryForObject("SELECT version FROM products WHERE id = 1", Integer.class))
+                    .isEqualTo(1);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void 판매자만_거절할_수_있고_거절은_상품을_예약하지_않는다() throws Exception {
+        요청을_저장한다(10, 2);
+        String url = "/api/me/purchase-requests/10";
+        mvc.perform(post(url + "/reject").with(user("buyer")).with(csrf()))
+                .andExpect(status().isNotFound());
+        mvc.perform(post(url + "/reject").with(user("seller")).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(post(url + "/reject").with(user("seller")).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(post(url + "/accept").with(user("seller")).with(csrf()))
+                .andExpect(status().isConflict());
+        assertThat(jdbc.queryForObject("SELECT status FROM purchase_requests WHERE id = 10", String.class))
+                .isEqualTo("REJECTED");
+        assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class))
+                .isEqualTo("ON_SALE");
+    }
+
+    private int 동시에_수락한다(CyclicBarrier start, int id) throws Exception {
+        start.await(5, TimeUnit.SECONDS);
+        return mvc.perform(post("/api/me/purchase-requests/{requestId}/accept", id)
+                        .with(user("seller")).with(csrf()))
+                .andReturn().getResponse().getStatus();
+    }
+
+    private void 요청을_저장한다(int id, int buyerId) {
+        jdbc.update("""
+                INSERT INTO purchase_requests
+                    (id, product_id, buyer_id, seller_id, price_snapshot, status, created_at, updated_at)
+                VALUES (?, 1, ?, 1, 12000, 'REQUESTED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, id, buyerId);
     }
 
     @Test
