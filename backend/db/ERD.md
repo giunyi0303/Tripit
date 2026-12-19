@@ -14,6 +14,9 @@ erDiagram
     COURSES ||--o{ COURSE_FILLERS : includes
     MEMBERS ||--o{ AI_CALL_LOGS : triggers
     EVAL_CASES ||--o{ EVAL_RESULTS : measured_by
+    PRODUCTS ||--o{ PURCHASE_REQUESTS : receives
+    MEMBERS ||--o{ PURCHASE_REQUESTS : requests_as_buyer
+    MEMBERS ||--o{ PURCHASE_REQUESTS : receives_as_seller
     PRODUCTS ||--o{ CHAT_ROOMS : discussed_in
     MEMBERS ||--o{ CHAT_ROOMS : buys_in
     MEMBERS ||--o{ CHAT_ROOMS : sells_in
@@ -139,6 +142,17 @@ erDiagram
         datetime created_at
         datetime read_at
     }
+    PURCHASE_REQUESTS {
+        bigint id PK
+        bigint product_id FK
+        bigint buyer_id FK
+        bigint seller_id FK
+        int price_snapshot
+        varchar status
+        datetime reservation_expires_at
+        datetime created_at
+        datetime updated_at
+    }
     NOTIFICATIONS {
         bigint id PK
         bigint member_id FK
@@ -160,4 +174,6 @@ erDiagram
 - [코스·채팅·알림 SQL](mysql-planned-features.sql)은 빈 테이블을 만든다. 해당 테이블을 사용하는 API는 후속 작업이다.
 - 코스 일정의 두 테이블은 날짜별 순번을 공유한다. 두 테이블을 합친 순번의 배정과 중복 검사는 코스 저장 서비스에서 처리한다.
 - 채팅은 매물과 구매자 조합마다 한 방을 사용한다. 방 생성 시 판매자가 상품 소유자인지, 메시지 전송과 읽음 처리 시 로그인한 회원이 참가자인지 서비스에서 확인한다.
-- 알림 조회와 읽음 처리는 수신 회원을 기준으로 제한한다. 주문·결제와 양도 완료는 거래 상태가 합의된 뒤 연결한다.
+- 알림 조회와 읽음 처리는 수신 회원을 기준으로 제한한다.
+- 구매 요청은 상품과 구매자 조합마다 한 건을 보관한다. 요청 당시 판매자와 양도 판매가를 저장하며, 수락 후 모의 결제 기한은 `reservation_expires_at`에 기록한다. 모든 시각은 UTC를 사용한다.
+- 구매 요청은 `REQUESTED → ACCEPTED → PAID → TRANSFERRED → COMPLETED` 순서로 진행한다. 종료 상태는 `REJECTED`, `CANCELED`, `EXPIRED`다. 상품 예약과 요청 수락은 같은 트랜잭션에서 처리할 예정이다.
