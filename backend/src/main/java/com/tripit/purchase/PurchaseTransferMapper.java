@@ -5,7 +5,7 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface PurchaseTransferMapper {
-    String findSellerRequestStatus(@Param("requestId") long requestId, @Param("sellerId") long sellerId);
+    TransferRecipient findTransferRecipient(@Param("requestId") long requestId, @Param("sellerId") long sellerId);
 
     int markTransferred(@Param("requestId") long requestId, @Param("sellerId") long sellerId);
 
@@ -18,4 +18,6 @@ public interface PurchaseTransferMapper {
     int markProductSold(@Param("productId") long productId);
 
     String findBuyerTransfer(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
+
+    record TransferRecipient(long buyerId, long productId) {}
 }

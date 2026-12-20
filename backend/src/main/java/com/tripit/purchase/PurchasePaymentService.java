@@ -25,6 +25,7 @@ public class PurchasePaymentService {
     private final TossCardPaymentClient toss;
     private final ElectronicTicketMapper electronicTickets;
     private final PurchaseTransferMapper transfers;
+    private final PurchaseNotifications notifications;
 
     @Transactional
     public Checkout prepare(long requestId, String loginId) {
@@ -70,9 +71,13 @@ public class PurchasePaymentService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "결제 결과를 저장할 수 없습니다.");
         }
         payments.saveApproval(requestId, approval.paymentKey());
-        if (electronicTickets.existsForProduct(product.getId())
-                && transfers.markTransferred(requestId, product.getSellerId()) != 1) {
-            throw new IllegalStateException("전자티켓 양도 상태를 저장할 수 없습니다.");
+        if (electronicTickets.existsForProduct(product.getId())) {
+            if (transfers.markTransferred(requestId, product.getSellerId()) != 1) {
+                throw new IllegalStateException("전자티켓 양도 상태를 저장할 수 없습니다.");
+            }
+            notifications.store(buyerId, product.getId(), requestId, PurchaseNotifications.Kind.PURCHASE_TICKET_READY);
+        } else {
+            notifications.store(product.getSellerId(), product.getId(), requestId, PurchaseNotifications.Kind.PURCHASE_PAID);
         }
     }
 

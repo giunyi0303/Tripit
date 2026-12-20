@@ -58,6 +58,9 @@ class PurchaseRequestApiTest {
     PurchaseRequestService purchaseRequestService;
 
     @Autowired
+    PurchasePaymentService purchasePaymentService;
+
+    @Autowired
     TransactionTemplate transactionTemplate;
 
     @MockitoSpyBean
@@ -92,7 +95,7 @@ class PurchaseRequestApiTest {
     }
 
     @Test
-    void 결제사_승인이_확인되면_결제되고_재시도해도_한_번만_승인한다() throws Exception {
+    void 결제를_재시도해도_판매자_양도_알림과_결제사_승인은_한_번만_처리한다() throws Exception {
         String orderId = 결제를_준비한다();
         var confirmation = new TossCardPaymentClient.Confirmation("payment-key", orderId, 12000);
         when(toss.confirm(confirmation)).thenReturn(
@@ -107,12 +110,41 @@ class PurchaseRequestApiTest {
         }
 
         verify(toss).confirm(confirmation);
+        assertThat(jdbc.queryForList("SELECT member_id FROM notifications WHERE type = 'PURCHASE_PAID'", Long.class))
+                .containsExactly(1L);
+        verify(socketHandler).sendPurchaseNotification("seller", 10L);
+        mvc.perform(get("/api/me/purchase-notifications").with(user("seller")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].type").value("PURCHASE_PAID"));
+        mvc.perform(get("/api/me/purchase-notifications").with(user("buyer")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].type").value("PURCHASE_ACCEPTED"));
         assertThat(jdbc.queryForObject("SELECT status FROM purchase_requests WHERE id = 10", String.class))
                 .isEqualTo("PAID");
         assertThat(jdbc.queryForObject("SELECT payment_key FROM purchase_payments WHERE request_id = 10", String.class))
                 .isEqualTo("payment-key");
         assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class))
                 .isEqualTo("RESERVED");
+    }
+
+    @Test
+    void 결제_트랜잭션이_롤백되면_판매자_알림을_저장하거나_전송하지_않는다() throws Exception {
+        String orderId = 결제를_준비한다();
+        var confirmation = new TossCardPaymentClient.Confirmation("payment-key", orderId, 12000);
+        when(toss.confirm(confirmation)).thenReturn(
+                new TossCardPaymentClient.Approval("payment-key", orderId, 12000, "KRW", "DONE"));
+
+        transactionTemplate.executeWithoutResult(transaction -> {
+            purchasePaymentService.confirm(10, "buyer", confirmation);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE type = 'PURCHASE_PAID'",
+                    Integer.class)).isEqualTo(1);
+            verify(socketHandler, org.mockito.Mockito.never()).sendPurchaseNotification("seller", 10L);
+            transaction.setRollbackOnly();
+        });
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE type = 'PURCHASE_PAID'",
+                Integer.class)).isZero();
+        verify(socketHandler, org.mockito.Mockito.never()).sendPurchaseNotification("seller", 10L);
     }
 
     @Test
@@ -170,6 +202,12 @@ class PurchaseRequestApiTest {
                 .andExpect(status().isConflict());
         mvc.perform(get(url).with(user("buyer")))
                 .andExpect(jsonPath("$.transferDetails").value("예약번호 ABC123"));
+        assertThat(jdbc.queryForList("SELECT member_id FROM notifications WHERE type = 'PURCHASE_TRANSFERRED'", Long.class))
+                .containsExactly(2L);
+        verify(socketHandler).sendPurchaseNotification("buyer", 10L);
+        mvc.perform(get("/api/me/purchase-notifications").with(user("buyer")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].type").value("PURCHASE_TRANSFERRED"));
     }
 
     @Test
@@ -236,6 +274,11 @@ class PurchaseRequestApiTest {
                 .andExpect(content().bytes(ticket));
         mvc.perform(get(url + "/ticket").with(user("seller"))).andExpect(status().isNotFound());
         mvc.perform(get(url + "/ticket")).andExpect(status().isUnauthorized());
+        assertThat(jdbc.queryForList("""
+                SELECT CONCAT(member_id, ':', type) FROM notifications
+                WHERE type IN ('PURCHASE_PAID', 'PURCHASE_TICKET_READY')
+                """, String.class)).containsExactly("2:PURCHASE_TICKET_READY");
+        verify(socketHandler, org.mockito.Mockito.times(2)).sendPurchaseNotification("buyer", 10L);
     }
 
     private byte[] 예제_전자티켓(String extension) throws java.io.IOException {
