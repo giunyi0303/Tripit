@@ -52,6 +52,17 @@ const koreanTime = new Intl.DateTimeFormat('ko-KR', {
   dateStyle: 'medium',
   timeStyle: 'short',
 });
+const koreanDate = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  dateStyle: 'medium',
+});
+const usageDates = computed(() => {
+  const start = Date.parse(product.value?.usageStartAt);
+  const end = Date.parse(product.value?.usageEndAt);
+  if (Number.isNaN(start)) return '이용일 미정';
+  if (Number.isNaN(end) || end < start) return koreanDate.format(start);
+  return koreanDate.formatRange(start, end);
+});
 const discount = computed(() => discountPercent(product.value?.originalPrice, product.value?.price));
 const typeLabel = computed(() => typeLabels[product.value?.type] ?? product.value?.type);
 
@@ -214,19 +225,25 @@ onUnmounted(() => {
     </section>
 
     <div v-else class="detail-layout">
-      <div class="detail-media">
-        <img v-if="product.thumbnailUrl && !imageFailed" :src="product.thumbnailUrl" alt="" @error="imageFailed = true">
-        <small v-if="isTourPhoto(product.thumbnailUrl) && !imageFailed" class="detail-photo-credit">{{ tourPhotoCredit }} · 근처 장소 사진</small>
-        <div v-else class="detail-placeholder" aria-hidden="true">{{ typeLabel }}</div>
-      </div>
-
       <header class="detail-summary">
-        <p class="detail-category">
-          <span class="type">{{ typeLabel }}</span>
-          <span v-if="product.regionName"> · {{ product.regionName }}</span>
-        </p>
+        <span class="type detail-category">{{ typeLabel }}</span>
         <h1>{{ product.title }}</h1>
+        <ul class="detail-facts" aria-label="이용 정보 요약">
+          <li>{{ usageDates }}</li>
+          <li>{{ product.capacity }}명</li>
+          <li v-if="product.regionName">{{ product.regionName }}</li>
+        </ul>
       </header>
+
+      <div class="market-panel detail-gallery">
+        <div class="detail-media">
+          <template v-if="product.thumbnailUrl && !imageFailed">
+            <img :src="product.thumbnailUrl" alt="" @error="imageFailed = true">
+            <small v-if="isTourPhoto(product.thumbnailUrl)" class="detail-photo-credit">{{ tourPhotoCredit }} · 근처 장소 사진</small>
+          </template>
+          <div v-else class="detail-placeholder" aria-hidden="true">{{ typeLabel }}</div>
+        </div>
+      </div>
 
       <aside class="detail-purchase" aria-labelledby="price-title">
         <section class="market-panel detail-price-card">
@@ -259,7 +276,7 @@ onUnmounted(() => {
           <div class="detail-actions">
             <button type="button" class="detail-buy" aria-describedby="product-delivery purchase-actions-status"
                     :disabled="submittingPurchase || checkingSession || product.status !== 'ON_SALE'" @click="requestPurchase">
-              {{ submittingPurchase ? '요청 중…' : '구매하기' }}
+              {{ submittingPurchase ? '요청 중…' : '구매 요청' }}
             </button>
             <button type="button" class="detail-chat" :disabled="openingChat || checkingSession || product.status !== 'ON_SALE'" @click="openChat">
               {{ openingChat ? '채팅방 여는 중…' : '판매자와 채팅하기' }}
@@ -296,7 +313,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.product-detail { max-width: 1080px; }
+.product-detail { max-width: 1240px; }
 .detail-back {
   display: inline-block;
   margin-bottom: 20px;
@@ -307,17 +324,29 @@ onUnmounted(() => {
 .detail-back:hover { text-decoration: underline; }
 .detail-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(290px, 340px);
-  grid-template-areas: "media purchase" "summary purchase" "schedule purchase" "seller purchase";
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 36%);
+  grid-template-areas: "summary summary" "media purchase" "schedule purchase" "seller purchase";
   gap: 16px 24px;
 }
-.detail-media { position: relative; grid-area: media; overflow: hidden; border-radius: 18px; background: #faeee4; aspect-ratio: 3 / 2; }
+.detail-gallery { grid-area: media; padding: clamp(10px, 2vw, 18px); }
+.detail-media { position: relative; overflow: hidden; border-radius: 12px; background: #faeee4; aspect-ratio: 16 / 7; }
 .detail-media img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .detail-photo-credit { position: absolute; right: 10px; bottom: 10px; padding: 3px 8px; border-radius: 999px; background: #000000a0; color: white; font-size: 12px; }
 .detail-placeholder { display: grid; height: 100%; place-items: center; color: #795748; font-size: 22px; font-weight: 700; }
 .detail-summary { grid-area: summary; padding: 4px 0 6px; }
 .detail-summary h1 { margin: 5px 0 0; font-size: clamp(26px, 4vw, 38px); overflow-wrap: anywhere; }
-.detail-category { margin: 0; font-size: 14px; }
+.detail-category { font-size: 14px; }
+.detail-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  color: #526071;
+  font-size: 14px;
+}
+.detail-facts li + li::before { content: '·'; margin-inline-end: 10px; }
 .detail-purchase { grid-area: purchase; min-width: 0; }
 .detail-price-card { position: sticky; top: 20px; }
 .detail-price-heading, .detail-deadline { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
@@ -339,8 +368,8 @@ onUnmounted(() => {
 .detail-delivery dt, .detail-delivery p { color: #526071; }
 .detail-delivery dd { margin: 4px 0 0; }
 .detail-delivery p { margin: 4px 0 0; line-height: 1.5; }
-.detail-actions { display: grid; gap: 8px; }
-.detail-actions button { min-height: 44px; margin: 0; font-weight: 700; }
+.detail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.detail-actions button { flex: 1 0 auto; min-height: 44px; margin: 0; font-weight: 700; }
 .detail-buy { background: #aa431f; color: #fff; }
 .detail-chat { border: 1px solid #ba7a60; background: white; color: #a53f1a; }
 .detail-actions-status { margin-top: 10px; font-size: 13px; text-align: center; }
@@ -353,7 +382,9 @@ onUnmounted(() => {
 .detail-seller p { margin: 3px 0 0; color: #19283a; font-weight: 700; overflow-wrap: anywhere; }
 .detail-avatar { display: grid; flex: 0 0 40px; height: 40px; place-items: center; border-radius: 50%; background: #fff0e5; color: #a53f1a; font-weight: 750; }
 @media (max-width: 740px) {
-  .detail-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "media" "summary" "purchase" "schedule" "seller"; }
+  .detail-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "summary" "media" "purchase" "schedule" "seller";
+  }
+  .detail-media { aspect-ratio: 3 / 2; }
   .detail-price-card { position: static; }
 }
 @media (max-width: 460px) {
