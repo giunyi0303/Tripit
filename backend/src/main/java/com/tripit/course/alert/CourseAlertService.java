@@ -176,7 +176,7 @@ public class CourseAlertService {
         notification.put("memberId", alert.getMemberId());
         notification.put("type", NOTIFICATION_TYPE);
         notification.put("title", "기다리던 코스가 생겼어요");
-        notification.put("body", truncate(alert.getSummary() + " · 새 매물 「" + product.title() + "」로 코스를 만들 수 있어요", 500));
+        notification.put("body", truncate(alert.getSummary() + " · 새 매물 「" + product.title() + "」" + com.tripit.course.edit.CourseEditService.ro(product.title()) + " 코스를 만들 수 있어요", 500));
         notification.put("productId", product.id());
         notification.put("createdAt", now);
         mapper.insertNotification(notification);
