@@ -20,6 +20,8 @@ public interface PurchaseRequestMapper {
 
     String lockRequestStatus(@Param("requestId") long requestId, @Param("sellerId") long sellerId);
 
+    int releaseCanceledReservation(@Param("productId") long productId);
+
     int reserveProduct(@Param("productId") long productId, @Param("sellerId") long sellerId);
 
     int decideRequest(@Param("requestId") long requestId, @Param("sellerId") long sellerId,

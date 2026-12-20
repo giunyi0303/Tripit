@@ -52,7 +52,12 @@ const statusLabels = {
   CANCELED: '취소 완료',
   EXPIRED: '기한 만료',
 };
-const productStatusLabels = { RESERVED: '예약 중', SOLD: '판매 완료' };
+const productStatusLabels = {
+  ON_SALE: '판매 중',
+  RESERVED: '예약 중',
+  SOLD: '판매 완료',
+  EXPIRED: '판매 마감',
+};
 const won = new Intl.NumberFormat('ko-KR');
 const clock = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul', dateStyle: 'medium', timeStyle: 'short',
@@ -295,8 +300,8 @@ async function requestCancellation(request) {
     }
     if (response.status !== 204) throw new Error('Payment cancellation not confirmed');
 
-    request.status = 'CANCELED';
     cancellationNotice.value = '결제 취소가 완료됐어요.';
+    await loadRequests();
   } catch {
     if (!lifetime.signal.aborted) {
       actionError.value = request.status === 'CANCEL_REQUESTED'

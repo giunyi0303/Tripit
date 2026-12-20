@@ -112,6 +112,7 @@ public class PurchasePaymentService {
         if (transfers.markCanceled(requestId, buyerId) != 1) {
             throw new IllegalStateException("결제 취소 결과를 저장할 수 없습니다.");
         }
+        requests.releaseCanceledReservation(target.productId());
     }
 
     private long requireActiveBuyer(String loginId) {

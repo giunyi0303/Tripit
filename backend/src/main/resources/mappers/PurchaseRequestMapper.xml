@@ -62,6 +62,13 @@
         FOR UPDATE
     </select>
 
+    <update id="releaseCanceledReservation">
+        UPDATE products
+        SET status = CASE WHEN sale_ends_at &gt; UTC_TIMESTAMP(6) THEN 'ON_SALE' ELSE 'EXPIRED' END,
+            version = version + 1
+        WHERE id = #{productId} AND status = 'RESERVED'
+    </update>
+
     <update id="reserveProduct">
         UPDATE products
         SET status = 'RESERVED', version = version + 1

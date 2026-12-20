@@ -272,7 +272,7 @@ class PurchaseRequestApiTest {
     }
 
     @Test
-    void 전액_취소가_확인되면_취소_완료하고_동시에_재시도해도_토스는_한_번만_호출한다() throws Exception {
+    void 전액_취소하면_마감_전_상품을_다시_판매하고_재시도해도_한_번만_변경한다() throws Exception {
         String orderId = 취소_대기_결제를_저장한다();
         when(toss.cancel("cancel-test-key", orderId)).thenReturn(
                 new TossCardPaymentClient.Cancellation("cancel-test-key", orderId, 12000, 0, "KRW", "CANCELED"));
@@ -295,8 +295,27 @@ class PurchaseRequestApiTest {
         }
         mvc.perform(post(url).with(user("buyer")).with(csrf())).andExpect(status().isNoContent());
         verify(toss).cancel("cancel-test-key", orderId);
+        assertThat(jdbc.queryForObject("SELECT version FROM products WHERE id = 1", Integer.class)).isEqualTo(1);
         mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
-                .andExpect(jsonPath("$[0].status").value("CANCELED"));
+                .andExpect(jsonPath("$[0].status").value("CANCELED"))
+                .andExpect(jsonPath("$[0].productStatus").value("ON_SALE"));
+        mvc.perform(get("/api/products/1")).andExpect(status().isOk());
+    }
+
+    @Test
+    void 전액_취소가_확인됐을_때_판매_기한이_지났으면_상품을_판매_마감한다() throws Exception {
+        String orderId = 취소_대기_결제를_저장한다();
+        jdbc.update("UPDATE products SET sale_ends_at = ? WHERE id = 1",
+                LocalDateTime.now(ZoneOffset.UTC).minusMinutes(1));
+        when(toss.cancel("cancel-test-key", orderId)).thenReturn(
+                new TossCardPaymentClient.Cancellation("cancel-test-key", orderId, 12000, 0, "KRW", "CANCELED"));
+
+        mvc.perform(post("/api/me/purchase-requests/10/payment/cancel").with(user("buyer")).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/me/purchase-requests/received").with(user("seller")))
+                .andExpect(jsonPath("$[0].status").value("CANCELED"))
+                .andExpect(jsonPath("$[0].productStatus").value("EXPIRED"));
+        mvc.perform(get("/api/products/1")).andExpect(status().isNotFound());
     }
 
     @Test
@@ -313,7 +332,8 @@ class PurchaseRequestApiTest {
         for (int attempt = 0; attempt < 3; attempt++) {
             mvc.perform(post(url).with(user("buyer")).with(csrf())).andExpect(status().isBadGateway());
             mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
-                    .andExpect(jsonPath("$[0].status").value("CANCEL_REQUESTED"));
+                    .andExpect(jsonPath("$[0].status").value("CANCEL_REQUESTED"))
+                    .andExpect(jsonPath("$[0].productStatus").value("RESERVED"));
         }
         mvc.perform(post(url).with(user("buyer")).with(csrf())).andExpect(status().isNoContent());
         mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
