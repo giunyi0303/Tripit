@@ -30,11 +30,18 @@
     </select>
 
     <select id="lockBuyerCancellationTarget" resultType="com.tripit.purchase.PurchaseTransferMapper$CancellationTarget">
-        SELECT product_id, seller_id, (cancellation_requested_at IS NOT NULL) AS cancellation_requested
+        SELECT product_id, seller_id, status, (cancellation_requested_at IS NOT NULL) AS cancellation_requested
         FROM purchase_requests
         WHERE id = #{requestId} AND buyer_id = #{buyerId}
         FOR UPDATE
     </select>
+
+    <update id="markCanceled">
+        UPDATE purchase_requests
+        SET status = 'CANCELED', updated_at = UTC_TIMESTAMP(6)
+        WHERE id = #{requestId} AND buyer_id = #{buyerId} AND status = 'PAID'
+          AND cancellation_requested_at IS NOT NULL
+    </update>
 
     <update id="markCancellationRequested">
         UPDATE purchase_requests

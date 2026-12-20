@@ -82,6 +82,38 @@ public class PurchasePaymentService {
         }
     }
 
+    @Transactional
+    public void cancel(long requestId, String loginId) {
+        long buyerId = requireActiveBuyer(loginId);
+        // 승인과 인수 확인과 같은 순서로 상품 행을 먼저 잠근다.
+        lockProduct(requestId, buyerId);
+        var target = transfers.lockBuyerCancellationTarget(requestId, buyerId);
+        if (target == null || !target.cancellationRequested()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "취소 접수된 거래만 결제를 취소할 수 있습니다.");
+        }
+        if ("CANCELED".equals(target.status())) {
+            return;
+        }
+        if (!"PAID".equals(target.status())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "현재 거래 상태에서는 결제를 취소할 수 없습니다.");
+        }
+        PaymentOrder order = payments.lockApprovedOrder(requestId);
+        if (order == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "승인된 결제를 찾을 수 없습니다.");
+        }
+
+        var result = toss.cancel(order.getPaymentKey(), order.getOrderId());
+        if (result == null || !"CANCELED".equals(result.status()) || !"KRW".equals(result.currency())
+                || !order.getPaymentKey().equals(result.paymentKey()) || !order.getOrderId().equals(result.orderId())
+                || !Integer.valueOf(order.getAmount()).equals(result.totalAmount())
+                || !Integer.valueOf(0).equals(result.balanceAmount())) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "결제사의 전액 취소를 확인하지 못했습니다.");
+        }
+        if (transfers.markCanceled(requestId, buyerId) != 1) {
+            throw new IllegalStateException("결제 취소 결과를 저장할 수 없습니다.");
+        }
+    }
+
     private long requireActiveBuyer(String loginId) {
         MemberLoginInfo member = members.findByLoginId(loginId);
         if (member == null || !"ACTIVE".equals(member.getStatus())) {

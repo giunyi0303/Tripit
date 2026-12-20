@@ -86,6 +86,12 @@ public class PurchaseRequestController {
                 new TossCardPaymentClient.Confirmation(request.paymentKey(), request.orderId(), request.amount()));
     }
 
+    @PostMapping("/api/me/purchase-requests/{requestId}/payment/cancel")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cancelPayment(@PathVariable("requestId") long requestId, Principal principal) {
+        paymentService.cancel(requestId, principal.getName());
+    }
+
     @PostMapping("/api/me/purchase-requests/{requestId}/transfer")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void registerTransfer(@PathVariable("requestId") long requestId, Principal principal,

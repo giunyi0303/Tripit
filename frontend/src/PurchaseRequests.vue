@@ -49,7 +49,7 @@ const statusLabels = {
   COMPLETED: '거래 완료',
   REJECTED: '거절됨',
   CANCEL_REQUESTED: '취소 처리 중',
-  CANCELED: '취소됨',
+  CANCELED: '취소 완료',
   EXPIRED: '기한 만료',
 };
 const productStatusLabels = { RESERVED: '예약 중', SOLD: '판매 완료' };
@@ -261,33 +261,47 @@ function canRequestCancellation(request) {
 }
 
 async function requestCancellation(request) {
-  if (submitting.value || !canRequestCancellation(request)) return;
+  const retrying = props.sent && request.status === 'CANCEL_REQUESTED';
+  if (submitting.value || (!retrying && !canRequestCancellation(request))) return;
 
   submitting.value = true;
   cancellingRequestId.value = request.id;
   actionError.value = '';
   cancellationNotice.value = '';
+  const endpoint = `/api/me/purchase-requests/${request.id}`;
+  const options = { signal: lifetime.signal };
   try {
-    const response = await sessionPost(`/api/me/purchase-requests/${request.id}/cancel-request`, {
-      signal: lifetime.signal,
-    });
+    if (!retrying) {
+      const response = await sessionPost(`${endpoint}/cancel-request`, options);
+      if (lifetime.signal.aborted) return;
+      if (response.status === 401) {
+        status.value = 'login';
+        return;
+      }
+      if (response.status === 409) {
+        actionError.value = '현재 상태에서는 취소를 요청할 수 없어요. 거래 상태를 다시 확인해 주세요.';
+        await loadRequests();
+        return;
+      }
+      if (response.status !== 204) throw new Error('Cancellation request failed');
+      request.status = 'CANCEL_REQUESTED';
+    }
+
+    const response = await sessionPost(`${endpoint}/payment/cancel`, options);
     if (lifetime.signal.aborted) return;
     if (response.status === 401) {
       status.value = 'login';
       return;
     }
-    if (response.status === 409) {
-      actionError.value = '현재 상태에서는 취소를 요청할 수 없어요. 거래 상태를 다시 확인해 주세요.';
-      await loadRequests();
-      return;
-    }
-    if (response.status !== 204) throw new Error('Cancellation request failed');
+    if (response.status !== 204) throw new Error('Payment cancellation not confirmed');
 
-    cancellationNotice.value = '취소 요청을 접수했어요.';
-    await loadRequests();
+    request.status = 'CANCELED';
+    cancellationNotice.value = '결제 취소가 완료됐어요.';
   } catch {
     if (!lifetime.signal.aborted) {
-      actionError.value = '취소 요청을 처리하지 못했어요. 목록을 새로고침한 뒤 다시 확인해 주세요.';
+      actionError.value = request.status === 'CANCEL_REQUESTED'
+        ? '결제 취소 결과를 확인하지 못했어요. 결제 취소 다시 시도를 눌러 주세요.'
+        : '취소 접수 결과를 확인하지 못했어요. 목록을 새로고침한 뒤 다시 확인해 주세요.';
     }
   } finally {
     cancellingRequestId.value = null;
@@ -466,6 +480,11 @@ onUnmounted(() => {
                       :disabled="submitting || transferLoading || loadingTicketId !== null"
                       @click="confirmReceipt(request)">
                 {{ confirmingReceiptId === request.id ? '확인 중…' : '인수 확인' }}
+              </button>
+            </div>
+            <div v-else-if="sent && request.status === 'CANCEL_REQUESTED'" class="received-actions">
+              <button type="button" class="received-reject" :disabled="submitting" @click="requestCancellation(request)">
+                {{ cancellingRequestId === request.id ? '결제 취소 확인 중…' : '결제 취소 다시 시도' }}
               </button>
             </div>
             <div v-else-if="canRequestCancellation(request)" class="received-actions">

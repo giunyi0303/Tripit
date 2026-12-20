@@ -272,6 +272,79 @@ class PurchaseRequestApiTest {
     }
 
     @Test
+    void 전액_취소가_확인되면_취소_완료하고_동시에_재시도해도_토스는_한_번만_호출한다() throws Exception {
+        String orderId = 취소_대기_결제를_저장한다();
+        when(toss.cancel("cancel-test-key", orderId)).thenReturn(
+                new TossCardPaymentClient.Cancellation("cancel-test-key", orderId, 12000, 0, "KRW", "CANCELED"));
+        String url = "/api/me/purchase-requests/10/payment/cancel";
+        mvc.perform(post(url).with(user("seller")).with(csrf())).andExpect(status().isNotFound());
+
+        CyclicBarrier start = new CyclicBarrier(2);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Callable<Integer> cancel = () -> {
+                start.await(5, TimeUnit.SECONDS);
+                return mvc.perform(post(url).with(user("buyer")).with(csrf())).andReturn().getResponse().getStatus();
+            };
+            Future<Integer> first = executor.submit(cancel);
+            Future<Integer> second = executor.submit(cancel);
+            assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo(204);
+            assertThat(second.get(10, TimeUnit.SECONDS)).isEqualTo(204);
+        } finally {
+            executor.shutdownNow();
+        }
+        mvc.perform(post(url).with(user("buyer")).with(csrf())).andExpect(status().isNoContent());
+        verify(toss).cancel("cancel-test-key", orderId);
+        mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
+                .andExpect(jsonPath("$[0].status").value("CANCELED"));
+    }
+
+    @Test
+    void 취소_응답이_없거나_부분_취소이거나_주문이_다르면_취소_처리_중을_유지한다() throws Exception {
+        String orderId = 취소_대기_결제를_저장한다();
+        when(toss.cancel("cancel-test-key", orderId)).thenReturn(null,
+                new TossCardPaymentClient.Cancellation("cancel-test-key", orderId, 12000, 1000, "KRW",
+                        "PARTIAL_CANCELED"),
+                new TossCardPaymentClient.Cancellation("cancel-test-key", "other-order", 12000, 0, "KRW",
+                        "CANCELED"),
+                new TossCardPaymentClient.Cancellation("cancel-test-key", orderId, 12000, 0, "KRW", "CANCELED"));
+
+        String url = "/api/me/purchase-requests/10/payment/cancel";
+        for (int attempt = 0; attempt < 3; attempt++) {
+            mvc.perform(post(url).with(user("buyer")).with(csrf())).andExpect(status().isBadGateway());
+            mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
+                    .andExpect(jsonPath("$[0].status").value("CANCEL_REQUESTED"));
+        }
+        mvc.perform(post(url).with(user("buyer")).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
+                .andExpect(jsonPath("$[0].status").value("CANCELED"));
+    }
+
+    @Test
+    void 취소를_접수하지_않으면_토스에_결제_취소를_보내지_않는다() throws Exception {
+        취소_대기_결제를_저장한다();
+        jdbc.update("UPDATE purchase_requests SET cancellation_requested_at = NULL WHERE id = 10");
+        mvc.perform(post("/api/me/purchase-requests/10/payment/cancel").with(user("buyer")).with(csrf()))
+                .andExpect(status().isConflict());
+        verifyNoInteractions(toss);
+    }
+
+    private String 취소_대기_결제를_저장한다() {
+        요청을_저장한다(10, 2);
+        jdbc.update("UPDATE products SET status = 'RESERVED' WHERE id = 1");
+        jdbc.update("""
+                UPDATE purchase_requests SET status = 'PAID', cancellation_requested_at = CURRENT_TIMESTAMP
+                WHERE id = 10
+                """);
+        String orderId = "cancel-test-order";
+        jdbc.update("""
+                INSERT INTO purchase_payments (request_id, order_id, amount, payment_key, approved_at)
+                VALUES (10, ?, 12000, 'cancel-test-key', CURRENT_TIMESTAMP)
+                """, orderId);
+        return orderId;
+    }
+
+    @Test
     void 결제_트랜잭션이_롤백되면_판매자_알림을_저장하거나_전송하지_않는다() throws Exception {
         String orderId = 결제를_준비한다();
         var confirmation = new TossCardPaymentClient.Confirmation("payment-key", orderId, 12000);

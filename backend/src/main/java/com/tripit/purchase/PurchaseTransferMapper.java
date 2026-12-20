@@ -11,6 +11,8 @@ public interface PurchaseTransferMapper {
 
     CancellationTarget lockBuyerCancellationTarget(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
 
+    int markCanceled(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
+
     int markCancellationRequested(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
 
     int markTransferred(@Param("requestId") long requestId, @Param("sellerId") long sellerId);
@@ -31,7 +33,7 @@ public interface PurchaseTransferMapper {
 
     record ReminderCandidate(long requestId, long productId, long sellerId) {}
 
-    record CancellationTarget(long productId, long sellerId, boolean cancellationRequested) {}
+    record CancellationTarget(long productId, long sellerId, String status, boolean cancellationRequested) {}
 
     record TransferRecipient(long buyerId, long productId) {}
 }

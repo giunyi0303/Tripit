@@ -56,6 +56,35 @@ public class TossCardPaymentClient {
         }
     }
 
+    public Cancellation cancel(String paymentKey, String orderId) {
+        testClientKey();
+        try {
+            return client.post()
+                    .uri("/v1/payments/{paymentKey}/cancel", paymentKey)
+                    .headers(headers -> headers.setBasicAuth(secretKey, ""))
+                    .header("Idempotency-Key", "tripit-cancel-" + orderId)
+                    .body(new CancelRequest("전달 기한 초과"))
+                    .retrieve()
+                    .body(Cancellation.class);
+        } catch (RestClientException exception) {
+            // 요청이 처리된 뒤 응답만 유실됐을 수 있어 결제 상태를 다시 조회한다.
+            try {
+                return client.get()
+                        .uri("/v1/payments/{paymentKey}", paymentKey)
+                        .headers(headers -> headers.setBasicAuth(secretKey, ""))
+                        .retrieve()
+                        .body(Cancellation.class);
+            } catch (RestClientException lookupException) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "결제 취소를 확인하지 못했습니다.");
+            }
+        }
+    }
+
+    private record CancelRequest(String cancelReason) {}
+
+    public record Cancellation(String paymentKey, String orderId, Integer totalAmount, Integer balanceAmount,
+                               String currency, String status) {}
+
     public record Confirmation(String paymentKey, String orderId, int amount) {}
 
     public record Approval(String paymentKey, String orderId, Integer totalAmount, String currency, String status) {}
