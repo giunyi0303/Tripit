@@ -2,6 +2,27 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.tripit.purchase.PurchaseTransferMapper">
+    <sql id="upcomingTransfer">
+        status = 'PAID'
+        AND transfer_reminded_at IS NULL
+        AND transfer_due_at &gt; UTC_TIMESTAMP(6)
+        AND transfer_due_at &lt;= TIMESTAMPADD(HOUR, 1, UTC_TIMESTAMP(6))
+    </sql>
+
+    <select id="findUpcomingTransfers" resultType="com.tripit.purchase.PurchaseTransferMapper$ReminderCandidate">
+        SELECT id AS request_id, product_id, seller_id
+        FROM purchase_requests
+        WHERE <include refid="upcomingTransfer"/>
+        ORDER BY transfer_due_at, id
+        LIMIT 100
+    </select>
+
+    <update id="markReminderSent">
+        UPDATE purchase_requests
+        SET transfer_reminded_at = UTC_TIMESTAMP(6)
+        WHERE id = #{requestId} AND <include refid="upcomingTransfer"/>
+    </update>
+
     <select id="findTransferRecipient" resultType="com.tripit.purchase.PurchaseTransferMapper$TransferRecipient">
         SELECT buyer_id, product_id FROM purchase_requests
         WHERE id = #{requestId} AND seller_id = #{sellerId}

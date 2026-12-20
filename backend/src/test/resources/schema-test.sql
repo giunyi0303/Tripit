@@ -100,6 +100,7 @@ CREATE TABLE IF NOT EXISTS purchase_requests (
     status VARCHAR(20) NOT NULL DEFAULT 'REQUESTED',
     reservation_expires_at DATETIME(6) NULL,
     transfer_due_at DATETIME(6) NULL,
+    transfer_reminded_at DATETIME(6) NULL,
     created_at DATETIME(6) NOT NULL,
     updated_at DATETIME(6) NOT NULL,
 
@@ -122,7 +123,8 @@ CREATE TABLE IF NOT EXISTS purchase_requests (
         )),
 
     INDEX idx_purchase_requests_buyer (buyer_id, created_at, id),
-    INDEX idx_purchase_requests_seller (seller_id, created_at, id)
+    INDEX idx_purchase_requests_seller (seller_id, created_at, id),
+    INDEX idx_purchase_transfer_reminder (status, transfer_reminded_at, transfer_due_at, id)
 );
 
 CREATE TABLE IF NOT EXISTS product_evidence_reviews (

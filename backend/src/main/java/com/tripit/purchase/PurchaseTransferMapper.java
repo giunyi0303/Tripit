@@ -1,5 +1,7 @@
 package com.tripit.purchase;
 
+import java.util.List;
+
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -18,6 +20,12 @@ public interface PurchaseTransferMapper {
     int markProductSold(@Param("productId") long productId);
 
     String findBuyerTransfer(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
+
+    List<ReminderCandidate> findUpcomingTransfers();
+
+    int markReminderSent(@Param("requestId") long requestId);
+
+    record ReminderCandidate(long requestId, long productId, long sellerId) {}
 
     record TransferRecipient(long buyerId, long productId) {}
 }

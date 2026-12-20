@@ -45,7 +45,10 @@ import org.springframework.http.MediaType;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
-@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:purchase-request;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1")
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:purchase-request;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+        "tripit.purchase.transfer-reminder-cron=-"
+})
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class PurchaseRequestApiTest {
@@ -61,6 +64,9 @@ class PurchaseRequestApiTest {
 
     @Autowired
     PurchasePaymentService purchasePaymentService;
+
+    @Autowired
+    PurchaseTransferReminder transferReminder;
 
     @Autowired
     TransactionTemplate transactionTemplate;
@@ -162,6 +168,43 @@ class PurchaseRequestApiTest {
                 .andExpect(jsonPath("$[0].transferDueAt").value(dueAt));
         mvc.perform(get("/api/me/purchase-requests/received").with(user("seller")))
                 .andExpect(jsonPath("$[0].transferDueAt").value(dueAt));
+    }
+
+    @Test
+    void 전달_기한이_임박한_거래는_반복_확인해도_판매자에게_한_번만_알린다() throws Exception {
+        요청을_저장한다(10, 2);
+        LocalDateTime due = LocalDateTime.now(ZoneOffset.UTC).plusMinutes(30);
+        jdbc.update("UPDATE purchase_requests SET status = 'PAID', transfer_due_at = ? WHERE id = 10", due);
+
+        transactionTemplate.executeWithoutResult(transaction -> {
+            transferReminder.notifySellers();
+            verifyNoInteractions(socketHandler);
+        });
+        transferReminder.notifySellers();
+
+        assertThat(jdbc.queryForList("""
+                SELECT member_id FROM notifications WHERE type = 'PURCHASE_TRANSFER_DUE'
+                """, Long.class)).containsExactly(1L);
+        verify(socketHandler).sendPurchaseNotification("seller", 10L);
+        mvc.perform(get("/api/me/purchase-notifications").with(user("seller")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].type").value("PURCHASE_TRANSFER_DUE"));
+    }
+
+    @Test
+    void 전달_기한이_없거나_범위_밖이거나_이미_양도했으면_알리지_않는다() {
+        요청을_저장한다(10, 2);
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        for (LocalDateTime due : java.util.Arrays.asList(null, now.minusMinutes(10), now.plusHours(2))) {
+            jdbc.update("UPDATE purchase_requests SET status = 'PAID', transfer_due_at = ? WHERE id = 10", due);
+            transferReminder.notifySellers();
+        }
+        jdbc.update("UPDATE purchase_requests SET status = 'TRANSFERRED', transfer_due_at = ? WHERE id = 10",
+                now.plusMinutes(30));
+        transferReminder.notifySellers();
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications", Integer.class)).isZero();
+        verifyNoInteractions(socketHandler);
     }
 
     @Test
