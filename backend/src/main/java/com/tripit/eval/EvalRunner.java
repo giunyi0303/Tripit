@@ -46,6 +46,7 @@ public class EvalRunner implements ApplicationRunner {
     private final PreferenceEvaluator preferenceEvaluator;
     private final WishEvaluator wishEvaluator;
     private final FlowEvaluator flowEvaluator;
+    private final PurposeEvaluator purposeEvaluator;
     private final RetryEvaluator retryEvaluator;
     private final StrategyEvaluator strategyEvaluator;
     private final EvalMapper mapper;
@@ -64,6 +65,7 @@ public class EvalRunner implements ApplicationRunner {
 
     public EvalRunner(ParseEvaluator parseEvaluator, QualityEvaluator qualityEvaluator, UrgencyEvaluator urgencyEvaluator,
                       StyleEvaluator styleEvaluator, PreferenceEvaluator preferenceEvaluator, WishEvaluator wishEvaluator, FlowEvaluator flowEvaluator,
+                      PurposeEvaluator purposeEvaluator,
                       RetryEvaluator retryEvaluator, StrategyEvaluator strategyEvaluator, EvalMapper mapper, ObjectMapper objectMapper, ApplicationContext context, Clock clock,
                       @Value("${tripit.eval.targets:parse,edit,retry,quality,flow}") List<String> targets,
                       @Value("${tripit.eval.versions:rule,parse_v1,parse_v2}") List<String> versions,
@@ -81,6 +83,7 @@ public class EvalRunner implements ApplicationRunner {
         this.preferenceEvaluator = preferenceEvaluator;
         this.wishEvaluator = wishEvaluator;
         this.flowEvaluator = flowEvaluator;
+        this.purposeEvaluator = purposeEvaluator;
         this.retryEvaluator = retryEvaluator;
         this.strategyEvaluator = strategyEvaluator;
         this.mapper = mapper;
@@ -150,6 +153,9 @@ public class EvalRunner implements ApplicationRunner {
         }
         if (targets.contains("preference")) {
             out.append(preferenceEvaluator.run(scenarios, SEED, regions).toTable()).append('\n');
+        }
+        if (targets.contains("purpose")) {
+            out.append(purposeEvaluator.run(scenarios, SEED, regions)).append('\n');
         }
         if (targets.contains("reason")) {
             out.append(flowEvaluator.runReasons(scenarios, cases)).append('\n');

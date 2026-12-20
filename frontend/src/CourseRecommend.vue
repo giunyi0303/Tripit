@@ -499,6 +499,16 @@ function bestIndexes(values, better) {
 }
 
 // 코스마다 붙이는 배지. 다른 코스보다 나은 점만 보여준다.
+// 코스마다 붙은 목적("가성비 코스")을 번호와 함께 보여 준다. "2번 코스 고쳐줘"처럼 번호로 말할 수 있게 번호는 남긴다
+function rankLabel(course) {
+  return course.purposeLabel ? `${course.rank} · ${course.purposeLabel}` : `추천 ${course.rank}`;
+}
+
+// 좁은 탭에는 "코스"를 뺀다 ("2 · 가성비")
+function tabLabel(course) {
+  return course.purposeLabel ? `${course.rank} · ${course.purposeLabel.replace(/ 코스$/, '')}` : `추천 ${course.rank}`;
+}
+
 const badges = computed(() => {
   const courses = result.value?.courses ?? [];
   const byRank = Object.fromEntries(courses.map(course => [course.rank, []]));
@@ -838,7 +848,7 @@ onUnmounted(() => {
             <div class="course-tabs">
               <button v-for="(course, index) in result.courses" :key="course.rank" type="button"
                       :aria-current="index === current ? 'true' : undefined" @click="showCourse(index)">
-                <b>추천 {{ course.rank }}</b><span>{{ won.format(course.totalPrice) }}원</span>
+                <b class="course-tab-label">{{ tabLabel(course) }}</b><span>{{ won.format(course.totalPrice) }}원</span>
               </button>
             </div>
             <button type="button" class="course-arrow" aria-label="다음 코스" @click="showCourse(current + 1)">›</button>
@@ -863,7 +873,7 @@ onUnmounted(() => {
                     <th scope="col">항목</th>
                     <th v-for="course in result.courses" :key="course.rank" scope="col">
                       <img v-if="photosOf(course).length" :src="photosOf(course)[0].thumbnailUrl" alt="" loading="lazy">
-                      <b>추천 {{ course.rank }}</b>
+                      <b>{{ rankLabel(course) }}</b>
                       <span>{{ regions[course.region] ?? course.region }} · {{ tripLength(nightsOf(course)) }}</span>
                       <ul v-if="badges[course.rank].length" class="course-badges">
                         <li v-for="badge in badges[course.rank]" :key="badge">{{ badge }}</li>
@@ -893,13 +903,13 @@ onUnmounted(() => {
             <div v-if="photosOf(course).length" class="course-photos" :data-count="photosOf(course).length">
               <img v-for="item in photosOf(course)" :key="item.thumbnailUrl" :src="item.thumbnailUrl" alt="" loading="lazy"
                    @error="failedPhotos.add(item.thumbnailUrl)">
-              <span class="course-rank">추천 {{ course.rank }}</span>
+              <span class="course-rank">{{ rankLabel(course) }}</span>
               <small v-if="photosOf(course).some(item => isTourPhoto(item.thumbnailUrl))" class="course-photo-credit">{{ tourPhotoCredit }} · 근처 장소</small>
             </div>
             <div class="course-card-body">
               <header class="market-page-heading">
                 <div>
-                  <span v-if="!photosOf(course).length" class="course-rank">추천 {{ course.rank }}</span>
+                  <span v-if="!photosOf(course).length" class="course-rank">{{ rankLabel(course) }}</span>
                   <h3>{{ regions[course.region] ?? course.region }} · {{ course.startDate }}{{ course.endDate === course.startDate ? '' : ` ~ ${course.endDate}` }}</h3>
                   <ul class="course-facts">
                     <li v-for="fact in factsOf(course)" :key="fact">{{ fact }}</li>

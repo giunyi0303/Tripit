@@ -142,7 +142,7 @@ public class PreferenceEvaluator {
         return m.preferenceCoverage() != null && m.preferenceCoverage() >= 1;
     }
 
-    private List<CourseCandidate> search(CombinationEngine engine, Scenario s, List<Product> candidates, LocalDate today) {
+    List<CourseCandidate> search(CombinationEngine engine, Scenario s, List<Product> candidates, LocalDate today) {
         List<LocalDate> starts = candidates.stream().map(p -> p.getStartAt().toLocalDate()).distinct().sorted().toList();
         int nodesPerRun = starts.isEmpty() ? 0 : Math.max(1_000, props.maxNodes() / starts.size());
         List<String> preferences = s.conditions().preferences();

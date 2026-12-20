@@ -16,6 +16,7 @@ import com.tripit.course.dto.RecommendResponse;
 import com.tripit.course.engine.CombinationEngine;
 import com.tripit.course.engine.CourseCandidate;
 import com.tripit.course.engine.CourseScorer;
+import com.tripit.course.engine.CoursePurpose;
 import com.tripit.course.engine.CourseSelector;
 import com.tripit.course.engine.EngineInput;
 import com.tripit.course.engine.EngineResult;
@@ -163,8 +164,11 @@ public class CourseRecommendService {
         }
 
         long verifyStarted = System.nanoTime();
+        // 코스마다 목적(가성비, 이동 최소 등)을 하나씩 붙여 고른다. 무작위 추천은 목적 없이
+        List<CoursePurpose> purposes = random ? List.of()
+                : CoursePurpose.forRequest(spec.travelStyle(), !spec.preferences().isEmpty());
         TravelTimeVerifier.Verification verification = verifier.select(
-                random ? sample(outcome.ranked()) : outcome.ranked(), props.courseCount());
+                random ? sample(outcome.ranked()) : outcome.ranked(), props.courseCount(), purposes);
         long verifyMs = elapsedMs(verifyStarted);
         List<CourseCandidate> selectedCourses = verification.selected().stream().map(CourseSelector.Selected::course).toList();
 
@@ -266,7 +270,7 @@ public class CourseRecommendService {
         TravelTimeVerifier.CourseTravel travel = verification.travelOf(selected.course());
         ScheduleFiller.CourseFill fill = filler.fillAll(List.of(selected.course()), spec.preferences(), spec.travelStyle())
                 .fillOf(selected.course());
-        CourseDto changed = toDto(rank, selected, travel, fill, verification.stats().failures() == 0);
+        CourseDto changed = toDto(rank, selected, travel, fill, verification.stats().failures() == 0).withPurposeOf(course);
         saveEdited(session, changed, travel.failed() || fill.failed());
         return changed;
     }
@@ -353,7 +357,7 @@ public class CourseRecommendService {
         TravelTimeVerifier.CourseTravel travel = verification.travelOf(selected.course());
         ScheduleFiller.CourseFill fill = filler.fillAll(List.of(selected.course()), spec.preferences(), spec.travelStyle())
                 .fillOf(selected.course());
-        CourseDto changed = toDto(rank, selected, travel, fill, verification.stats().failures() == 0);
+        CourseDto changed = toDto(rank, selected, travel, fill, verification.stats().failures() == 0).withPurposeOf(course);
         saveEdited(ctx.session(), changed, travel.failed() || fill.failed());
         return changed;
     }
@@ -755,7 +759,9 @@ public class CourseRecommendService {
                 course.metrics().totalPrice(),
                 course.metrics().totalOriginPrice(),
                 Math.round(selected.finalScore() * 1000) / 1000.0,
-                travel.estimated());
+                travel.estimated(),
+                selected.purpose() == null ? null : selected.purpose().name(),
+                selected.purpose() == null ? null : selected.purpose().label());
     }
 
     private ScheduleTravel.Stop stop(int dayNo, Product p) {

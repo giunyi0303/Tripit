@@ -88,6 +88,10 @@ class CourseEditServiceTest {
         assertThat(edited.course().items()).extracting(CourseItemDto::productId).contains(cheap.getId())
                 .doesNotContain(expensive.getId());
         assertThat(edited.course().totalPrice()).isLessThan(before.totalPrice());
+        // 고친 코스도 원래 자리의 목적을 그대로 단다
+        assertThat(response.courses()).extracting(CourseDto::purposeLabel)
+                .containsExactly("종합 추천", "가성비 코스", "이동 최소 코스").first();
+        assertThat(edited.course().purposeLabel()).isEqualTo(before.purposeLabel());
         assertThat(edited.message()).startsWith(before.rank() + "번 코스의 숙박권을").contains("200,000원 → 90,000원");
         // 바꾼 코스를 보관해서 이어서 저장하거나 또 고칠 수 있다
         assertThat(service.findSession(response.requestId()).orElseThrow().response().courses())
