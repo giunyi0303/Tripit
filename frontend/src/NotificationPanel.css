@@ -12,3 +12,9 @@
 .trip-notices li small { color: #8a97a8; font-size: 12px; }
 .trip-notices-readall { justify-self: end; padding: 0; border: 0; background: none; color: #a53f1a; font-size: 13px; font-weight: 700; cursor: pointer; }
 .trip-notices-manage { justify-self: start; color: #a53f1a; font-size: 13px; font-weight: 700; }
+
+/* 헤더 종 아이콘: 채팅 알림 수(위 오른쪽)와 겹치지 않게 코스 알림 수는 아래 오른쪽에 */
+.trip-course-count { position: absolute; right: -4px; bottom: -4px; min-width: 16px; padding: 1px 3px; box-sizing: border-box; border: 2px solid white; border-radius: 10px; background: #1f6f5c; color: white; font-size: 10px; font-weight: 800; line-height: 12px; text-align: center; }
+/* 코스 알림이 있으면 종 패널의 "새 알림이 없어요"(채팅 알림 안내)를 숨긴다 */
+#trip-notifications:has(.trip-notices-has-items) > p { display: none; }
+#trip-notifications .trip-notices { margin-top: 4px; }

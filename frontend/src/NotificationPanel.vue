@@ -4,7 +4,8 @@ import { sessionPost } from './security.js';
 import './NotificationPanel.css';
 
 // 받은 코스 알림 목록. 코스 알림 화면에 보인다. manageLink가 false면 "코스 알림 관리" 링크를 숨긴다
-const props = defineProps({ open: Boolean, manageLink: { type: Boolean, default: true } });
+// hideEmpty: 헤더 종 패널처럼 위에 다른 알림 안내가 있으면 "새 알림이 없어요"를 따로 보이지 않는다
+const props = defineProps({ open: Boolean, manageLink: { type: Boolean, default: true }, hideEmpty: Boolean });
 const emit = defineEmits(['unread', 'navigate']);
 
 const items = ref([]);
@@ -72,10 +73,11 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="trip-notices">
+  <div class="trip-notices" :class="{ 'trip-notices-has-items': items.length }">
     <p v-if="status === 'error' && !items.length">알림을 불러오지 못했어요.</p>
     <p v-else-if="status === 'loading' && !items.length">알림을 불러오는 중이에요.</p>
-    <p v-else-if="!items.length">새 알림이 없어요.</p>
+    <p v-else-if="!items.length && !hideEmpty">새 알림이 없어요.</p>
+    <template v-else-if="!items.length" />
     <template v-else>
       <button v-if="unreadCount" type="button" class="trip-notices-readall" @click="readAll">모두 읽음</button>
       <ul>

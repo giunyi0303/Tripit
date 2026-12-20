@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import logo from './assets/tripit-logo.png';
 import './TripHeader.css';
+import NotificationPanel from './NotificationPanel.vue';
 
 const props = defineProps({
   currentHash: String,
@@ -24,6 +25,7 @@ const openPanel = ref('');
 const controls = ref();
 const bell = ref();
 const profile = ref();
+const courseUnread = ref(0);
 const activeTab = computed(() => {
   const hash = props.currentHash || '#/';
   if (hash.startsWith('#/products/')) return '#/';
@@ -83,6 +85,7 @@ onUnmounted(() => {
             <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
           </svg>
           <span v-if="chatNotifications.length" class="trip-bell-count" aria-hidden="true">{{ chatNotifications.length }}</span>
+          <span v-if="courseUnread" class="trip-course-count" :aria-label="`코스 알림 ${courseUnread}개`">{{ courseUnread > 9 ? '9+' : courseUnread }}</span>
         </button>
         <button ref="profile" type="button" class="trip-trigger trip-profile"
                 :aria-expanded="openPanel === 'profile'" aria-controls="trip-profile"
@@ -106,6 +109,8 @@ onUnmounted(() => {
             </a>
           </template>
           <p v-else>새 알림이 없어요.</p>
+          <NotificationPanel v-if="signedInAs && !checkingSession" :open="openPanel === 'notifications'" hide-empty
+                             @unread="courseUnread = $event" @navigate="closePanel" />
         </section>
 
         <section v-show="openPanel === 'profile'" id="trip-profile"
