@@ -24,8 +24,21 @@ public interface ProductMapper {
             @Param("usageStartUtc") LocalDateTime usageStartUtc,
             @Param("usageEndUtc") LocalDateTime usageEndUtc,
             @Param("saleEndsUtc") LocalDateTime saleEndsUtc,
-            @Param("sellerId") long sellerId
+            @Param("sellerId") long sellerId,
+            @Param("generated") GeneratedProductId generated
     ); // 양도할 상품을 등록 하는 코드 sellerId 로 구분
+
+    class GeneratedProductId {
+        private Long id;
+
+        public Long getId() {
+            return id;
+        }
+
+        public void setId(Long id) {
+            this.id = id;
+        }
+    }
 
     List<MyProductSummaryResponse> findBySellerId(@Param("sellerId") long sellerId);
 

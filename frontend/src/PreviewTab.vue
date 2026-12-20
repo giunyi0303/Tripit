@@ -153,7 +153,7 @@ onUnmounted(() => lifetime.abort());
       <a href="#/trades" :aria-current="route === '#/trades' ? 'page' : undefined">구매</a>
       <a href="#/trades/sales" :aria-current="route === '#/trades/sales' ? 'page' : undefined">판매</a>
     </nav>
-    <PurchaseRequests :sent="route === '#/trades'" />
+    <PurchaseRequests :key="route" :sent="route === '#/trades'" />
   </main>
 </template>
 

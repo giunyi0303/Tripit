@@ -1,12 +1,17 @@
 package com.tripit.product;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.security.Principal;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -14,6 +19,8 @@ import org.springframework.web.server.ResponseStatusException;
 @RequiredArgsConstructor
 public class ProductController {
     private static final Set<String> TYPES = Set.of("STAY", "EXPERIENCE", "TICKET");
+    private static final int MAX_TICKET_BYTES = 5 * 1024 * 1024;
+    private static final byte[] PDF_HEADER = "%PDF-".getBytes(StandardCharsets.US_ASCII);
     private final ProductService productService;
 
     @GetMapping("/api/products")
@@ -47,7 +54,7 @@ public class ProductController {
         return productService.getPublicProductDetail(productId, principal == null ? null : principal.getName());
     }
 
-    @PostMapping("/api/products")
+    @PostMapping(value = "/api/products", consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public void createProduct(
             @RequestBody ProductCreateRequest request,
@@ -59,6 +66,27 @@ public class ProductController {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST, exception.getMessage(), exception
             );
+        }
+    }
+
+    @PostMapping(value = "/api/products", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public void createProductWithTicket(@RequestPart("product") ProductCreateRequest request,
+                                        @RequestPart("ticket") MultipartFile ticket,
+                                        Principal principal) throws IOException {
+        if (ticket.getSize() > MAX_TICKET_BYTES) {
+            throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE, "티켓 파일은 최대 5MB까지 가능합니다.");
+        }
+        byte[] pdf = ticket.getBytes();
+        if (!MediaType.APPLICATION_PDF_VALUE.equals(ticket.getContentType())
+                || pdf.length <= PDF_HEADER.length
+                || !Arrays.equals(pdf, 0, PDF_HEADER.length, PDF_HEADER, 0, PDF_HEADER.length)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "전자티켓을 PDF로 첨부해 주세요.");
+        }
+        try {
+            productService.createProduct(request, principal.getName(), pdf);
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage(), exception);
         }
     }
 

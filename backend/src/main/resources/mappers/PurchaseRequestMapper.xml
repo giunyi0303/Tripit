@@ -10,12 +10,17 @@
                p.title AS product_title,
                p.status AS product_status,
                seller.nickname AS seller_nickname,
+               (et.product_id IS NOT NULL AND pp.approved_at IS NOT NULL
+                   AND pp.payment_key IS NOT NULL AND pr.status IN ('TRANSFERRED', 'COMPLETED'))
+                   AS electronic_ticket_available,
                pr.price_snapshot,
                pr.status,
                pr.created_at AS created_at_utc
         FROM purchase_requests pr
         JOIN products p ON p.id = pr.product_id
         JOIN members seller ON seller.id = pr.seller_id
+        LEFT JOIN electronic_tickets et ON et.product_id = pr.product_id
+        LEFT JOIN purchase_payments pp ON pp.request_id = pr.id
         WHERE pr.buyer_id = #{buyerId}
         ORDER BY pr.created_at DESC, pr.id DESC
     </select>
@@ -92,7 +97,7 @@
 
     <select id="lockProduct"
             resultType="com.tripit.purchase.PurchaseRequestMapper$ProductForPurchase">
-        SELECT seller_id,
+        SELECT id, seller_id,
                price,
                status,
                (status = 'ON_SALE' AND sale_ends_at &gt; UTC_TIMESTAMP(6)) AS available

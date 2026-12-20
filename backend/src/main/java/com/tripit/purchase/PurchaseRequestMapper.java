@@ -50,6 +50,7 @@ public interface PurchaseRequestMapper {
     @Getter
     @Setter
     class ProductForPurchase {
+        private long id;
         private Long sellerId;
         private int price;
         private String status;

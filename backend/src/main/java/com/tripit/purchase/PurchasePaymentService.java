@@ -4,6 +4,7 @@ import java.util.UUID;
 
 import com.tripit.member.MemberLoginInfo;
 import com.tripit.member.MemberMapper;
+import com.tripit.product.ElectronicTicketMapper;
 import com.tripit.purchase.PurchasePaymentMapper.PaymentOrder;
 import com.tripit.purchase.PurchaseRequestMapper.ProductForPurchase;
 import com.tripit.purchase.TossCardPaymentClient.Approval;
@@ -22,6 +23,8 @@ public class PurchasePaymentService {
     private final PurchaseRequestMapper requests;
     private final PurchasePaymentMapper payments;
     private final TossCardPaymentClient toss;
+    private final ElectronicTicketMapper electronicTickets;
+    private final PurchaseTransferMapper transfers;
 
     @Transactional
     public Checkout prepare(long requestId, String loginId) {
@@ -67,6 +70,10 @@ public class PurchasePaymentService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "결제 결과를 저장할 수 없습니다.");
         }
         payments.saveApproval(requestId, approval.paymentKey());
+        if (electronicTickets.existsForProduct(product.getId())
+                && transfers.markTransferred(requestId, product.getSellerId()) != 1) {
+            throw new IllegalStateException("전자티켓 양도 상태를 저장할 수 없습니다.");
+        }
     }
 
     private long requireActiveBuyer(String loginId) {

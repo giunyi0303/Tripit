@@ -15,7 +15,7 @@ function finishEdit() {
   void load();
 }
 const productTypes = { STAY: '숙박권', EXPERIENCE: '체험권', TICKET: '이용권' };
-const statusLabels = { ON_SALE: '판매 중', EXPIRED: '마감', STOPPED: '판매 중지' };
+const statusLabels = { ON_SALE: '판매 중', SOLD: '판매 완료', EXPIRED: '마감', STOPPED: '판매 중지' };
 const dateFormat = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',
   dateStyle: 'medium',

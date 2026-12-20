@@ -18,6 +18,7 @@ public class SentPurchaseRequestResponse {
     private String sellerNickname;
     private int priceSnapshot;
     private String status;
+    private boolean electronicTicketAvailable;
     private OffsetDateTime createdAt;
 
     public void setCreatedAtUtc(LocalDateTime createdAtUtc) {

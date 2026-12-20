@@ -192,3 +192,17 @@ CREATE TABLE IF NOT EXISTS purchase_payments (
     approved_at DATETIME(6) NULL,
     FOREIGN KEY (request_id) REFERENCES purchase_requests(id)
 );
+
+CREATE TABLE IF NOT EXISTS purchase_transfers (
+    request_id BIGINT NOT NULL PRIMARY KEY,
+    transfer_details VARCHAR(1000) NOT NULL,
+    CONSTRAINT fk_purchase_transfers_request
+        FOREIGN KEY (request_id) REFERENCES purchase_requests(id)
+);
+
+CREATE TABLE IF NOT EXISTS electronic_tickets (
+    product_id BIGINT NOT NULL PRIMARY KEY,
+    pdf MEDIUMBLOB NOT NULL,
+    CONSTRAINT fk_electronic_tickets_product
+        FOREIGN KEY (product_id) REFERENCES products(id)
+);

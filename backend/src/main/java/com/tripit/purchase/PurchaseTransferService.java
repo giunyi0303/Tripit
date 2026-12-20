@@ -1,0 +1,69 @@
+package com.tripit.purchase;
+
+import com.tripit.member.MemberLoginInfo;
+import com.tripit.member.MemberMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+@RequiredArgsConstructor
+public class PurchaseTransferService {
+
+    private final MemberMapper members;
+    private final PurchaseTransferMapper transfers;
+    private final PurchaseRequestMapper requests;
+
+    @Transactional
+    public void confirmReceipt(long requestId, String loginId) {
+        long buyerId = requireActiveMember(loginId);
+        Long productId = requests.findBuyerProductId(requestId, buyerId);
+        if (productId == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "구매 요청을 찾을 수 없습니다.");
+        }
+
+        // 결제와 수락 처리와 같은 순서로 상품 행을 먼저 잠근다.
+        var product = requests.lockProduct(productId);
+        String status = transfers.lockBuyerRequestStatus(requestId, buyerId);
+        if ("COMPLETED".equals(status) && product != null && "SOLD".equals(product.getStatus())) {
+            return;
+        }
+        if (!"TRANSFERRED".equals(status)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "양도가 끝난 거래만 인수 확인할 수 있습니다.");
+        }
+        if (transfers.markCompleted(requestId, buyerId) != 1 || transfers.markProductSold(productId) != 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "거래를 완료할 수 없는 상태입니다.");
+        }
+    }
+
+    @Transactional
+    public void register(long requestId, String loginId, String transferDetails) {
+        long sellerId = requireActiveMember(loginId);
+        if (transfers.findSellerRequestStatus(requestId, sellerId) == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "판매 요청을 찾을 수 없습니다.");
+        }
+        if (transfers.markTransferred(requestId, sellerId) != 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "결제 완료된 거래에만 양도 정보를 등록할 수 있습니다.");
+        }
+        transfers.insertTransfer(requestId, transferDetails.strip());
+    }
+
+    @Transactional(readOnly = true)
+    public String getTransfer(long requestId, String loginId) {
+        String details = transfers.findBuyerTransfer(requestId, requireActiveMember(loginId));
+        if (details == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "양도 정보를 찾을 수 없습니다.");
+        }
+        return details;
+    }
+
+    private long requireActiveMember(String loginId) {
+        MemberLoginInfo member = members.findByLoginId(loginId);
+        if (member == null || !"ACTIVE".equals(member.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
+        return member.getId();
+    }
+}

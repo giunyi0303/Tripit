@@ -41,7 +41,7 @@
         SELECT COUNT(*) FROM products
         <include refid="availableConditions"/>
     </select>
-    <insert id="insertProduct">
+    <insert id="insertProduct" useGeneratedKeys="true" keyProperty="generated.id" keyColumn="id">
         INSERT INTO products (
         title, type, price, original_price,
         capacity, usage_start_at, usage_end_at, sale_ends_at,
