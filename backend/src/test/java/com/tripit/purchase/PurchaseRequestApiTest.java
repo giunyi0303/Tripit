@@ -208,6 +208,70 @@ class PurchaseRequestApiTest {
     }
 
     @Test
+    void 기한을_넘긴_거래의_구매자만_취소를_요청하고_중복_요청은_한_번만_접수한다() throws Exception {
+        요청을_저장한다(10, 2);
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        jdbc.update("UPDATE purchase_requests SET status = 'PAID', transfer_due_at = ? WHERE id = 10", now.plusHours(1));
+        String url = "/api/me/purchase-requests/10/cancel-request";
+
+        mvc.perform(post(url).with(user("buyer")).with(csrf())).andExpect(status().isConflict());
+        jdbc.update("UPDATE purchase_requests SET transfer_due_at = ? WHERE id = 10", now.minusMinutes(10));
+        mvc.perform(post(url).with(csrf())).andExpect(status().isUnauthorized());
+        mvc.perform(post(url).with(user("seller")).with(csrf())).andExpect(status().isNotFound());
+        mvc.perform(post(url).with(user("buyer")).with(csrf())).andExpect(status().isNoContent());
+        String timestamp = "SELECT cancellation_requested_at FROM purchase_requests WHERE id = 10";
+        LocalDateTime firstRequest = jdbc.queryForObject(timestamp, LocalDateTime.class);
+        assertThat(firstRequest).isNotNull();
+
+        mvc.perform(post(url).with(user("buyer")).with(csrf())).andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject(timestamp, LocalDateTime.class)).isEqualTo(firstRequest);
+        mvc.perform(post("/api/me/purchase-requests/10/transfer").with(user("seller")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"transferDetails\":\"양도 안내\"}"))
+                .andExpect(status().isConflict());
+        assertThat(jdbc.queryForList("SELECT CONCAT(member_id, ':', type) FROM notifications", String.class))
+                .containsExactly("1:PURCHASE_CANCEL_REQUESTED");
+        verify(socketHandler).sendPurchaseNotification("seller", 10L);
+        mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
+                .andExpect(jsonPath("$[0].status").value("CANCEL_REQUESTED"));
+        mvc.perform(get("/api/me/purchase-requests/received").with(user("seller")))
+                .andExpect(jsonPath("$[0].status").value("CANCEL_REQUESTED"));
+    }
+
+    @Test
+    void 취소_요청과_양도_등록이_동시에_들어오면_한_쪽만_성공한다() throws Exception {
+        요청을_저장한다(10, 2);
+        jdbc.update("UPDATE purchase_requests SET status = 'PAID', transfer_due_at = ? WHERE id = 10",
+                LocalDateTime.now(ZoneOffset.UTC).minusMinutes(10));
+        CyclicBarrier start = new CyclicBarrier(2);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        String url = "/api/me/purchase-requests/10";
+        try {
+            Future<Integer> cancel = executor.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return mvc.perform(post(url + "/cancel-request").with(user("buyer")).with(csrf()))
+                        .andReturn().getResponse().getStatus();
+            });
+            Future<Integer> transfer = executor.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return mvc.perform(post(url + "/transfer").with(user("seller")).with(csrf())
+                                .contentType(MediaType.APPLICATION_JSON).content("{\"transferDetails\":\"양도 안내\"}"))
+                        .andReturn().getResponse().getStatus();
+            });
+            int cancelStatus = cancel.get(10, TimeUnit.SECONDS);
+            assertThat(new int[]{cancelStatus, transfer.get(10, TimeUnit.SECONDS)}).containsExactlyInAnyOrder(204, 409);
+            boolean canceledFirst = cancelStatus == 204;
+            assertThat(jdbc.queryForObject("SELECT cancellation_requested_at IS NOT NULL FROM purchase_requests WHERE id = 10",
+                    Boolean.class)).isEqualTo(canceledFirst);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM purchase_transfers WHERE request_id = 10", Integer.class))
+                    .isEqualTo(canceledFirst ? 0 : 1);
+            assertThat(jdbc.queryForList("SELECT type FROM notifications", String.class))
+                    .containsExactly(canceledFirst ? "PURCHASE_CANCEL_REQUESTED" : "PURCHASE_TRANSFERRED");
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     void 결제_트랜잭션이_롤백되면_판매자_알림을_저장하거나_전송하지_않는다() throws Exception {
         String orderId = 결제를_준비한다();
         var confirmation = new TossCardPaymentClient.Confirmation("payment-key", orderId, 12000);

@@ -14,7 +14,8 @@
                    AND pp.payment_key IS NOT NULL AND pr.status IN ('TRANSFERRED', 'COMPLETED'))
                    AS electronic_ticket_available,
                pr.price_snapshot,
-               pr.status,
+               CASE WHEN pr.status = 'PAID' AND pr.cancellation_requested_at IS NOT NULL
+                    THEN 'CANCEL_REQUESTED' ELSE pr.status END AS status,
                pr.transfer_due_at AS transfer_due_at_utc,
                pr.created_at AS created_at_utc
         FROM purchase_requests pr
@@ -33,7 +34,8 @@
                p.status AS product_status,
                buyer.nickname AS buyer_nickname,
                pr.price_snapshot,
-               pr.status,
+               CASE WHEN pr.status = 'PAID' AND pr.cancellation_requested_at IS NOT NULL
+                    THEN 'CANCEL_REQUESTED' ELSE pr.status END AS status,
                pr.transfer_due_at AS transfer_due_at_utc,
                pr.created_at AS created_at_utc
         FROM purchase_requests pr

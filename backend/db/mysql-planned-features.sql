@@ -133,6 +133,7 @@ CREATE TABLE IF NOT EXISTS purchase_requests (
     reservation_expires_at DATETIME(6) NULL,
     transfer_due_at DATETIME(6) NULL,
     transfer_reminded_at DATETIME(6) NULL,
+    cancellation_requested_at DATETIME(6) NULL,
     created_at DATETIME(6) NOT NULL,
     updated_at DATETIME(6) NOT NULL,
 

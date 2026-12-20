@@ -5,6 +5,7 @@
     <sql id="upcomingTransfer">
         status = 'PAID'
         AND transfer_reminded_at IS NULL
+        AND cancellation_requested_at IS NULL
         AND transfer_due_at &gt; UTC_TIMESTAMP(6)
         AND transfer_due_at &lt;= TIMESTAMPADD(HOUR, 1, UTC_TIMESTAMP(6))
     </sql>
@@ -28,10 +29,26 @@
         WHERE id = #{requestId} AND seller_id = #{sellerId}
     </select>
 
+    <select id="lockBuyerCancellationTarget" resultType="com.tripit.purchase.PurchaseTransferMapper$CancellationTarget">
+        SELECT product_id, seller_id, (cancellation_requested_at IS NOT NULL) AS cancellation_requested
+        FROM purchase_requests
+        WHERE id = #{requestId} AND buyer_id = #{buyerId}
+        FOR UPDATE
+    </select>
+
+    <update id="markCancellationRequested">
+        UPDATE purchase_requests
+        SET cancellation_requested_at = UTC_TIMESTAMP(6), updated_at = UTC_TIMESTAMP(6)
+        WHERE id = #{requestId} AND buyer_id = #{buyerId} AND status = 'PAID'
+          AND transfer_due_at &lt;= UTC_TIMESTAMP(6)
+          AND cancellation_requested_at IS NULL
+    </update>
+
     <update id="markTransferred">
         UPDATE purchase_requests
         SET status = 'TRANSFERRED', updated_at = UTC_TIMESTAMP(6)
         WHERE id = #{requestId} AND seller_id = #{sellerId} AND status = 'PAID'
+          AND cancellation_requested_at IS NULL
     </update>
 
     <insert id="insertTransfer">

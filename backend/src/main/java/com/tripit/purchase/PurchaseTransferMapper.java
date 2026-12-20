@@ -9,6 +9,10 @@ import org.apache.ibatis.annotations.Param;
 public interface PurchaseTransferMapper {
     TransferRecipient findTransferRecipient(@Param("requestId") long requestId, @Param("sellerId") long sellerId);
 
+    CancellationTarget lockBuyerCancellationTarget(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
+
+    int markCancellationRequested(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
+
     int markTransferred(@Param("requestId") long requestId, @Param("sellerId") long sellerId);
 
     void insertTransfer(@Param("requestId") long requestId, @Param("transferDetails") String transferDetails);
@@ -26,6 +30,8 @@ public interface PurchaseTransferMapper {
     int markReminderSent(@Param("requestId") long requestId);
 
     record ReminderCandidate(long requestId, long productId, long sellerId) {}
+
+    record CancellationTarget(long productId, long sellerId, boolean cancellationRequested) {}
 
     record TransferRecipient(long buyerId, long productId) {}
 }

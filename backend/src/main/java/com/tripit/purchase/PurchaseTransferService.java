@@ -40,6 +40,23 @@ public class PurchaseTransferService {
     }
 
     @Transactional
+    public void requestCancellation(long requestId, String loginId) {
+        long buyerId = requireActiveMember(loginId);
+        var target = transfers.lockBuyerCancellationTarget(requestId, buyerId);
+        if (target == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "구매 요청을 찾을 수 없습니다.");
+        }
+        if (target.cancellationRequested()) {
+            return;
+        }
+        if (transfers.markCancellationRequested(requestId, buyerId) != 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "전달 기한이 지난 양도 대기 거래만 취소를 요청할 수 있습니다.");
+        }
+        notifications.store(target.sellerId(), target.productId(), requestId,
+                PurchaseNotifications.Kind.PURCHASE_CANCEL_REQUESTED);
+    }
+
+    @Transactional
     public void register(long requestId, String loginId, String transferDetails) {
         long sellerId = requireActiveMember(loginId);
         var recipient = transfers.findTransferRecipient(requestId, sellerId);
@@ -47,7 +64,7 @@ public class PurchaseTransferService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "판매 요청을 찾을 수 없습니다.");
         }
         if (transfers.markTransferred(requestId, sellerId) != 1) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "결제 완료된 거래에만 양도 정보를 등록할 수 있습니다.");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "현재 거래 상태에서는 양도 정보를 등록할 수 없습니다.");
         }
         transfers.insertTransfer(requestId, transferDetails.strip());
         notifications.store(recipient.buyerId(), recipient.productId(), requestId,

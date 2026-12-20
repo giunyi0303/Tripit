@@ -105,6 +105,12 @@ public class PurchaseRequestController {
         transferService.confirmReceipt(requestId, principal.getName());
     }
 
+    @PostMapping("/api/me/purchase-requests/{requestId}/cancel-request")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void requestCancellation(@PathVariable("requestId") long requestId, Principal principal) {
+        transferService.requestCancellation(requestId, principal.getName());
+    }
+
     public record TransferDetails(@NotBlank @Size(max = 1000) String transferDetails) {}
 
     public record PaymentConfirmation(

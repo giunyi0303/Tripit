@@ -10,6 +10,10 @@ const submitting = ref(false);
 const actionError = ref('');
 const paymentNotice = ref('');
 const receiptNotice = ref('');
+const cancellationNotice = ref('');
+const cancellingRequestId = ref(null);
+const currentTime = ref(Date.now());
+let deadlineTimer;
 const confirmingReceiptId = ref(null);
 const loadingTicketId = ref(null);
 const ticketPreview = ref(null);
@@ -44,6 +48,7 @@ const statusLabels = {
   TRANSFERRED: '인수 확인 대기',
   COMPLETED: '거래 완료',
   REJECTED: '거절됨',
+  CANCEL_REQUESTED: '취소 처리 중',
   CANCELED: '취소됨',
   EXPIRED: '기한 만료',
 };
@@ -250,6 +255,46 @@ async function submitRequestAction(request, action) {
   }
 }
 
+function canRequestCancellation(request) {
+  return props.sent && request.status === 'PAID'
+    && Date.parse(request.transferDueAt) <= currentTime.value;
+}
+
+async function requestCancellation(request) {
+  if (submitting.value || !canRequestCancellation(request)) return;
+
+  submitting.value = true;
+  cancellingRequestId.value = request.id;
+  actionError.value = '';
+  cancellationNotice.value = '';
+  try {
+    const response = await sessionPost(`/api/me/purchase-requests/${request.id}/cancel-request`, {
+      signal: lifetime.signal,
+    });
+    if (lifetime.signal.aborted) return;
+    if (response.status === 401) {
+      status.value = 'login';
+      return;
+    }
+    if (response.status === 409) {
+      actionError.value = '현재 상태에서는 취소를 요청할 수 없어요. 거래 상태를 다시 확인해 주세요.';
+      await loadRequests();
+      return;
+    }
+    if (response.status !== 204) throw new Error('Cancellation request failed');
+
+    cancellationNotice.value = '취소 요청을 접수했어요.';
+    await loadRequests();
+  } catch {
+    if (!lifetime.signal.aborted) {
+      actionError.value = '취소 요청을 처리하지 못했어요. 목록을 새로고침한 뒤 다시 확인해 주세요.';
+    }
+  } finally {
+    cancellingRequestId.value = null;
+    submitting.value = false;
+  }
+}
+
 async function confirmReceipt(request) {
   if (!props.sent || request.status !== 'TRANSFERRED' || submitting.value || transferLoading.value
       || loadingTicketId.value !== null) return;
@@ -340,10 +385,14 @@ async function confirmReturnedPayment() {
 }
 
 onMounted(async () => {
+  if (props.sent) {
+    deadlineTimer = window.setInterval(() => { currentTime.value = Date.now(); }, 1000);
+  }
   await confirmReturnedPayment();
   if (!lifetime.signal.aborted) await loadRequests();
 });
 onUnmounted(() => {
+  window.clearInterval(deadlineTimer);
   lifetime.abort();
   closeTicket();
 });
@@ -356,6 +405,7 @@ onUnmounted(() => {
       <button v-if="status === 'ready'" type="button" :disabled="submitting || transferLoading || loadingTicketId !== null" @click="loadRequests">새로고침</button>
     </div>
     <p v-if="paymentNotice" role="status">{{ paymentNotice }}</p>
+    <p v-if="cancellationNotice" role="status">{{ cancellationNotice }}</p>
     <p v-if="receiptNotice" role="status">{{ receiptNotice }}</p>
     <p v-if="transferNotice" role="status">{{ transferNotice }}</p>
     <p v-if="actionError" class="signup-error" role="alert">{{ actionError }}</p>
@@ -416,6 +466,11 @@ onUnmounted(() => {
                       :disabled="submitting || transferLoading || loadingTicketId !== null"
                       @click="confirmReceipt(request)">
                 {{ confirmingReceiptId === request.id ? '확인 중…' : '인수 확인' }}
+              </button>
+            </div>
+            <div v-else-if="canRequestCancellation(request)" class="received-actions">
+              <button type="button" class="received-reject" :disabled="submitting" @click="requestCancellation(request)">
+                {{ cancellingRequestId === request.id ? '접수 중…' : '취소 요청' }}
               </button>
             </div>
             <div v-else-if="!sent && request.status === 'PAID'" class="received-actions">
