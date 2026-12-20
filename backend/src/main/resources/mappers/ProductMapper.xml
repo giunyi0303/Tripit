@@ -41,7 +41,7 @@
         SELECT COUNT(*) FROM products
         <include refid="availableConditions"/>
     </select>
-    <insert id="insertProduct">
+    <insert id="insertProduct" useGeneratedKeys="true" keyProperty="generated.id" keyColumn="id">
         INSERT INTO products (
         title, type, price, original_price,
         capacity, usage_start_at, usage_end_at, sale_ends_at,
@@ -132,7 +132,25 @@
         FROM products p
         LEFT JOIN members m ON m.id = p.seller_id
         WHERE p.id = #{productId}
-        AND p.status = 'ON_SALE'
-        AND p.sale_ends_at &gt; UTC_TIMESTAMP(6)
+        AND (
+            (p.status = 'ON_SALE' AND p.sale_ends_at &gt; UTC_TIMESTAMP(6))
+            <if test="loginId != null">
+                OR (p.status = 'RESERVED' AND EXISTS (
+                    SELECT 1
+                    FROM members viewer
+                    WHERE viewer.login_id = #{loginId}
+                      AND viewer.status = 'ACTIVE'
+                      AND (
+                          viewer.id = p.seller_id
+                          OR EXISTS (
+                              SELECT 1
+                              FROM purchase_requests pr
+                              WHERE pr.product_id = p.id AND pr.buyer_id = viewer.id
+                                AND pr.status IN ('ACCEPTED', 'PAID', 'TRANSFERRED')
+                          )
+                      )
+                ))
+            </if>
+        )
     </select>
 </mapper>

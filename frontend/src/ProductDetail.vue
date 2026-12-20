@@ -14,6 +14,10 @@ const emit = defineEmits(['chat-opened']);
 const product = ref(null);
 const openingChat = ref(false);
 const chatError = ref('');
+const submittingPurchase = ref(false);
+const purchaseNotice = ref('');
+const purchaseError = ref('');
+let purchaseRequest;
 let chatRequest;
 const status = ref('loading');
 const imageFailed = ref(false);
@@ -63,6 +67,56 @@ async function loadProduct() {
 
 function goToLogin() {
   window.location.hash = `#/login?product=${props.productId}`;
+}
+
+async function requestPurchase() {
+  if (submittingPurchase.value || props.checkingSession) return;
+  if (!props.signedIn) {
+    goToLogin();
+    return;
+  }
+
+  submittingPurchase.value = true;
+  purchaseError.value = '';
+  purchaseNotice.value = '';
+  const controller = new AbortController();
+  purchaseRequest = controller;
+
+  try {
+    const response = await sessionPost(`/api/products/${props.productId}/purchase-requests`, {
+      signal: controller.signal,
+    });
+    if (controller.signal.aborted) return;
+    if (response.status === 401) {
+      goToLogin();
+      return;
+    }
+
+    const errors = {
+      400: '본인이 등록한 상품에는 구매를 요청할 수 없어요.',
+      403: '구매를 요청할 수 있는 계정인지 확인해 주세요.',
+      404: '상품을 찾을 수 없어요.',
+      409: '판매가 마감됐거나 지금은 구매를 요청할 수 없는 상품이에요.',
+    };
+    if (errors[response.status]) {
+      purchaseError.value = errors[response.status];
+      return;
+    }
+    if (!response.ok) throw new Error('Purchase request failed');
+
+    const result = await response.json();
+    if (controller.signal.aborted) return;
+    purchaseNotice.value = result.status === 'REQUESTED'
+      ? `구매 요청 #${result.id}이 접수됐어요. 판매자 응답을 기다려 주세요.`
+      : `이미 접수된 구매 요청 #${result.id}이 있어요.`;
+  } catch {
+    if (!controller.signal.aborted) purchaseError.value = '구매 요청을 보내지 못했어요. 다시 시도해 주세요.';
+  } finally {
+    if (purchaseRequest === controller) {
+      submittingPurchase.value = false;
+      purchaseRequest = undefined;
+    }
+  }
 }
 
 async function openChat() {
@@ -119,6 +173,7 @@ onMounted(loadProduct);
 onUnmounted(() => {
   request?.abort();
   chatRequest?.abort();
+  purchaseRequest?.abort();
 });
 </script>
 
@@ -156,6 +211,7 @@ onUnmounted(() => {
           <div class="detail-price-heading">
             <h2 id="price-title">양도 판매가</h2>
             <span v-if="product.status === 'ON_SALE'" class="detail-on-sale">판매 중</span>
+            <span v-else-if="product.status === 'RESERVED'" class="detail-on-sale">예약 중</span>
           </div>
           <div class="market-price detail-price">
             <span v-if="discount !== null">{{ discount }}% 할인</span>
@@ -171,13 +227,19 @@ onUnmounted(() => {
           </dl>
 
           <div class="detail-actions">
-            <button type="button" class="detail-buy" aria-describedby="purchase-actions-status" disabled>구매하기</button>
-            <button type="button" class="detail-chat" :disabled="openingChat || checkingSession" @click="openChat">
+            <button type="button" class="detail-buy" aria-describedby="purchase-actions-status"
+                    :disabled="submittingPurchase || checkingSession || product.status !== 'ON_SALE'" @click="requestPurchase">
+              {{ submittingPurchase ? '요청 중…' : '구매하기' }}
+            </button>
+            <button type="button" class="detail-chat" :disabled="openingChat || checkingSession || product.status !== 'ON_SALE'" @click="openChat">
               {{ openingChat ? '채팅방 여는 중…' : '판매자와 채팅하기' }}
             </button>
           </div>
           <p v-if="chatError" class="signup-error" role="alert">{{ chatError }}</p>
-          <p id="purchase-actions-status" class="detail-actions-status">구매 기능은 준비 중이에요.</p>
+          <p v-if="purchaseError" class="signup-error" role="alert">{{ purchaseError }}</p>
+          <p id="purchase-actions-status" class="detail-actions-status" role="status">
+            {{ purchaseNotice || (product.status === 'RESERVED' ? '거래 상태는 내 거래에서 확인할 수 있어요.' : '판매자에게 구매 요청을 보내요.') }}
+          </p>
         </section>
       </aside>
 

@@ -122,3 +122,87 @@ CREATE TABLE IF NOT EXISTS notifications (
     FOREIGN KEY (chat_room_id) REFERENCES chat_rooms(id),
     FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE SET NULL
 );
+
+CREATE TABLE IF NOT EXISTS purchase_requests (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    product_id BIGINT NOT NULL,
+    buyer_id BIGINT NOT NULL,
+    seller_id BIGINT NOT NULL,
+    price_snapshot INT NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'REQUESTED',
+    reservation_expires_at DATETIME(6) NULL,
+    created_at DATETIME(6) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+
+    CONSTRAINT fk_purchase_requests_product
+        FOREIGN KEY (product_id) REFERENCES products(id),
+    CONSTRAINT fk_purchase_requests_buyer
+        FOREIGN KEY (buyer_id) REFERENCES members(id),
+    CONSTRAINT fk_purchase_requests_seller
+        FOREIGN KEY (seller_id) REFERENCES members(id),
+    CONSTRAINT uq_purchase_requests_product_buyer
+        UNIQUE (product_id, buyer_id),
+    CONSTRAINT chk_purchase_requests_participants
+        CHECK (buyer_id <> seller_id),
+    CONSTRAINT chk_purchase_requests_price
+        CHECK (price_snapshot > 0),
+    CONSTRAINT chk_purchase_requests_status
+        CHECK (status IN (
+            'REQUESTED', 'ACCEPTED', 'PAID', 'TRANSFERRED', 'COMPLETED',
+            'REJECTED', 'CANCELED', 'EXPIRED'
+        )),
+
+    INDEX idx_purchase_requests_buyer (buyer_id, created_at, id),
+    INDEX idx_purchase_requests_seller (seller_id, created_at, id)
+);
+
+CREATE TABLE IF NOT EXISTS product_evidence_reviews (
+    product_id BIGINT NOT NULL PRIMARY KEY,
+    evidence_reference VARCHAR(150) NOT NULL,
+    usage_date DATE NOT NULL,
+    people INT NOT NULL,
+    transfer_method VARCHAR(300) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+    submitted_at DATETIME(6) NOT NULL,
+    reviewer_id BIGINT NULL,
+    reviewed_at DATETIME(6) NULL,
+    review_reason VARCHAR(500) NULL,
+
+    CONSTRAINT fk_product_evidence_product FOREIGN KEY (product_id) REFERENCES products(id),
+    CONSTRAINT fk_product_evidence_reviewer FOREIGN KEY (reviewer_id) REFERENCES members(id),
+    CONSTRAINT chk_product_evidence_fields CHECK (
+        CHAR_LENGTH(TRIM(evidence_reference)) > 0 AND people > 0
+        AND CHAR_LENGTH(TRIM(transfer_method)) > 0
+    ),
+    CONSTRAINT chk_product_evidence_review CHECK (
+        (status = 'PENDING' AND reviewer_id IS NULL AND reviewed_at IS NULL AND review_reason IS NULL)
+        OR (status = 'APPROVED' AND reviewer_id IS NOT NULL AND reviewed_at IS NOT NULL)
+        OR (status IN ('NEEDS_CHANGES', 'REJECTED') AND reviewer_id IS NOT NULL
+            AND reviewed_at IS NOT NULL AND review_reason IS NOT NULL
+            AND CHAR_LENGTH(TRIM(review_reason)) > 0)
+    ),
+    INDEX idx_product_evidence_queue (status, submitted_at)
+);
+
+CREATE TABLE IF NOT EXISTS purchase_payments (
+    request_id BIGINT NOT NULL PRIMARY KEY,
+    order_id VARCHAR(64) NOT NULL UNIQUE,
+    amount INT NOT NULL CHECK (amount > 0),
+    payment_key VARCHAR(200) NULL UNIQUE,
+    approved_at DATETIME(6) NULL,
+    FOREIGN KEY (request_id) REFERENCES purchase_requests(id)
+);
+
+CREATE TABLE IF NOT EXISTS purchase_transfers (
+    request_id BIGINT NOT NULL PRIMARY KEY,
+    transfer_details VARCHAR(1000) NOT NULL,
+    CONSTRAINT fk_purchase_transfers_request
+        FOREIGN KEY (request_id) REFERENCES purchase_requests(id)
+);
+
+CREATE TABLE IF NOT EXISTS electronic_tickets (
+    product_id BIGINT NOT NULL PRIMARY KEY,
+    pdf MEDIUMBLOB NOT NULL,
+    CONSTRAINT fk_electronic_tickets_product
+        FOREIGN KEY (product_id) REFERENCES products(id)
+);

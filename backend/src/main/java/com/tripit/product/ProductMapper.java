@@ -24,8 +24,21 @@ public interface ProductMapper {
             @Param("usageStartUtc") LocalDateTime usageStartUtc,
             @Param("usageEndUtc") LocalDateTime usageEndUtc,
             @Param("saleEndsUtc") LocalDateTime saleEndsUtc,
-            @Param("sellerId") long sellerId
+            @Param("sellerId") long sellerId,
+            @Param("generated") GeneratedProductId generated
     ); // 양도할 상품을 등록 하는 코드 sellerId 로 구분
+
+    class GeneratedProductId {
+        private Long id;
+
+        public Long getId() {
+            return id;
+        }
+
+        public void setId(Long id) {
+            this.id = id;
+        }
+    }
 
     List<MyProductSummaryResponse> findBySellerId(@Param("sellerId") long sellerId);
 
@@ -46,5 +59,5 @@ public interface ProductMapper {
             @Param("data") ProductUpdateData data
     );
     // 구매자용 공개 상품 상세를 조회한다.
-    ProductDetailResponse findPublicDetailById(@Param("productId") long productId);
+    ProductDetailResponse findPublicDetailById(@Param("productId") long productId, @Param("loginId") String loginId);
 }

@@ -3,7 +3,7 @@ import { onMounted, onUnmounted, ref } from 'vue';
 
 const listings = ref([]);
 const state = ref('loading');
-const statusLabels = { ON_SALE: '판매 중', EXPIRED: '마감' };
+const statusLabels = { ON_SALE: '판매 중', SOLD: '판매 완료', RESERVED: '예약 중', EXPIRED: '마감' };
 const priceFormat = new Intl.NumberFormat('ko-KR');
 const dateFormat = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',

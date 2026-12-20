@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tripit.purchase.PurchaseTransferMapper">
+    <select id="findSellerRequestStatus" resultType="string">
+        SELECT status FROM purchase_requests
+        WHERE id = #{requestId} AND seller_id = #{sellerId}
+    </select>
+
+    <update id="markTransferred">
+        UPDATE purchase_requests
+        SET status = 'TRANSFERRED', updated_at = UTC_TIMESTAMP(6)
+        WHERE id = #{requestId} AND seller_id = #{sellerId} AND status = 'PAID'
+    </update>
+
+    <insert id="insertTransfer">
+        INSERT INTO purchase_transfers (request_id, transfer_details)
+        VALUES (#{requestId}, #{transferDetails})
+    </insert>
+
+    <select id="lockBuyerRequestStatus" resultType="string">
+        SELECT status FROM purchase_requests
+        WHERE id = #{requestId} AND buyer_id = #{buyerId}
+        FOR UPDATE
+    </select>
+
+    <update id="markCompleted">
+        UPDATE purchase_requests
+        SET status = 'COMPLETED', updated_at = UTC_TIMESTAMP(6)
+        WHERE id = #{requestId} AND buyer_id = #{buyerId} AND status = 'TRANSFERRED'
+    </update>
+
+    <update id="markProductSold">
+        UPDATE products
+        SET status = 'SOLD'
+        WHERE id = #{productId} AND status = 'RESERVED'
+    </update>
+
+    <select id="findBuyerTransfer" resultType="string">
+        SELECT pt.transfer_details
+        FROM purchase_transfers pt
+        JOIN purchase_requests pr ON pr.id = pt.request_id
+        WHERE pr.id = #{requestId} AND pr.buyer_id = #{buyerId}
+          AND pr.status IN ('TRANSFERRED', 'COMPLETED')
+    </select>
+</mapper>

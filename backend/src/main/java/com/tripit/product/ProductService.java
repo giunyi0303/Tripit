@@ -24,6 +24,7 @@ public class ProductService {
     private final MemberMapper memberMapper;
     // 이용 장소의 지역 코드 확인
     private final RegionRegistry regionRegistry;
+    private final ElectronicTicketMapper electronicTickets;
 
     // 홈에 보여줄 판매 가능 매물과 페이지 정보를 조회
     @Transactional(readOnly = true)
@@ -90,6 +91,11 @@ public class ProductService {
 
     @Transactional
     public void createProduct(ProductCreateRequest request, String loginId) {
+        createProduct(request, loginId, null);
+    }
+
+    @Transactional
+    public void createProduct(ProductCreateRequest request, String loginId, byte[] ticketPdf) {
         OffsetDateTime saleEndsAt = request.getSaleEndsAt();
         validateProductDetails(
                 request.getTitle(), request.getPrice(), request.getCapacity(),
@@ -99,13 +105,18 @@ public class ProductService {
 
         long sellerId = lockActiveSellerId(loginId);
 
+        var generated = new ProductMapper.GeneratedProductId();
         productMapper.insertProduct(
                 request,
                 toUtc(request.getUsageStartAt()),
                 toUtc(request.getUsageEndAt()),
                 toUtc(saleEndsAt),
-                sellerId
+                sellerId,
+                generated
         );
+        if (ticketPdf != null) {
+            electronicTickets.insert(generated.getId(), ticketPdf);
+        }
     }
 
     // 검증한 수정 값을 UTC로 변환해 본인의 판매 가능 매물에 저장한다.
@@ -185,8 +196,8 @@ public class ProductService {
     }
 
     @Transactional(readOnly = true)
-    public ProductDetailResponse getPublicProductDetail(long productId) {
-        ProductDetailResponse product = productMapper.findPublicDetailById(productId);
+    public ProductDetailResponse getPublicProductDetail(long productId, String loginId) {
+        ProductDetailResponse product = productMapper.findPublicDetailById(productId, loginId);
 
         if (product == null) {
             throw new ResponseStatusException(

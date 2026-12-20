@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.tripit.evidence.ProductEvidenceMapper">
+
+    <select id="lockProduct"
+            resultType="com.tripit.evidence.ProductEvidenceMapper$ProductForEvidence">
+        SELECT seller_id, usage_start_at, capacity
+        FROM products
+        WHERE id = #{productId}
+        FOR UPDATE
+    </select>
+
+    <select id="findReviewStatus" resultType="string">
+        SELECT status
+        FROM product_evidence_reviews
+        WHERE product_id = #{productId}
+        FOR UPDATE
+    </select>
+
+    <insert id="insertSubmission">
+        INSERT INTO product_evidence_reviews (
+            product_id, evidence_reference, usage_date, people, transfer_method, submitted_at
+        )
+        VALUES (
+            #{productId}, TRIM(#{request.evidenceReference}), #{request.usageDate},
+            #{request.people}, TRIM(#{request.transferMethod}), UTC_TIMESTAMP(6)
+        )
+    </insert>
+
+    <update id="replaceSubmission">
+        UPDATE product_evidence_reviews
+        SET evidence_reference = TRIM(#{request.evidenceReference}),
+            usage_date = #{request.usageDate},
+            people = #{request.people},
+            transfer_method = TRIM(#{request.transferMethod}),
+            status = 'PENDING',
+            submitted_at = UTC_TIMESTAMP(6),
+            reviewer_id = NULL,
+            reviewed_at = NULL,
+            review_reason = NULL
+        WHERE product_id = #{productId}
+    </update>
+</mapper>
