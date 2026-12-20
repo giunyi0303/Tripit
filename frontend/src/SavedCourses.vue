@@ -3,6 +3,7 @@ import { computed, onUnmounted, ref, watch } from 'vue';
 import { productTypes, travelLabel } from './courseOptions.js';
 import { sessionRequest } from './security.js';
 import CourseMap from './CourseMap.vue';
+import CourseMenu from './CourseMenu.vue';
 import { dayColor, stopNo } from './kakaoMap.js';
 import './Market.css';
 import './CourseRecommend.css';
@@ -171,11 +172,7 @@ onUnmounted(() => {
 <template>
   <main class="market-container market-page">
     <h1>저장한 코스</h1>
-    <nav class="account-tabs" aria-label="코스 메뉴">
-      <a href="#/courses">코스 추천</a>
-      <a href="#/courses/saved" aria-current="page">저장한 코스</a>
-      <a href="#/courses/alerts">코스 알림</a>
-    </nav>
+    <CourseMenu current="saved" :signed-in-as="signedInAs" />
 
     <p v-if="checkingSession" role="status">로그인 상태를 확인 중이에요.</p>
     <section v-else-if="!signedInAs" class="message">

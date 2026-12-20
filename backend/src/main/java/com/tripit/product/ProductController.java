@@ -20,6 +20,7 @@ public class ProductController {
     public ProductPageResponse getProducts(
             @RequestParam(required = false) String region,
             @RequestParam(required = false) String type,
+            @RequestParam(name = "q", required = false) String query,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size
     ) {
@@ -35,7 +36,7 @@ public class ProductController {
             );
         }
 
-        return productService.getProducts(region, type, page, size);
+        return productService.getProducts(region, type, query, page, size);
     }
 
     // 구매자용 공개 상품 상세

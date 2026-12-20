@@ -1,0 +1,32 @@
+<script setup>
+import { ref, watch } from 'vue';
+
+// 코스 화면들의 위 메뉴. 헤더 종 아이콘은 채팅 알림을 보여 주므로, 코스 알림의 안 읽은 수는 여기 "코스 알림" 옆에 보인다.
+const props = defineProps({ current: String, signedInAs: String });
+const unread = ref(0);
+
+async function loadUnread() {
+  unread.value = 0;
+  if (!props.signedInAs) return;
+  try {
+    const response = await fetch('/api/notifications', { cache: 'no-store' });
+    if (response.ok) unread.value = (await response.json()).unreadCount ?? 0;
+  } catch {
+    // 숫자만 못 보일 뿐 메뉴는 그대로 쓴다
+  }
+}
+
+watch(() => props.signedInAs, loadUnread, { immediate: true });
+</script>
+
+<template>
+  <nav class="account-tabs" aria-label="코스 메뉴">
+    <a href="#/courses" :aria-current="current === 'recommend' ? 'page' : undefined">코스 추천</a>
+    <template v-if="signedInAs">
+      <a href="#/courses/saved" :aria-current="current === 'saved' ? 'page' : undefined">저장한 코스</a>
+      <a href="#/courses/alerts" :aria-current="current === 'alerts' ? 'page' : undefined">
+        코스 알림<span v-if="unread && current !== 'alerts'" class="course-menu-unread"> {{ unread > 9 ? '9+' : unread }}</span>
+      </a>
+    </template>
+  </nav>
+</template>

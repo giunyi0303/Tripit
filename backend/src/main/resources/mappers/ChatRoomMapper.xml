@@ -44,4 +44,56 @@
         FOR UPDATE
     </select>
 
+    <select id="findRoomsByMemberId"
+            resultType="com.tripit.chat.ChatRoomSummaryResponse">
+        SELECT r.id AS room_id,
+        p.id AS product_id,
+        p.title AS product_title,
+        other_member.nickname AS other_member_nickname,
+        last_msg.body AS last_message,
+        DATE_FORMAT(
+        last_msg.created_at, '%Y-%m-%dT%H:%i:%s.%fZ'
+        ) AS last_message_at,
+        (
+        SELECT COUNT(*)
+        FROM chat_messages unread
+        WHERE unread.room_id = r.id
+        AND unread.sender_id &lt;&gt; #{memberId}
+        AND unread.read_at IS NULL
+        ) AS unread_count
+        FROM chat_rooms r
+        JOIN products p ON p.id = r.product_id
+        JOIN members other_member
+        ON other_member.id = CASE
+        WHEN r.buyer_id = #{memberId} THEN r.seller_id
+        ELSE r.buyer_id
+        END
+        LEFT JOIN chat_messages last_msg
+        ON last_msg.id = (
+        SELECT msg.id
+        FROM chat_messages msg
+        WHERE msg.room_id = r.id
+        ORDER BY msg.id DESC
+        LIMIT 1
+        )
+        WHERE r.buyer_id = #{memberId}
+        OR (
+        r.seller_id = #{memberId}
+        AND EXISTS (
+        SELECT 1
+        FROM chat_messages msg
+        WHERE msg.room_id = r.id
+        AND msg.sender_id = r.buyer_id
+        )
+        )
+        ORDER BY COALESCE(last_msg.created_at, r.created_at) DESC, r.id DESC
+    </select>
+    <update id="markIncomingMessagesRead">
+        UPDATE chat_messages
+        SET read_at = UTC_TIMESTAMP(6)
+        WHERE room_id = #{roomId}
+        AND sender_id &lt;&gt; #{memberId}
+        AND id &lt;= #{throughMessageId}
+        AND read_at IS NULL
+    </update>
 </mapper>

@@ -1,32 +1,76 @@
 <script setup>
-import {computed, onMounted, onUnmounted, ref} from 'vue';
+import {computed, onMounted, onUnmounted, ref, watch} from 'vue';
 import { discountPercent } from './productPrice.js';
 import { isTourPhoto, tourPhotoCredit } from './photoCredit.js';
 import './Market.css';
-import banner from './assets/coast-banner.png';
 
 const typeLabels = {STAY: '숙박권', EXPERIENCE: '체험권', TICKET: '이용권'};
 const won = new Intl.NumberFormat('ko-KR');
 
+const travelDate = new Intl.DateTimeFormat('ko-KR', {
+  month: 'long', day: 'numeric', timeZone: 'Asia/Seoul',
+});
+const SLIDE_INTERVAL_MS = 4000;
+const slides = [
+  { image: 'https://tong.visitkorea.or.kr/cms/resource/39/4145139_image2_1.jpg', label: '강릉 안목 주변 풍경' },
+  { image: 'https://tong.visitkorea.or.kr/cms/resource_photo/46/4140046_image2_1.JPG', label: '부산 광안리 주변 풍경' },
+  { image: 'https://tong.visitkorea.or.kr/cms/resource/82/3495882_image2_1.jpg', label: '부산 송도 주변 풍경' },
+  { image: 'https://tong.visitkorea.or.kr/cms/resource/23/4145723_image2_1.jpg', label: '제주 애월 주변 풍경' },
+  { image: 'https://tong.visitkorea.or.kr/cms/resource_photo/26/3052926_image2_1.jpg', label: '제주 성산 주변 풍경' },
+];
+const activeSlide = ref(0);
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const autoplay = ref(!reducedMotion.matches);
+const hovering = ref(false);
+const heroFocused = ref(false);
+
+function moveSlide(step) {
+  activeSlide.value = (activeSlide.value + step + slides.length) % slides.length;
+}
+
+function updateMotionPreference() {
+  autoplay.value = !reducedMotion.matches;
+}
+
+function leaveHero(event) {
+  if (!event.currentTarget.contains(event.relatedTarget)) heroFocused.value = false;
+}
+
+watch([autoplay, hovering, heroFocused, activeSlide], (_values, _previous, onCleanup) => {
+  if (!autoplay.value || hovering.value || heroFocused.value) return;
+  const timer = window.setTimeout(() => moveSlide(1), SLIDE_INTERVAL_MS);
+  onCleanup(() => window.clearTimeout(timer));
+}, { immediate: true });
+
 const listings = ref([]);
 const status = ref('loading');
-const query = ref('');
-const searchTerm = ref('');
-const typeFilter = ref('');
-const filteredListings = computed(() => listings.value.filter(listing => {
-  const searchable = [listing.title, listing.regionName, typeLabels[listing.type]];
-  return searchable.some(value => value?.toLowerCase().includes(searchTerm.value));
-}));
+const view = defineModel('view', { required: true });
+const query = ref(view.value.query);
+const searchTerm = computed(() => view.value.query.toLowerCase());
+const typeFilter = computed(() => view.value.type);
+const page = computed(() => view.value.page);
+const totalPages = ref(0);
+function applyView(nextView) {
+  view.value = nextView;
+  void loadListings(nextView);
+}
 
 function search() {
-  searchTerm.value = query.value.trim().toLowerCase();
+  const keyword = query.value.trim();
+  if (keyword === view.value.query && status.value !== 'error') return;
+
+  applyView({ ...view.value, page: 0, query: keyword });
 }
 
 function filterType(type) {
-  typeFilter.value = typeFilter.value === type ? '' : type;
-  query.value = '';
-  searchTerm.value = '';
-  void loadListings();
+  const nextType = typeFilter.value === type ? '' : type;
+  applyView({ ...view.value, page: 0, type: nextType });
+}
+
+function changePage(nextPage) {
+  if (status.value !== 'ready' || nextPage < 0 || nextPage >= totalPages.value) return;
+
+  applyView({ ...view.value, page: nextPage });
 }
 
 function discount(listing) {
@@ -34,15 +78,16 @@ function discount(listing) {
 }
 let request;
 
-async function loadListings() {
+async function loadListings(selection = view.value) {
   request?.abort();
   const controller = new AbortController();
   request = controller;
   status.value = 'loading';
 
   try {
-    const params = new URLSearchParams({ page: 0, size: 5 });
-    if (typeFilter.value) params.set('type', typeFilter.value);
+    const params = new URLSearchParams({ page: selection.page, size: 5 });
+    if (selection.type) params.set('type', selection.type);
+    if (selection.query) params.set('q', selection.query);
     const response = await fetch(`/api/products?${params}`, {signal: controller.signal});
     if (!response.ok) throw new Error('Listing request failed');
 
@@ -50,6 +95,13 @@ async function loadListings() {
     if (!Array.isArray(data.items)) throw new Error('Expected a listing array in items');
 
     if (!controller.signal.aborted) {
+      totalPages.value = data.totalPages;
+      const lastPage = Math.max(0, totalPages.value - 1);
+      if (selection.page > lastPage) {
+        applyView({ ...selection, page: lastPage });
+        return;
+      }
+
       listings.value = data.items;
       status.value = 'ready';
     }
@@ -58,21 +110,46 @@ async function loadListings() {
   }
 }
 
-onMounted(loadListings);
-onUnmounted(() => request?.abort());
+onMounted(() => {
+  reducedMotion.addEventListener('change', updateMotionPreference);
+  void loadListings();
+});
+onUnmounted(() => {
+  reducedMotion.removeEventListener('change', updateMotionPreference);
+  request?.abort();
+});
 </script>
 
 <template>
   <main class="market-container market-page market-home">
-    <section class="market-hero" :style="{ '--banner': `url(${banner})` }">
-      <span class="market-eyebrow">Traveler's Market</span>
-      <h1>아끼는 여행, 더 특별하게 이어가요</h1>
-      <p>사용하지 못한 숙박권·체험권을 사고팔고,<br>나에게 맞는 여행을 찾아보세요.</p>
-      <form class="market-search" role="search" @submit.prevent="search">
-        <input v-model="query" type="search" aria-label="최근 매물 검색" placeholder="최근 매물에서 지역, 상품명 검색" @search="search">
-        <button type="submit">검색</button>
-      </form>
+    <section class="market-hero travel-hero" aria-label="여행 배너"
+             @mouseenter="hovering = true" @mouseleave="hovering = false"
+             @focusin="heroFocused = true" @focusout="leaveHero">
+      <div class="travel-hero-images" aria-hidden="true">
+        <img v-for="(slide, index) in slides" :key="slide.image" :src="slide.image" alt=""
+             :class="{ 'is-active': index === activeSlide }">
+      </div>
+      <div class="travel-hero-content">
+        <span class="market-eyebrow">Traveler's Market</span>
+        <h1>아끼는 여행, 더 특별하게 이어가요</h1>
+        <p>사용하지 못한 숙박권·체험권을 사고팔고,<br>나에게 맞는 여행을 찾아보세요.</p>
+        <form class="market-search" role="search" @submit.prevent="search">
+          <input v-model="query" type="search" aria-label="매물 검색" placeholder="지역, 상품명 검색" @search="search">
+          <button type="submit">검색</button>
+        </form>
+      </div>
+      <div class="travel-hero-controls" role="group" aria-label="배너 사진 선택">
+        <button v-for="(slide, index) in slides" :key="slide.image"
+                type="button" class="travel-hero-dot" :aria-label="slide.label"
+                :aria-current="index === activeSlide ? 'true' : undefined"
+                @click="activeSlide = index"></button>
+        <button type="button" class="travel-hero-autoplay"
+                :aria-label="autoplay ? '자동 전환 정지' : '자동 전환 시작'"
+                @click="autoplay = !autoplay">{{ autoplay ? 'Ⅱ' : '▶' }}</button>
+      </div>
     </section>
+
+    <small class="travel-hero-credit">{{ tourPhotoCredit }}</small>
 
     <div class="market-shortcuts">
       <button v-for="(label, type) in typeLabels" :key="type" type="button"
@@ -88,20 +165,32 @@ onUnmounted(() => request?.abort());
       <p v-if="status === 'loading'" role="status">매물을 불러오는 중이에요.</p>
       <div v-else-if="status === 'error'" class="market-panel" role="alert">
         <p>매물 목록을 불러오지 못했어요.</p>
-        <button type="button" @click="loadListings">다시 시도</button>
+        <button type="button" @click="loadListings()">다시 시도</button>
       </div>
-      <p v-else-if="filteredListings.length === 0" class="market-panel">
-        {{ searchTerm ? '최근 매물에 검색 결과가 없어요.' : '표시할 판매 중 매물이 없어요.' }}
+      <p v-else-if="listings.length === 0" class="market-panel">
+        {{ searchTerm ? '검색 조건에 맞는 매물이 없어요.' : '표시할 판매 중 매물이 없어요.' }}
       </p>
       <ul v-else class="market-listings">
-        <li v-for="listing in filteredListings" :key="listing.id" class="market-listing-card">
+        <li v-for="listing in listings" :key="listing.id" class="market-listing-card">
           <a class="market-listing-link" :href="`#/products/${listing.id}`">
-            <img v-if="listing.thumbnailUrl" class="market-card-image" :src="listing.thumbnailUrl" alt="">
-            <div v-else class="market-card-image market-card-placeholder" aria-hidden="true">{{ typeLabels[listing.type] ?? listing.type }}</div>
-            <div class="listing-body">
-              <span class="type">{{ typeLabels[listing.type] ?? listing.type }}</span>
+            <div class="listing-photo">
+              <img v-if="listing.thumbnailUrl" class="market-card-image" :src="listing.thumbnailUrl" alt="">
+              <div v-else class="market-card-image market-card-placeholder" aria-hidden="true">
+                {{ typeLabels[listing.type] ?? listing.type }}
+              </div>
+              <span v-if="isTourPhoto(listing.thumbnailUrl)" class="listing-photo-label">주변 명소</span>
+            </div>
+            <div class="listing-body travel-card-body">
+              <span class="type">{{ [listing.regionName, typeLabels[listing.type] ?? listing.type].filter(Boolean).join(' · ') }}</span>
               <h3>{{ listing.title }}</h3>
-              <p v-if="listing.regionName">{{ listing.regionName }}</p>
+              <p v-if="listing.usageStartAt || listing.capacity" class="listing-use">
+                <time v-if="listing.usageStartAt" :datetime="listing.usageStartAt">
+                  {{ travelDate.format(new Date(listing.usageStartAt)) }}
+                  {{ listing.type === 'STAY' ? '체크인' : '이용' }}
+                </time>
+                <span v-if="listing.usageStartAt && listing.capacity" aria-hidden="true"> · </span>
+                <span v-if="listing.capacity">최대 {{ listing.capacity }}인</span>
+              </p>
               <div class="market-price">
                 <span v-if="discount(listing) !== null">{{ discount(listing) }}%</span>
                 <strong>{{ won.format(listing.price) }}원</strong>
@@ -111,7 +200,12 @@ onUnmounted(() => request?.abort());
           </a>
         </li>
       </ul>
-      <p v-if="filteredListings.some(listing => isTourPhoto(listing.thumbnailUrl))"><small>매물 {{ tourPhotoCredit }} (근처 장소 사진)</small></p>
+      <p v-if="listings.some(listing => isTourPhoto(listing.thumbnailUrl))"><small>매물 {{ tourPhotoCredit }} (근처 장소 사진)</small></p>
+      <nav v-if="status === 'ready' && totalPages > 1" class="listing-pagination" aria-label="매물 페이지">
+        <button type="button" :disabled="page === 0" @click="changePage(page - 1)">이전</button>
+        <span aria-live="polite">{{ page + 1 }} / {{ totalPages }} 페이지</span>
+        <button type="button" :disabled="page + 1 >= totalPages" @click="changePage(page + 1)">다음</button>
+      </nav>
     </section>
     <section class="market-course-callout">
       <div><h2>AI 맞춤 여행 코스 추천</h2><p>날짜, 인원, 예산에 맞는 여행 일정</p></div>
@@ -119,3 +213,106 @@ onUnmounted(() => request?.abort());
     </section>
   </main>
 </template>
+
+
+<style scoped>
+.travel-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding-bottom: clamp(78px, 7vw, 94px);
+  background: #fff0e5;
+}
+.travel-hero-images, .travel-hero-images::after, .travel-hero-images img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.travel-hero-images { z-index: -1; }
+.travel-hero-images::after {
+  content: '';
+  background: linear-gradient(90deg, #fff0e5 10%, #fff0e5 30%, #fff0e5e8 43%, transparent 83%);
+}
+.travel-hero-images img {
+  object-fit: cover;
+  object-position: right center;
+  opacity: 0;
+  transition: opacity 650ms ease;
+}
+.travel-hero-images .is-active { opacity: 1; }
+.travel-hero-controls {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #19283a9e;
+}
+.travel-hero-controls button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: white;
+}
+.travel-hero-dot::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffffff8c;
+}
+.travel-hero-dot[aria-current="true"]::before { background: white; }
+.travel-hero-controls .travel-hero-autoplay {
+  position: absolute;
+  left: 100%;
+  margin-left: 6px;
+  background: #19283a9e;
+  font-size: 12px;
+  opacity: 0;
+}
+.travel-hero-controls:hover .travel-hero-autoplay,
+.travel-hero-controls:focus-within .travel-hero-autoplay { opacity: 1; }
+.travel-hero-credit { display: block; margin-top: 4px; text-align: right; color: #526071; }
+.listing-photo { position: relative; }
+.listing-photo-label {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: #19283ae6;
+  color: white;
+  font-size: 11px;
+}
+.market-listing-link { display: flex; flex-direction: column; }
+.travel-card-body { display: flex; flex: 1; flex-direction: column; gap: 7px; }
+.travel-card-body h3, .travel-card-body p { margin: 0; }
+.listing-use { color: #526071; font-size: 13px; }
+.travel-card-body .market-price { margin-top: auto; padding-top: 5px; }
+@media (max-width: 720px) {
+  .travel-hero-images::after {
+    background: linear-gradient(90deg, #fff0e5f5 16%, #fff0e5d9 62%, #fff0e592);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .travel-hero-images img { transition: none; }
+}
+
+.listing-pagination {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 16px;
+  margin-top: 24px;
+}
+.listing-pagination button { margin: 0; }
+</style>

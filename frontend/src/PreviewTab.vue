@@ -1,13 +1,72 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import './Market.css';
+import ChatMessages from './ChatMessages.vue';
 
 const props = defineProps({
   route: { type: String, required: true },
   room: { type: Object, default: null },
+  roomId: String,
+  chatEvent: Object,
+  socketVersion: Number,
 });
+const emit = defineEmits(['messages-read']);
 const courses = computed(() => props.route.startsWith('#/courses'));
 const saved = computed(() => props.route === '#/courses/saved');
+
+const rooms = ref([]);
+const inboxStatus = ref('loading');
+const lifetime = new AbortController();
+const roomClock = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short',
+});
+const selectedRoom = computed(() => {
+  const room = rooms.value.find(item => String(item.roomId) === props.roomId);
+  return room ? {
+    productId: room.productId,
+    title: room.productTitle,
+    otherMemberNickname: room.otherMemberNickname,
+  } : props.room && {
+    ...props.room,
+    otherMemberNickname: props.room.sellerNickname,
+  };
+});
+
+let roomRequest = 0;
+function refreshAfterRead() {
+  void loadRooms();
+  emit('messages-read');
+}
+
+async function loadRooms() {
+  const request = ++roomRequest;
+  try {
+    const response = await fetch('/api/chat/rooms', { cache: 'no-store', signal: lifetime.signal });
+    if (lifetime.signal.aborted || request !== roomRequest) return;
+    if (response.status === 401) {
+      rooms.value = [];
+      inboxStatus.value = 'login';
+      return;
+    }
+    if (!response.ok) throw new Error('Chat list request failed');
+    const result = await response.json();
+    if (lifetime.signal.aborted || request !== roomRequest) return;
+    rooms.value = result;
+    inboxStatus.value = 'ready';
+  } catch {
+    if (!lifetime.signal.aborted && request === roomRequest) inboxStatus.value = 'error';
+  }
+}
+
+onMounted(() => {
+  if (props.route === '#/chat') void loadRooms();
+});
+watch([() => props.chatEvent, () => props.socketVersion], ([event, version], [, previousVersion]) => {
+  if (props.route === '#/chat' && (version !== previousVersion || event?.type === 'CHAT_MESSAGE')) {
+    void loadRooms();
+  }
+});
+onUnmounted(() => lifetime.abort());
 </script>
 
 <template>
@@ -44,29 +103,42 @@ const saved = computed(() => props.route === '#/courses/saved');
     <h1>채팅</h1>
     <div class="market-chat">
       <aside class="market-chat-list">
-        <h2>대화 목록</h2>
-        <div v-if="room" class="market-current-chat">
-          <strong>{{ room.sellerNickname || '판매자' }}</strong>
-          <p>{{ room.title }}</p>
+        <div class="inbox-heading">
+          <h2>대화 목록</h2>
+          <button v-if="inboxStatus === 'ready'" type="button" @click="loadRooms">목록 새로고침</button>
         </div>
-        <p v-else>상품 상세에서 판매자와 대화를 시작할 수 있어요.</p>
+        <p v-if="inboxStatus === 'loading'" role="status">대화 목록을 불러오는 중이에요.</p>
+        <p v-else-if="inboxStatus === 'login'"><a href="#/login">로그인</a>하면 내 대화를 볼 수 있어요.</p>
+        <div v-else-if="inboxStatus === 'error'" role="alert">
+          <p>대화 목록을 불러오지 못했어요.</p>
+          <button type="button" @click="loadRooms">다시 시도</button>
+        </div>
+        <p v-else-if="rooms.length === 0">아직 대화가 없어요.</p>
+        <ul v-else class="inbox-rooms">
+          <li v-for="entry in rooms" :key="entry.roomId">
+            <a :href="`#/chat/${entry.roomId}`" :aria-current="String(entry.roomId) === roomId ? 'page' : undefined">
+              <span class="inbox-avatar" aria-hidden="true">{{ Array.from(entry.otherMemberNickname || '')[0] || '' }}</span>
+              <div class="inbox-preview">
+                <strong>{{ entry.otherMemberNickname }}</strong>
+                <span>{{ entry.productTitle }}</span>
+                <small>{{ entry.lastMessage || '아직 메시지가 없어요' }}</small>
+                <time v-if="entry.lastMessageAt" :datetime="entry.lastMessageAt">
+                  {{ roomClock.format(new Date(entry.lastMessageAt)) }}
+                </time>
+              </div>
+              <span v-if="entry.unreadCount > 0" class="inbox-unread"
+                    :aria-label="`안 읽은 메시지 ${entry.unreadCount}개`">
+                {{ entry.unreadCount }}
+              </span>
+            </a>
+          </li>
+        </ul>
       </aside>
-      <section class="market-chat-room" :class="{ 'market-chat-room-active': room }">
-        <header v-if="room" class="market-room-heading">
-          <div>
-            <h2>{{ room.sellerNickname || '판매자' }}</h2>
-            <p>채팅방 #{{ room.id }}</p>
-          </div>
-          <a :href="`#/products/${room.productId}`">상품 상세</a>
-        </header>
-        <div class="market-empty">
-          <h2>{{ room ? '메시지 기능을 준비 중이에요' : '대화를 선택해 주세요' }}</h2>
-          <p v-if="room">{{ room.title }}</p>
-        </div>
-        <div class="market-composer">
-          <input type="text" aria-label="메시지" placeholder="메시지를 입력하세요" disabled>
-          <button type="button" disabled>보내기</button>
-        </div>
+      <ChatMessages v-if="roomId" :room-id="roomId" :room="selectedRoom"
+                    :chat-event="chatEvent" :socket-version="socketVersion" @messages-updated="loadRooms"
+                    @messages-read="refreshAfterRead" />
+      <section v-else class="market-empty">
+        <h2>대화를 선택해 주세요</h2>
       </section>
     </div>
   </main>
@@ -82,3 +154,38 @@ const saved = computed(() => props.route === '#/courses/saved');
     </section>
   </main>
 </template>
+
+<style scoped>
+.inbox-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.inbox-heading h2, .inbox-heading button { margin: 0; }
+.inbox-heading button { padding: 5px 8px; font-size: 12px; }
+.inbox-rooms { display: grid; gap: 6px; margin: 14px 0 0; padding: 0; list-style: none; }
+.inbox-rooms a { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 10px; color: #19283a; text-decoration: none; overflow-wrap: anywhere; }
+.inbox-rooms a:hover, .inbox-rooms a[aria-current="page"] { background: #fff0e5; }
+.inbox-preview { display: grid; flex: 1; min-width: 0; gap: 4px; }
+.inbox-avatar {
+  display: grid;
+  flex: 0 0 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 50%;
+  background: #f9e5d7;
+  color: #923919;
+  font-weight: 700;
+}
+.inbox-rooms strong { margin-top: 0; }
+.inbox-preview span { font-size: 14px; }
+.inbox-unread {
+  flex: 0 0 auto;
+  min-width: 20px;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: #a43d1b;
+  color: white;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+.inbox-rooms small, .inbox-rooms time { color: #526071; font-size: 12px; }
+.inbox-rooms small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>

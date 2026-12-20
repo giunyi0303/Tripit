@@ -3,8 +3,8 @@ import { onMounted, onUnmounted, ref, watch } from 'vue';
 import { sessionPost } from './security.js';
 import './NotificationPanel.css';
 
-// 헤더 종 아이콘 패널 안의 알림 목록. 지금은 코스 알림만 들어온다.
-const props = defineProps({ open: Boolean });
+// 받은 코스 알림 목록. 코스 알림 화면에 보인다. manageLink가 false면 "코스 알림 관리" 링크를 숨긴다
+const props = defineProps({ open: Boolean, manageLink: { type: Boolean, default: true } });
 const emit = defineEmits(['unread', 'navigate']);
 
 const items = ref([]);
@@ -88,6 +88,6 @@ onUnmounted(() => {
         </li>
       </ul>
     </template>
-    <a href="#/courses/alerts" class="trip-notices-manage" @click="emit('navigate')">코스 알림 관리</a>
+    <a v-if="manageLink" href="#/courses/alerts" class="trip-notices-manage" @click="emit('navigate')">코스 알림 관리</a>
   </div>
 </template>

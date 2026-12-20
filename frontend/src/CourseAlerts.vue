@@ -1,6 +1,8 @@
 <script setup>
 import { onUnmounted, ref, watch } from 'vue';
 import { sessionRequest } from './security.js';
+import CourseMenu from './CourseMenu.vue';
+import NotificationPanel from './NotificationPanel.vue';
 import './Market.css';
 import './CourseRecommend.css';
 
@@ -49,11 +51,7 @@ onUnmounted(() => controller.abort());
 
 <template>
   <main class="market-container market-page">
-    <nav class="account-tabs" aria-label="코스 메뉴">
-      <a href="#/courses">코스 추천</a>
-      <a href="#/courses/saved">저장한 코스</a>
-      <a href="#/courses/alerts" aria-current="page">코스 알림</a>
-    </nav>
+    <CourseMenu current="alerts" :signed-in-as="signedInAs" />
 
     <p v-if="checkingSession" role="status">로그인 상태를 확인 중이에요.</p>
     <section v-else-if="!signedInAs" class="message">
@@ -61,7 +59,12 @@ onUnmounted(() => controller.abort());
       <a href="#/login">로그인</a>
     </section>
     <template v-else>
-      <p class="course-hint course-alert-intro">조건에 맞는 매물이 새로 올라와 코스가 완성되면 위의 종 아이콘으로 알려 드려요. 날짜를 정한 알림은 그 날짜가 지나면, 정하지 않은 알림은 30일 뒤에 끝나요.</p>
+      <p class="course-hint course-alert-intro">조건에 맞는 매물이 새로 올라와 코스가 완성되면 아래 '받은 알림'과 위 메뉴의 '코스 알림' 옆 숫자로 알려 드려요. 날짜를 정한 알림은 그 날짜가 지나면, 정하지 않은 알림은 30일 뒤에 끝나요.</p>
+      <section class="market-panel course-received" aria-labelledby="course-received-title">
+        <h2 id="course-received-title">받은 알림</h2>
+        <NotificationPanel open :manage-link="false" />
+      </section>
+      <h2 class="course-alert-list-title">기다리는 코스 알림</h2>
       <p v-if="status === 'loading'" role="status">코스 알림을 불러오는 중이에요.</p>
       <section v-else-if="status === 'error'" class="market-panel market-empty" role="alert">
         <h2>코스 알림을 불러오지 못했어요</h2>

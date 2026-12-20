@@ -220,3 +220,9 @@
 .course-edit button { flex: none; padding: 8px 14px; border: 0; border-radius: 8px; background: #a53f1a; color: white; font: inherit; cursor: pointer; }
 .course-edit button:disabled { opacity: .5; cursor: not-allowed; }
 .course-edit p { margin: 6px 0 0; font-size: .88rem; word-break: keep-all; }
+
+/* 코스 메뉴의 안 읽은 코스 알림 수, 코스 알림 화면의 받은 알림 */
+.course-menu-unread { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 5px; border-radius: 999px; background: #c2410c; color: white; font-size: 11px; font-weight: 800; line-height: 18px; text-align: center; }
+.course-received { display: grid; gap: 10px; margin-bottom: 20px; }
+.course-received h2, .course-alert-list-title { margin: 0; font-size: 18px; }
+.course-alert-list-title { margin-bottom: 10px; }

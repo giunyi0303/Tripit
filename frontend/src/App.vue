@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import ListingHome from './ListingHome.vue';
 import ProductDetail from './ProductDetail.vue';
 import SellListing from './SellListing.vue';
@@ -30,6 +30,7 @@ const passwordHash = '#/my/profile/password';
 const withdrawalHash = '#/my/profile/withdrawal';
 const accountNotice = ref('');
 const openedRoom = ref(null);
+const listingView = ref({ page: 0, type: '', query: '' });
 let accountNoticeTimeout;
 
 function showAccountNotice(message, destination) {
@@ -58,6 +59,88 @@ const loggingOut = ref(false);
 const authFeedback = ref('');
 const checkingSession = ref(true);
 let sessionRequest;
+
+const chatEvent = ref(null);
+const chatNotifications = ref([]);
+let refreshChatNotifications;
+const socketVersion = ref(0);
+
+watch(signedInAs, (loginId, _previous, onCleanup) => {
+  chatEvent.value = null;
+  chatNotifications.value = [];
+  if (!loginId) return;
+
+  let socket;
+  let reconnectTimer;
+  let retryDelay = 1000;
+  let stopped = false;
+  const lifetime = new AbortController();
+
+  let notificationRequest = 0;
+  async function loadNotifications() {
+    const request = ++notificationRequest;
+    try {
+      const response = await fetch('/api/chat/rooms', {
+        cache: 'no-store',
+        signal: lifetime.signal,
+      });
+      if (!response.ok) return;
+      const rooms = await response.json();
+      if (stopped || request !== notificationRequest || !Array.isArray(rooms)) return;
+      chatNotifications.value = rooms
+        .filter(room => room.unreadCount > 0)
+        .map(room => ({ roomId: String(room.roomId), nickname: room.otherMemberNickname }));
+    } catch {
+      // Keep the last successful list until the next refresh.
+    }
+  }
+
+  refreshChatNotifications = loadNotifications;
+  void loadNotifications();
+  const url = new URL('/ws', window.location.href);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+
+  function connect() {
+    socket = new WebSocket(url);
+    socket.addEventListener('open', () => {
+      if (stopped) return;
+      retryDelay = 1000;
+      socketVersion.value += 1;
+      void loadNotifications();
+    });
+    socket.addEventListener('message', ({ data }) => {
+      if (stopped || typeof data !== 'string') return;
+      let event;
+      try {
+        event = JSON.parse(data);
+      } catch {
+        return;
+      }
+
+      if (event?.type !== 'CHAT_MESSAGE' && event?.type !== 'CHAT_READ') return;
+      const roomId = String(event.roomId);
+      if (!/^[1-9][0-9]*$/.test(roomId)) return;
+
+      chatEvent.value = { type: event.type, roomId };
+      if (event.type === 'CHAT_MESSAGE') void loadNotifications();
+    });
+    socket.addEventListener('close', () => {
+      if (stopped) return;
+      reconnectTimer = window.setTimeout(connect, retryDelay);
+      retryDelay = Math.min(retryDelay * 2, 30000);
+    });
+  }
+
+  onCleanup(() => {
+    stopped = true;
+    refreshChatNotifications = undefined;
+    lifetime.abort();
+    window.clearTimeout(reconnectTimer);
+    socket?.close();
+  });
+  connect();
+});
+
 
 async function loadSession() {
   sessionRequest?.abort();
@@ -98,7 +181,9 @@ function signedIn(loginId) {
   signedInAs.value = loginId;
   nickname.value = '';
   authFeedback.value = '';
-  window.location.hash = loginProductId.value ? `#/products/${loginProductId.value}` : '#/';
+  if (loginProductId.value) window.location.hash = `#/products/${loginProductId.value}`;
+  else if (loginRoomId.value) window.location.hash = `#/chat/${loginRoomId.value}`;
+  else window.location.hash = '#/';
   void loadSession();
 }
 
@@ -123,11 +208,16 @@ async function logout() {
 const currentHash = ref(window.location.hash);
 const publicProductId = computed(() => currentHash.value.match(/^#\/products\/([1-9][0-9]*)$/)?.[1]);
 const loginProductId = computed(() => currentHash.value.match(/^#\/login\?product=([1-9][0-9]*)$/)?.[1]);
+const loginRoomId = computed(() => currentHash.value.match(/^#\/login\?room=([1-9][0-9]*)$/)?.[1]);
 const chatRoomId = computed(() => currentHash.value.match(/^#\/chat\/([1-9][0-9]*)$/)?.[1]);
 const currentRoom = computed(() => {
   const room = openedRoom.value;
   return room && room.id === chatRoomId.value && room.loginId === signedInAs.value ? room : null;
 });
+
+function refreshAfterRead() {
+  void refreshChatNotifications?.();
+}
 
 function openChatRoom(room) {
   openedRoom.value = { ...room, loginId: signedInAs.value };
@@ -155,13 +245,14 @@ onUnmounted(() => {
 
 <template>
   <TripHeader :current-hash="currentHash" :signed-in-as="signedInAs" :nickname="nickname"
-              :checking-session="checkingSession" :logging-out="loggingOut" @logout="logout" />
+               :checking-session="checkingSession" :logging-out="loggingOut"
+              :chat-notifications="chatNotifications" @logout="logout" />
   <div v-if="accountNotice" class="profile-toast" role="status">{{ accountNotice }}</div>
   <p v-if="authFeedback" class="container signup-error" role="alert">{{ authFeedback }}</p>
   <SellListing v-if="currentHash === sellHash" />
   <PostBoard v-else-if="currentHash === boardHash" />
   <MemberSignup v-else-if="currentHash === signupHash" />
-  <MemberLogin v-else-if="currentHash === loginHash || loginProductId" @signed-in="signedIn" />
+  <MemberLogin v-else-if="currentHash === loginHash || loginProductId || loginRoomId" @signed-in="signedIn" />
   <main v-else-if="salesPage || currentHash === profileHash || currentHash === passwordHash || currentHash === withdrawalHash" class="container account-page">
     <h1>마이페이지</h1>
     <p v-if="checkingSession" role="status">로그인 상태를 확인 중이에요.</p>
@@ -187,9 +278,11 @@ onUnmounted(() => {
   <CourseAlerts v-else-if="currentHash === '#/courses/alerts'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
   <LlmDashboard v-else-if="currentHash === '#/dev/llm'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
   <PreviewTab v-else-if="chatRoomId || ['#/courses', '#/courses/saved', '#/chat', '#/trades'].includes(currentHash)"
-              :key="currentHash" :route="chatRoomId ? '#/chat' : currentHash" :room="currentRoom" />
+              :key="`${signedInAs}:${currentHash}`" :route="chatRoomId ? '#/chat' : currentHash" :room="currentRoom"
+              :room-id="chatRoomId" :chat-event="chatEvent" :socket-version="socketVersion"
+              @messages-read="refreshAfterRead" />
   <ProductDetail v-else-if="publicProductId" :key="publicProductId" :product-id="publicProductId"
                  :signed-in="Boolean(signedInAs)" :checking-session="checkingSession"
                  @chat-opened="openChatRoom" />
-  <ListingHome v-else />
+  <ListingHome v-else v-model:view="listingView" />
 </template>

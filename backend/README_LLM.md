@@ -61,7 +61,7 @@
 | 5-2c | 매물 상세(예: 강릉 경포 오션뷰 호텔)에서 `이 매물로 AI 여행 코스 만들기` → "이 숙소 포함해서 둘이 총 20만 원, 야경도 보고 싶어" | 지역과 날짜는 매물로 채워지고, 3개 코스 모두 그 숙소를 담는다. 남은 예산으로 야경 전망대 등을 붙인다 |
 | 5-2d | 저장한 코스의 매물 하나가 팔린 뒤 `저장한 코스` → `일정 보기` → `대체 코스 찾기` | 나머지 매물은 "유지", 팔린 매물 자리는 새 매물로 바꾼 표와 금액 변화를 보여 주고, `대체 코스 적용하기`로 저장 코스를 고친다 |
 | 5-3 | 코스가 3개보다 적은 조건 (예: 제주 넷이 20만 원) | "하루 늦추면 코스 2개"처럼 무엇을 양보하면 무엇을 얻는지 버튼으로 보여준다 |
-| 6 | 맞는 코스가 없는 조건 → `알림 받기` → 다른 계정으로 매물 등록 → 종 아이콘 | 새 매물로 코스가 완성되는 조건을 거꾸로 찾는다. LLM 없이 엔진만 쓴다 |
+| 6 | 맞는 코스가 없는 조건 → `알림 받기` → 다른 계정으로 매물 등록 → 코스 메뉴의 `코스 알림` | 새 매물로 코스가 완성되는 조건을 거꾸로 찾는다. LLM 없이 엔진만 쓴다 |
 | 7 | `#/dev/llm` | 폴백률, 할루시네이션 차단, 응답시간, 캐시 적중률, 코스 알림 지표 |
 
 시연 전에 확인할 것:
@@ -69,7 +69,7 @@
 - `backend/.env`의 `TRIPIT_DEV_IDS`에 시연 계정을 넣는다. 4, 7번은 이 계정으로만 보인다.
 - [시연용 매물](#시연용-매물)과 [코스 알림 테이블](#코스-알림)을 넣는다. 매물 이용일이 SQL을 실행한 날 기준이라 발표 2~3일 전에 넣는다.
 - 탐색 과정은 처음 찾는 조건에서만 보인다. 같은 조건을 다시 찾으면 캐시에서 가져와 "탐색하지 않았어요"가 나온다. 서버를 다시 켜면 기록이 사라진다.
-- 6번은 계정 두 개(조건 저장용, 매물 등록용)가 필요하다. 매물 등록 뒤 종 아이콘 숫자는 30초 안에 바뀐다. 기다리기 싫으면 종 아이콘을 누르면 바로 불러온다.
+- 6번은 계정 두 개(조건 저장용, 매물 등록용)가 필요하다. 매물 등록 뒤 코스 화면을 다시 열면 메뉴의 `코스 알림` 옆에 안 읽은 수가 보이고, `코스 알림` 화면의 `받은 알림`에 알림이 있다.
 - LLM 키 없이 시연해야 하면 `LLM_PROVIDER=mock`으로 바꾼다. 문장 변환은 규칙 파서 수준이 되고 나머지는 그대로다.
 
 ### 핵심 메시지와 근거
@@ -147,7 +147,7 @@
 | 매물 하나를 중심으로 코스 만들기 | 구현, 서비스 테스트와 브라우저(모의 LLM)로 확인. LLM 호출 없음 |
 | 목적별 추천 3코스 (가성비, 이동 최소, 여유로운 등) | 구현, 무작위 조건 1,000개로 측정, 브라우저(모의 LLM)로 확인. LLM 호출 없음 |
 | 판매가 끝난 매물이 있는 저장 코스 복구 | 구현, API 통합 테스트와 브라우저(모의 LLM, 검사용 매물을 넣었다 지움)로 확인. LLM 호출 없음 |
-| Vue 화면 (`#/courses`, `#/courses/saved`, `#/courses/alerts`, 헤더 종 아이콘) | 연결 |
+| Vue 화면 (`#/courses`, `#/courses/saved`, `#/courses/alerts`) | 연결 |
 
 ## 전체 흐름
 
@@ -695,7 +695,7 @@ DB의 UTC 시각은 조회할 때 한국 시간으로 바꿔 계산한다.
 4. 알림마다 `CourseRecommendService.completesCourse`로 저장한 조건 그대로(넓히지 않고) 그 지역을 탐색해, 새 매물이 들어간 코스가 이동시간 검증까지 통과하는지 본다.
 5. 완성되면 `notifications`에 `COURSE_ALERT` 알림을 넣고 `course_alert_hits`에 남긴다. 같은 알림과 매물로는 한 번만 보낸다.
 
-- 헤더 종 아이콘이 30초마다(탭을 보고 있을 때만) 안 읽은 수를 확인한다. 알림을 누르면 읽음 처리하고 `#/courses?alert=번호`로 가서 그 조건을 채워 바로 다시 찾는다.
+- 헤더 종 아이콘은 master의 채팅 알림이 쓴다. 코스 알림은 코스 화면 메뉴(`CourseMenu.vue`)의 `코스 알림` 옆에 안 읽은 수를 보이고, `코스 알림` 화면의 `받은 알림`(`NotificationPanel.vue`)이 30초마다(탭을 보고 있을 때만) 목록을 다시 불러온다. 알림을 누르면 읽음 처리하고 `#/courses?alert=번호`로 가서 그 조건을 채워 바로 다시 찾는다.
 - 회원 한 명이 기다리는 알림은 10개까지다. 같은 조건을 다시 누르면 새로 만들지 않는다. 날짜를 정한 알림은 도착일(날짜 조정을 했으면 그만큼 뒤)이 지나면, 날짜가 없으면 30일 뒤에 끝난다.
 - 서버가 뜰 때 가장 큰 매물 번호부터 확인을 시작하므로, 서버가 꺼져 있던 동안 올라온 매물로는 알리지 않는다.
 - 매물 하나를 확인한 시간과 맞춰 본 알림 수는 `course_alert_runs`에 남는다. LLM 지표 대시보드의 "코스 알림"에서 조건 하나를 확인하는 평균 시간과 알림을 눌러 본 비율을 볼 수 있다(`GET /api/dev/course-alert-stats?days=7`). 구매 기능이 없어 구매 전환 대신 열어 본 비율을 쓴다.
@@ -1030,7 +1030,7 @@ cd backend
 | `common/cache`, `common/config` | 캐시 구현과 설정, `tripit.*` 설정값 등록, 호출 기록용 비동기 스레드, 기준 시각(한국 시간) |
 | `common/error` | 코스 API 전용 오류 응답. 회원·매물 API에는 적용되지 않는다 |
 
-프롬프트·스키마·지역 데이터는 `src/main/resources`의 `prompts`, `schema`, `data`에 있고, SQL은 `mappers`의 `CourseProductMapper.xml`(후보 조회), `SavedCourseMapper.xml`(코스 저장), `AiCallLogMapper.xml`(호출 기록), `EvalMapper.xml`(측정 결과), `CourseAlertMapper.xml`·`NotificationMapper.xml`(코스 알림), `ProductTagMapper.xml`(매물 태그)에 있다. 평가 문장은 `eval`에 한 줄에 하나씩 있다. `parse_cases.jsonl`은 새 문장, `strategy_cases.jsonl`은 합치는 방식 비교, `retry_cases.jsonl`은 허용 범위를 벗어난 문장, `edit_cases.jsonl`은 이전 조건과 후속 문장, `wish_cases.jsonl`은 희망사항 문장이다. 화면은 `frontend/src`의 `CourseRecommend.vue`, `CourseTradeOffs.vue`, `SavedCourses.vue`, `CourseAlerts.vue`, `NotificationPanel.vue`, `SearchProcess.vue`, `CourseRecommend.css`, `courseOptions.js`다.
+프롬프트·스키마·지역 데이터는 `src/main/resources`의 `prompts`, `schema`, `data`에 있고, SQL은 `mappers`의 `CourseProductMapper.xml`(후보 조회), `SavedCourseMapper.xml`(코스 저장), `AiCallLogMapper.xml`(호출 기록), `EvalMapper.xml`(측정 결과), `CourseAlertMapper.xml`·`NotificationMapper.xml`(코스 알림), `ProductTagMapper.xml`(매물 태그)에 있다. 평가 문장은 `eval`에 한 줄에 하나씩 있다. `parse_cases.jsonl`은 새 문장, `strategy_cases.jsonl`은 합치는 방식 비교, `retry_cases.jsonl`은 허용 범위를 벗어난 문장, `edit_cases.jsonl`은 이전 조건과 후속 문장, `wish_cases.jsonl`은 희망사항 문장이다. 화면은 `frontend/src`의 `CourseRecommend.vue`, `CourseTradeOffs.vue`, `SavedCourses.vue`, `CourseAlerts.vue`, `CourseMenu.vue`, `NotificationPanel.vue`, `SearchProcess.vue`, `CourseRecommend.css`, `courseOptions.js`다.
 
 프롬프트를 고칠 때는 기존 파일을 덮어쓰지 않고 `parse_v3.txt`처럼 새 버전을 만든 뒤 `prompt-version`을 바꾼다. 버전이 호출 기록에 남아 결과를 비교할 수 있다.
 
@@ -1056,7 +1056,6 @@ Java, Spring Boot, MyBatis, Vue 버전과 기존 DB 테이블 구조는 바꾸�
 | `frontend/src/App.vue` | `#/courses`, `#/courses/saved`, `#/courses/alerts`, `#/dev/llm` 화면 연결 |
 | `ProductCreateRequest`, `ProductService`, `ProductMapper.xml` | 매물을 등록할 때 이용 장소(지역, 좌표) 저장. 선택 입력이라 없어도 등록된다 |
 | `ProductService` | 매물을 등록한 뒤 코스 알림용 `ProductRegisteredEvent`를 냄 (3줄) |
-| `frontend/src/TripHeader.vue` | 종 아이콘 패널의 "준비 중" 문구 대신 `NotificationPanel.vue`, 안 읽은 수 표시 |
 | `frontend/src/SellListing.vue` | 이용 장소 입력(`LocationPicker.vue`) 연결 |
 | `SecurityConfig.java` | 코스 추천 API 6개(`parse`, `recommend`, `replace`, `reasons`, `tradeoffs`, `edit`)를 로그인 없이 허용 (저장은 그대로 로그인 필요) |
 | `frontend/src/ListingHome.vue` | 가격을 `27,000 대한민국 원` 대신 `27,000원`으로 표시, 사진 출처 한 줄 |
@@ -1093,7 +1092,7 @@ LLM 실패를 확인하려면 호출의 일부를 일부러 실패시킬 수 있
 - **매물 등록**: 지역과 좌표가 없는 매물은 추천에서 제외된다. 판매하기 화면에서 이용 장소를 고르면 추천에 나온다. 매물을 수정할 때는 장소를 바꿀 수 없다.
 - **지역 코드**: `products.region`과 `data/regions.json`이 같은 값을 쓴다. 지역을 추가하면 `frontend/src/courseOptions.js`도 함께 바꾼다.
 - **거래**: 매물의 상태나 가격을 바꿀 때 지금처럼 `products.version`을 올리면 추천에 바로 반영된다. 추천 쪽에 따로 알릴 필요는 없다.
-- **알림**: 종 아이콘 패널은 `notifications` 테이블을 그대로 읽는다. 채팅 등 다른 알림도 이 테이블에 넣으면 함께 보이고, `product_id`가 있으면 매물 상세로 연결된다.
+- **알림**: 헤더 종 아이콘은 master의 채팅 알림(웹소켓)을 그대로 쓴다. 코스 알림은 `notifications` 테이블을 읽어 코스 화면에서만 보인다. 종 아이콘에 코스 알림도 함께 보이려면 `TripHeader.vue`를 고쳐야 해서 채팅 담당과 정해야 한다.
 - **구매 직전 확인**: 추천 응답의 매물 `version`을 `products.version`과 비교하면 추천 이후 바뀐 매물을 찾을 수 있다.
 
 ## 남은 작업

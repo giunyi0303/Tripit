@@ -9,6 +9,7 @@ import { dayColor, stopNo } from './kakaoMap.js';
 import banner from './assets/coast-banner.png';
 import { sessionPost } from './security.js';
 import CourseMap from './CourseMap.vue';
+import CourseMenu from './CourseMenu.vue';
 import './Market.css';
 import './CourseRecommend.css';
 
@@ -643,11 +644,7 @@ onUnmounted(() => {
       <h1>양도 매물로 떠나는 알뜰한 여행</h1>
       <p>조건을 고르거나 말로 적으면 판매 중인 매물로 일정을 짜 드려요. 아무것도 고르지 않아도 괜찮아요.</p>
     </section>
-    <nav class="account-tabs" aria-label="코스 메뉴">
-      <a href="#/courses" aria-current="page">코스 추천</a>
-      <a v-if="canSave" href="#/courses/saved">저장한 코스</a>
-      <a v-if="canSave" href="#/courses/alerts">코스 알림</a>
-    </nav>
+    <CourseMenu current="recommend" :signed-in-as="canSave ? signedInAs : ''" />
 
     <div class="market-split course-split">
       <section class="market-panel course-panel">
