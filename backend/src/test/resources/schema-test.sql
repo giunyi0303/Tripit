@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS products (
     id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
     title VARCHAR(150) NOT NULL,
     type VARCHAR(20) NOT NULL,
+    delivery_method VARCHAR(20) NULL,
     region VARCHAR(30) NULL,
     region_name VARCHAR(50) NULL,
     price INT NOT NULL,
@@ -186,7 +187,8 @@ CREATE TABLE IF NOT EXISTS purchase_transfers (
 
 CREATE TABLE IF NOT EXISTS electronic_tickets (
     product_id BIGINT NOT NULL PRIMARY KEY,
-    pdf BLOB NOT NULL,
+    contents BLOB NOT NULL,
+    media_type VARCHAR(32) NOT NULL DEFAULT 'application/pdf',
     CONSTRAINT fk_electronic_tickets_product
         FOREIGN KEY (product_id) REFERENCES products(id)
 );

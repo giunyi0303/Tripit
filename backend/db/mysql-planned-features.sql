@@ -202,7 +202,8 @@ CREATE TABLE IF NOT EXISTS purchase_transfers (
 
 CREATE TABLE IF NOT EXISTS electronic_tickets (
     product_id BIGINT NOT NULL PRIMARY KEY,
-    pdf MEDIUMBLOB NOT NULL,
+    contents MEDIUMBLOB NOT NULL,
+    media_type VARCHAR(32) NOT NULL DEFAULT 'application/pdf',
     CONSTRAINT fk_electronic_tickets_product
         FOREIGN KEY (product_id) REFERENCES products(id)
 );

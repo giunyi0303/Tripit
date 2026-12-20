@@ -5,7 +5,7 @@ import { discountPercent } from './productPrice.js';
 import { sessionPost } from './security.js';
 
 const form = ref({ type: '', deliveryMethod: '', scheduleMode: 'fixed', location: null });
-const requiresTicket = computed(() => form.value.deliveryMethod === 'pdf');
+const requiresTicket = computed(() => form.value.deliveryMethod === 'ELECTRONIC_AUTO');
 const discount = computed(() => discountPercent(form.value.originalPrice, form.value.price));
 
 const saving = ref(false);
@@ -15,6 +15,12 @@ const ticketInput = ref(null);
 const ticketFile = ref(null);
 const ticketError = ref('');
 const maxTicketSize = 5 * 1024 * 1024;
+const ticketTypes = new Map([
+  ['pdf', 'application/pdf'],
+  ['jpg', 'image/jpeg'],
+  ['jpeg', 'image/jpeg'],
+  ['png', 'image/png'],
+]);
 const hours = Array.from({ length: 24 }, (_, index) => String(index).padStart(2, '0'));
 const minutes = Array.from({ length: 60 }, (_, index) => String(index).padStart(2, '0'));
 const schedules = [
@@ -41,12 +47,15 @@ function selectTicket(event) {
   ticketError.value = '';
   if (!file) return;
 
+  const extension = file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '';
+  const mediaType = ticketTypes.get(extension);
+
   if (file.size > maxTicketSize) {
     ticketError.value = '전자티켓은 최대 5MB까지 첨부할 수 있어요.';
-  } else if (!file.size || !/\.pdf$/i.test(file.name) || (file.type && file.type !== 'application/pdf')) {
-    ticketError.value = '비어 있지 않은 PDF 파일을 선택해 주세요.';
+  } else if (!file.size || !mediaType || (file.type && file.type !== mediaType)) {
+    ticketError.value = '비어 있지 않은 PDF, JPG 또는 PNG 파일을 선택해 주세요.';
   } else {
-    ticketFile.value = file;
+    ticketFile.value = { file, mediaType };
     return;
   }
   input.value = '';
@@ -60,7 +69,7 @@ async function submitListing() {
     return;
   }
   if (requiresTicket.value && !ticketFile.value) {
-    feedback.value = 'PDF 자동 전달을 선택했다면 전자티켓을 첨부해 주세요.';
+    feedback.value = '전자티켓 자동 전달을 선택했다면 전자티켓을 첨부해 주세요.';
     return;
   }
   const validity = values.scheduleMode === 'validity';
@@ -88,6 +97,7 @@ async function submitListing() {
     const product = JSON.stringify({
       title,
       type: values.type,
+      deliveryMethod: values.deliveryMethod,
       price: values.price,
       originalPrice: values.originalPrice || null,
       capacity: values.capacity,
@@ -102,7 +112,8 @@ async function submitListing() {
     if (requiresTicket.value) {
       const body = new FormData();
       body.append('product', new Blob([product], { type: 'application/json' }));
-      body.append('ticket', ticketFile.value.slice(0, ticketFile.value.size, 'application/pdf'), ticketFile.value.name);
+      const { file, mediaType } = ticketFile.value;
+      body.append('ticket', file.slice(0, file.size, mediaType), file.name);
       options = { body };
     }
     const response = await sessionPost('/api/products', options);
@@ -112,7 +123,7 @@ async function submitListing() {
     } else if (response.status === 413) {
       feedback.value = '전자티켓은 최대 5MB까지 첨부할 수 있어요.';
     } else if (response.status === 400) {
-      feedback.value = requiresTicket.value ? '상품 정보와 PDF 파일을 확인해 주세요.' : '입력값을 확인해 주세요.';
+      feedback.value = requiresTicket.value ? '상품 정보와 티켓 파일을 확인해 주세요.' : '입력값을 확인해 주세요.';
     } else {
       feedback.value = '매물을 등록하지 못했어요. 잠시 후 다시 시도해 주세요.';
     }
@@ -207,23 +218,23 @@ async function submitListing() {
           <label class="sell-wide">구매자에게 전달하는 방법
             <select v-model="form.deliveryMethod" required @change="clearTicket">
               <option value="" disabled>전달 방식을 선택해 주세요</option>
-              <option value="pdf">PDF 자동 전달</option>
-              <option value="instructions">예약번호·이용 안내</option>
-              <option value="physical">실물 전달</option>
+              <option value="ELECTRONIC_AUTO">전자티켓 자동 전달</option>
+              <option value="INSTRUCTIONS">예약번호·이용 안내</option>
+              <option value="PHYSICAL">실물 전달</option>
             </select>
           </label>
           <div v-if="requiresTicket" class="sell-wide">
-            <p id="ticket-upload-help">최대 5MB. 결제 승인 후 해당 구매자에게 PDF가 제공돼요.</p>
-            <label for="listing-ticket">전자티켓 PDF (필수)</label>
-            <input id="listing-ticket" ref="ticketInput" type="file" accept=".pdf,application/pdf" required
+            <p id="ticket-upload-help">PDF, JPG, PNG를 최대 5MB까지 첨부할 수 있어요. 결제 승인 후 해당 구매자에게만 제공돼요.</p>
+            <label for="listing-ticket">전자티켓 파일 (필수)</label>
+            <input id="listing-ticket" ref="ticketInput" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required
                    aria-describedby="ticket-upload-help" :aria-invalid="Boolean(ticketError)" @change="selectTicket">
             <button v-if="ticketFile" type="button" @click="clearTicket">첨부 취소</button>
             <p v-if="ticketError" role="alert">{{ ticketError }}</p>
           </div>
-          <p v-else-if="form.deliveryMethod === 'instructions'" class="sell-wide">
+          <p v-else-if="form.deliveryMethod === 'INSTRUCTIONS'" class="sell-wide">
             결제 후 내 거래에서 구매자에게 예약번호와 이용 안내를 전달해 주세요.
           </p>
-          <p v-else-if="form.deliveryMethod === 'physical'" class="sell-wide">
+          <p v-else-if="form.deliveryMethod === 'PHYSICAL'" class="sell-wide">
             결제 후 내 거래에서 직거래 또는 배송 안내를 등록해 주세요.
           </p>
         </div>

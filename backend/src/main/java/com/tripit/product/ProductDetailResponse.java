@@ -10,6 +10,7 @@ import lombok.Setter;
 public class ProductDetailResponse {
 
     private Long id;                      // 상품 ID
+    private DeliveryMethod deliveryMethod;
     private String title;                 // 상품명
     private String type;                  // 상품 유형 (STAY, EXPERIENCE, TICKET)
     private Integer price;                // 양도 판매가 (원)

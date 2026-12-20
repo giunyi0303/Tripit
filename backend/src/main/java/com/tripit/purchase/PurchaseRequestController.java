@@ -40,12 +40,14 @@ public class PurchaseRequestController {
         if (ticket == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "전자티켓을 찾을 수 없습니다.");
         }
+        MediaType mediaType = MediaType.parseMediaType(ticket.mediaType());
+        String extension = MediaType.IMAGE_JPEG.equals(mediaType) ? "jpg" : mediaType.getSubtype();
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .contentType(MediaType.APPLICATION_PDF)
+                .contentType(mediaType)
                 .header(HttpHeaders.CONTENT_DISPOSITION,
-                        ContentDisposition.attachment().filename("ticket.pdf").build().toString())
-                .body(ticket.pdf());
+                        ContentDisposition.attachment().filename("ticket." + extension).build().toString())
+                .body(ticket.contents());
     }
 
     @GetMapping("/api/me/purchase-requests/sent")

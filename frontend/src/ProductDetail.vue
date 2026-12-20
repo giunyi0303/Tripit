@@ -24,6 +24,28 @@ const imageFailed = ref(false);
 let request;
 
 const typeLabels = { STAY: '숙박권', EXPERIENCE: '체험권', TICKET: '이용권' };
+const deliveryMethods = {
+  ELECTRONIC_AUTO: {
+    label: '전자티켓 자동 전달',
+    description: '결제가 승인되면 내 거래 → 구매에서 전자티켓을 바로 받을 수 있어요.',
+  },
+  INSTRUCTIONS: {
+    label: '예약번호·이용 안내',
+    description: '결제 후 판매자가 예약번호와 이용 방법을 보내면 내 거래 → 구매에서 확인할 수 있어요.',
+  },
+  PHYSICAL: {
+    label: '실물 전달',
+    description: '결제 후 판매자가 직거래 또는 배송 방법을 안내해요.',
+  },
+  MANUAL: {
+    label: '수동 양도',
+    description: '결제 후 판매자가 양도 방법을 안내해요.',
+  },
+};
+const deliveryMethod = computed(() => {
+  const method = product.value?.deliveryMethod;
+  return deliveryMethods[method === 'PDF_AUTO' ? 'ELECTRONIC_AUTO' : method] ?? deliveryMethods.MANUAL;
+});
 const won = new Intl.NumberFormat('ko-KR');
 const koreanTime = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',
@@ -226,8 +248,16 @@ onUnmounted(() => {
             <dd>{{ formatTime(product.saleEndsAt) }}</dd>
           </dl>
 
+          <dl id="product-delivery" class="detail-delivery">
+            <dt>전달 방식</dt>
+            <dd>
+              <strong>{{ deliveryMethod.label }}</strong>
+              <p>{{ deliveryMethod.description }}</p>
+            </dd>
+          </dl>
+
           <div class="detail-actions">
-            <button type="button" class="detail-buy" aria-describedby="purchase-actions-status"
+            <button type="button" class="detail-buy" aria-describedby="product-delivery purchase-actions-status"
                     :disabled="submittingPurchase || checkingSession || product.status !== 'ON_SALE'" @click="requestPurchase">
               {{ submittingPurchase ? '요청 중…' : '구매하기' }}
             </button>
@@ -299,6 +329,16 @@ onUnmounted(() => {
 .detail-deadline { margin: 18px 0; padding-top: 16px; border-top: 1px solid #eee6df; font-size: 14px; }
 .detail-deadline dt, .detail-schedule dt { color: #526071; }
 .detail-deadline dd { margin: 0; font-weight: 650; }
+.detail-delivery {
+  margin: 0 0 16px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #faf5f0;
+  font-size: 14px;
+}
+.detail-delivery dt, .detail-delivery p { color: #526071; }
+.detail-delivery dd { margin: 4px 0 0; }
+.detail-delivery p { margin: 4px 0 0; line-height: 1.5; }
 .detail-actions { display: grid; gap: 8px; }
 .detail-actions button { min-height: 44px; margin: 0; font-weight: 700; }
 .detail-buy { background: #aa431f; color: #fff; }

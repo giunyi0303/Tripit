@@ -3,8 +3,8 @@
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.tripit.product.ElectronicTicketMapper">
     <insert id="insert">
-        INSERT INTO electronic_tickets (product_id, pdf)
-        VALUES (#{productId}, #{pdf,jdbcType=BLOB})
+        INSERT INTO electronic_tickets (product_id, contents, media_type)
+        VALUES (#{productId}, #{contents,jdbcType=BLOB}, #{mediaType})
     </insert>
 
     <select id="existsForProduct" resultType="boolean">
@@ -13,12 +13,13 @@
 
     <resultMap id="ticketFile" type="com.tripit.product.ElectronicTicketMapper$TicketFile">
         <constructor>
-            <arg column="pdf" javaType="[B" jdbcType="BLOB"/>
+            <arg column="contents" javaType="[B" jdbcType="BLOB"/>
+            <arg column="media_type" javaType="string"/>
         </constructor>
     </resultMap>
 
     <select id="findApprovedBuyerTicket" resultMap="ticketFile">
-        SELECT et.pdf
+        SELECT et.contents, et.media_type
         FROM purchase_requests pr
         JOIN members buyer ON buyer.id = pr.buyer_id
         JOIN purchase_payments pp ON pp.request_id = pr.id

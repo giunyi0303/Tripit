@@ -11,7 +11,8 @@ const actionError = ref('');
 const paymentNotice = ref('');
 const receiptNotice = ref('');
 const confirmingReceiptId = ref(null);
-const downloadingTicketId = ref(null);
+const loadingTicketId = ref(null);
+const ticketPreview = ref(null);
 const transferNotice = ref('');
 const transferRequestId = ref(null);
 const transferDetails = ref('');
@@ -52,10 +53,21 @@ const clock = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul', dateStyle: 'medium', timeStyle: 'short',
 });
 
-async function downloadTicket(request) {
-  if (!props.sent || !request.electronicTicketAvailable || downloadingTicketId.value !== null) return;
+function closeTicket() {
+  if (ticketPreview.value) URL.revokeObjectURL(ticketPreview.value.url);
+  ticketPreview.value = null;
+}
 
-  downloadingTicketId.value = request.id;
+function showTicketError() {
+  closeTicket();
+  actionError.value = '티켓을 열지 못했어요. 목록을 새로고침하고 다시 시도해 주세요.';
+}
+
+async function openTicket(request) {
+  if (!props.sent || !request.electronicTicketAvailable || loadingTicketId.value !== null) return;
+
+  closeTicket();
+  loadingTicketId.value = request.id;
   actionError.value = '';
   try {
     const response = await fetch(`/api/me/purchase-requests/${request.id}/ticket`, {
@@ -66,13 +78,19 @@ async function downloadTicket(request) {
       status.value = 'login';
       return;
     }
-    if (!response.ok || response.headers.get('Content-Type')?.split(';')[0] !== 'application/pdf') {
-      throw new Error('Ticket download failed');
+    const mediaType = response.headers.get('Content-Type')?.split(';')[0];
+    const isImage = mediaType === 'image/jpeg' || mediaType === 'image/png';
+    if (!response.ok || (!isImage && mediaType !== 'application/pdf')) {
+      throw new Error('Ticket request failed');
     }
 
-    const pdf = await response.blob();
+    const file = await response.blob();
     if (lifetime.signal.aborted) return;
-    const url = URL.createObjectURL(pdf);
+    const url = URL.createObjectURL(file);
+    if (isImage) {
+      ticketPreview.value = { requestId: request.id, url };
+      return;
+    }
     const link = document.createElement('a');
     link.href = url;
     link.download = 'ticket.pdf';
@@ -81,9 +99,9 @@ async function downloadTicket(request) {
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch {
-    if (!lifetime.signal.aborted) actionError.value = '티켓을 받지 못했어요. 목록을 새로고침하고 다시 시도해 주세요.';
+    if (!lifetime.signal.aborted) showTicketError();
   } finally {
-    downloadingTicketId.value = null;
+    loadingTicketId.value = null;
   }
 }
 
@@ -158,6 +176,7 @@ async function registerTransfer(request) {
 
 async function loadRequests() {
   closeTransfer();
+  closeTicket();
   status.value = 'loading';
   try {
     const direction = props.sent ? 'sent' : 'received';
@@ -233,7 +252,7 @@ async function submitRequestAction(request, action) {
 
 async function confirmReceipt(request) {
   if (!props.sent || request.status !== 'TRANSFERRED' || submitting.value || transferLoading.value
-      || downloadingTicketId.value !== null) return;
+      || loadingTicketId.value !== null) return;
   if (!window.confirm(`‘${request.productTitle}’의 티켓 또는 양도 정보를 받았나요? 인수 확인하면 거래가 완료돼요.`)) return;
 
   submitting.value = true;
@@ -324,14 +343,17 @@ onMounted(async () => {
   await confirmReturnedPayment();
   if (!lifetime.signal.aborted) await loadRequests();
 });
-onUnmounted(() => lifetime.abort());
+onUnmounted(() => {
+  lifetime.abort();
+  closeTicket();
+});
 </script>
 
 <template>
   <section class="market-panel received-requests" aria-labelledby="received-requests-title">
     <div class="received-heading">
       <h2 id="received-requests-title">{{ sent ? '보낸 구매 요청' : '받은 구매 요청' }}</h2>
-      <button v-if="status === 'ready'" type="button" :disabled="submitting || transferLoading" @click="loadRequests">새로고침</button>
+      <button v-if="status === 'ready'" type="button" :disabled="submitting || transferLoading || loadingTicketId !== null" @click="loadRequests">새로고침</button>
     </div>
     <p v-if="paymentNotice" role="status">{{ paymentNotice }}</p>
     <p v-if="receiptNotice" role="status">{{ receiptNotice }}</p>
@@ -381,14 +403,14 @@ onUnmounted(() => lifetime.abort());
             </div>
             <div v-else-if="sent && ['TRANSFERRED', 'COMPLETED'].includes(request.status)" class="received-actions">
               <button v-if="request.electronicTicketAvailable" type="button"
-                      :disabled="submitting || downloadingTicketId !== null" @click="downloadTicket(request)">
-                {{ downloadingTicketId === request.id ? '다운로드 중…' : '티켓 보기' }}
+                      :disabled="submitting || loadingTicketId !== null" @click="openTicket(request)">
+                {{ loadingTicketId === request.id ? '불러오는 중…' : '티켓 보기' }}
               </button>
               <button v-else type="button" :disabled="submitting || transferLoading" @click="openTransfer(request)">
                 양도 정보 보기
               </button>
               <button v-if="request.status === 'TRANSFERRED'" type="button"
-                      :disabled="submitting || transferLoading || downloadingTicketId !== null"
+                      :disabled="submitting || transferLoading || loadingTicketId !== null"
                       @click="confirmReceipt(request)">
                 {{ confirmingReceiptId === request.id ? '확인 중…' : '인수 확인' }}
               </button>
@@ -397,6 +419,14 @@ onUnmounted(() => lifetime.abort());
               <button type="button" :disabled="submitting || transferLoading" @click="openTransfer(request)">
                 양도 정보 등록
               </button>
+            </div>
+            <div v-if="ticketPreview?.requestId === request.id" class="transfer-panel">
+              <strong>전자티켓</strong>
+              <img class="ticket-image" :src="ticketPreview.url" :alt="`${group.productTitle} 전자티켓`"
+                   @error="showTicketError">
+              <div class="received-actions">
+                <button type="button" class="received-reject" @click="closeTicket">닫기</button>
+              </div>
             </div>
             <div v-if="transferRequestId === request.id" class="transfer-panel">
               <form v-if="!sent" class="transfer-form" @submit.prevent="registerTransfer(request)">
@@ -486,6 +516,7 @@ onUnmounted(() => lifetime.abort());
   border-radius: 10px;
   background: #faf5f0;
 }
+.ticket-image { display: block; max-width: 100%; height: auto; margin-inline: auto; }
 .transfer-form { display: grid; gap: 10px; }
 .transfer-form label { font-weight: 700; }
 .transfer-form textarea {

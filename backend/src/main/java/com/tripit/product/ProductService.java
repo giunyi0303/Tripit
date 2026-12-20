@@ -95,13 +95,24 @@ public class ProductService {
     }
 
     @Transactional
-    public void createProduct(ProductCreateRequest request, String loginId, byte[] ticketPdf) {
+    public void createProduct(ProductCreateRequest request, String loginId, ElectronicTicketMapper.TicketFile ticket) {
         OffsetDateTime saleEndsAt = request.getSaleEndsAt();
         validateProductDetails(
                 request.getTitle(), request.getPrice(), request.getCapacity(),
                 request.getUsageStartAt(), request.getUsageEndAt(), saleEndsAt
         );
         applyLocation(request);
+        DeliveryMethod deliveryMethod = request.getDeliveryMethod();
+        if (deliveryMethod == null) {
+            deliveryMethod = ticket == null ? DeliveryMethod.MANUAL : DeliveryMethod.ELECTRONIC_AUTO;
+        }
+        if (deliveryMethod == DeliveryMethod.PDF_AUTO) {
+            deliveryMethod = DeliveryMethod.ELECTRONIC_AUTO;
+        }
+        if ((deliveryMethod == DeliveryMethod.ELECTRONIC_AUTO) != (ticket != null)) {
+            throw new IllegalArgumentException("전자티켓 자동 전달에만 티켓 파일을 첨부해야 합니다.");
+        }
+        request.setDeliveryMethod(deliveryMethod);
 
         long sellerId = lockActiveSellerId(loginId);
 
@@ -114,8 +125,8 @@ public class ProductService {
                 sellerId,
                 generated
         );
-        if (ticketPdf != null) {
-            electronicTickets.insert(generated.getId(), ticketPdf);
+        if (ticket != null) {
+            electronicTickets.insert(generated.getId(), ticket.contents(), ticket.mediaType());
         }
     }
 

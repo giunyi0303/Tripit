@@ -25,6 +25,11 @@ import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import javax.imageio.ImageIO;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -188,17 +193,20 @@ class PurchaseRequestApiTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM purchase_transfers", Integer.class)).isZero();
     }
 
-    @Test
-    void 등록한_전자티켓은_결제_승인_후_해당_구매자만_다운로드한다() throws Exception {
-        byte[] pdf = "%PDF-1.7\nTest ticket".getBytes(StandardCharsets.US_ASCII);
+    @ParameterizedTest
+    @CsvSource({"application/pdf, pdf", "image/jpeg, jpg", "image/png, png"})
+    void 등록한_전자티켓은_결제_승인_후_해당_구매자만_원본을_다운로드한다(String mediaType, String extension)
+            throws Exception {
+        byte[] ticket = 예제_전자티켓(extension);
         mvc.perform(multipart("/api/products").file(전자티켓_상품())
-                        .file(new MockMultipartFile("ticket", "original.pdf", "application/pdf", pdf))
+                        .file(new MockMultipartFile("ticket", "original." + extension, mediaType, ticket))
                         .with(user("seller")).with(csrf()))
                 .andExpect(status().isCreated());
         long productId = jdbc.queryForObject("SELECT id FROM products WHERE title = 'Electronic ticket'", Long.class);
         mvc.perform(get("/api/products/" + productId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.pdf").doesNotExist());
+                .andExpect(jsonPath("$.pdf").doesNotExist())
+                .andExpect(jsonPath("$.deliveryMethod").value("ELECTRONIC_AUTO"));
         jdbc.update("""
                 INSERT INTO purchase_requests
                     (id, product_id, buyer_id, seller_id, price_snapshot, status, created_at, updated_at)
@@ -222,16 +230,28 @@ class PurchaseRequestApiTest {
                 .andExpect(jsonPath("$[0].electronicTicketAvailable").value(true));
         mvc.perform(get(url + "/ticket").with(user("buyer")))
                 .andExpect(status().isOk())
-                .andExpect(content().contentType(MediaType.APPLICATION_PDF))
-                .andExpect(content().bytes(pdf));
+                .andExpect(content().contentType(mediaType))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Content-Disposition", "attachment; filename=\"ticket." + extension + "\""))
+                .andExpect(content().bytes(ticket));
         mvc.perform(get(url + "/ticket").with(user("seller"))).andExpect(status().isNotFound());
         mvc.perform(get(url + "/ticket")).andExpect(status().isUnauthorized());
     }
 
-    @Test
-    void PDF가_아닌_파일을_첨부하면_상품도_등록되지_않는다() throws Exception {
+    private byte[] 예제_전자티켓(String extension) throws java.io.IOException {
+        if ("pdf".equals(extension)) {
+            return "%PDF-1.7\nTest ticket".getBytes(StandardCharsets.US_ASCII);
+        }
+        var output = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB), extension, output);
+        return output.toByteArray();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"application/pdf, pdf", "image/jpeg, jpg", "image/png, png", "image/svg+xml, svg"})
+    void 허용되지_않거나_형식과_다른_파일은_등록할_수_없다(String mediaType, String extension) throws Exception {
         mvc.perform(multipart("/api/products").file(전자티켓_상품())
-                        .file(new MockMultipartFile("ticket", "fake.pdf", "application/pdf", new byte[]{1, 2, 3}))
+                        .file(new MockMultipartFile("ticket", "fake." + extension, mediaType, new byte[]{1, 2, 3}))
                         .with(user("seller")).with(csrf()))
                 .andExpect(status().isBadRequest());
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM products WHERE title = 'Electronic ticket'", Integer.class))
@@ -287,9 +307,39 @@ class PurchaseRequestApiTest {
                 .isEqualTo("ON_SALE");
     }
 
+    @Test
+    void 전자티켓_자동_전달을_선택했는데_파일이_없으면_등록을_거절한다() throws Exception {
+        mvc.perform(post("/api/products").with(user("seller")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(new String(전자티켓_상품().getBytes(), StandardCharsets.UTF_8)))
+                .andExpect(status().isBadRequest());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM products WHERE title = 'Electronic ticket'", Integer.class))
+                .isZero();
+    }
+
+    @Test
+    void 수동_전달_방식은_구분해서_저장하고_기존_매물도_조회한다() throws Exception {
+        for (String method : new String[]{"INSTRUCTIONS", "PHYSICAL"}) {
+            String json = new String(전자티켓_상품().getBytes(), StandardCharsets.UTF_8).replace("ELECTRONIC_AUTO", method)
+                    .replace("Electronic ticket", method);
+            mvc.perform(post("/api/products").with(user("seller")).with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON).content(json))
+                    .andExpect(status().isCreated());
+            long id = jdbc.queryForObject("SELECT id FROM products WHERE title = ?", Long.class, method);
+            mvc.perform(get("/api/products/" + id))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.deliveryMethod").value(method));
+        }
+        mvc.perform(get("/api/products/1")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.deliveryMethod").value("MANUAL"));
+        jdbc.update("INSERT INTO electronic_tickets (product_id, contents) VALUES (1, ?)", new byte[]{1});
+        mvc.perform(get("/api/products/1")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.deliveryMethod").value("ELECTRONIC_AUTO"));
+    }
+
     private MockMultipartFile 전자티켓_상품() {
         return new MockMultipartFile("product", "", "application/json", """
-                {"title":"Electronic ticket","type":"TICKET","price":12000,"capacity":2,
+                {"title":"Electronic ticket","type":"TICKET","deliveryMethod":"ELECTRONIC_AUTO","price":12000,"capacity":2,
                  "usageStartAt":"2099-02-01T00:00:00Z","usageEndAt":"2099-02-02T00:00:00Z",
                  "saleEndsAt":"2099-01-01T00:00:00Z"}
                 """.getBytes(StandardCharsets.UTF_8));
