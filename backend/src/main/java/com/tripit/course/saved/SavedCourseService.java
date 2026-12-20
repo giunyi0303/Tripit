@@ -92,7 +92,8 @@ public class SavedCourseService {
     public List<SavedCourseSummary> findMine(long memberId) {
         return mapper.findByMemberId(memberId, ProductStatus.ON_SALE, nowUtc()).stream()
                 .map(c -> new SavedCourseSummary(c.getId(), c.getTitle(), c.getStartDate(), c.getEndDate(), c.getPeople(),
-                        c.getTotalPrice(), c.getItemCount(), c.getChangedItemCount(), toLocal(c.getCreatedAt())))
+                        c.getTotalPrice(), c.getItemCount(), c.getChangedItemCount(), toLocal(c.getCreatedAt()),
+                        c.getEndedItemCount(), c.getOriginalTotal(), c.getRegionName(), c.getThumbnailUrl()))
                 .toList();
     }
 

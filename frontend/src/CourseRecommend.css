@@ -72,7 +72,7 @@
 .course-hero h1 { margin-bottom: 8px; }
 .course-hero p:last-child { max-width: 520px; margin: 0; }
 @media (min-width: 900px) {
-  .course-panel { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+  .course-panel { position: sticky; top: 16px; max-height: var(--course-panel-max, calc(100vh - 32px)); overflow-y: auto; }
 }
 .course-results-heading { display: grid; gap: 10px; }
 .course-results-heading h2 { margin: 0; }
@@ -226,3 +226,73 @@
 .course-received { display: grid; gap: 10px; margin-bottom: 20px; }
 .course-received h2, .course-alert-list-title { margin: 0; font-size: 18px; }
 .course-alert-list-title { margin-bottom: 10px; }
+
+/* ---------- 화면 다듬기 ---------- */
+/* 코스 화면 공통 배너: 추천 결과가 나오면 작게 줄인다 */
+.course-hero-compact { padding-block: 18px; }
+.course-hero-compact h1 { margin: 2px 0 0; font-size: clamp(20px, 3vw, 26px); }
+
+/* 좁은 화면: 추천을 받으면 조건 입력을 한 줄 요약으로 접는다 */
+.course-folded { display: none; }
+@media (max-width: 899px) {
+  .course-panel-folded > :not(.course-folded) { display: none; }
+  .course-panel-folded { padding: 12px 14px; }
+  .course-panel-folded .course-folded { display: flex; align-items: center; gap: 10px; }
+  .course-folded p { flex: 1; min-width: 0; margin: 0; color: #1f2a37; font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
+  .course-folded p span { display: block; color: #6b7685; font-size: 12px; font-weight: 600; }
+  .course-folded button { flex: none; margin: 0; padding: 7px 12px; border: 1px solid #ba7a60; border-radius: 999px; background: white; color: #a53f1a; font-size: 13px; font-weight: 700; white-space: nowrap; }
+}
+
+/* 넓은 화면: 조건 입력칸이 안에서 스크롤돼도 추천받기 버튼은 늘 아래에 보인다 */
+@media (min-width: 900px) {
+  .course-panel { padding-bottom: 0; }
+  .course-panel .course-submit { position: sticky; bottom: 0; z-index: 1; margin-top: 4px; padding-bottom: clamp(16px, 3vw, 26px); background: white; box-shadow: 0 -10px 12px -8px #ffffffee; }
+}
+
+/* 결과 제목 줄: 새 코스 알림은 작은 버튼으로 비교하기 옆에 둔다 */
+.course-heading-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.course-alert-chip { display: inline-flex; align-items: center; gap: 5px; margin: 0; padding: 8px 13px; border: 1px solid #d9cbbf; border-radius: 999px; background: white; color: #39485a; font: inherit; font-size: 14px; font-weight: 700; text-decoration: none; cursor: pointer; white-space: nowrap; }
+.course-alert-chip:hover { border-color: #a53f1a; color: #a53f1a; }
+.course-alert-chip-on { border-color: #cfe5d6; background: #f1faf4; color: #1d6b3e; }
+.course-alert-chip-on:hover { border-color: #1d6b3e; color: #1d6b3e; }
+.course-results-heading .course-alert-notice { overflow: hidden; margin: 0; padding: 7px 12px; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.course-results-heading > .signup-error { grid-column: 1 / -1; margin: 0; }
+/* 한 줄로 줄인 안내 문구가 결과 칸을 넓히지 않게 한다 */
+.course-split > *, .course-results-heading > * { min-width: 0; }
+.course-results { grid-template-columns: minmax(0, 1fr); }
+
+/* 말로 고치기 예시 버튼 */
+.course-edit .course-examples { flex-wrap: wrap; margin-top: 6px; }
+.course-edit .course-examples button { padding: 4px 10px; border: 1px dashed #ded6cf; border-radius: 999px; background: white; color: #39485a; font-size: 13px; }
+.course-edit .course-examples button:hover { border-color: #a53f1a; color: #a53f1a; }
+
+/* 비교표: 코스 사진 위치를 맞춘다 */
+.course-compare thead th:not(:first-child) { vertical-align: top; }
+
+/* 좁은 화면: 코스 탭은 한 줄로 두고 넘치면 옆으로 넘긴다 */
+@media (max-width: 640px) {
+  .course-split .course-results-heading { grid-template-columns: minmax(0, 1fr); }
+  .course-heading-actions { justify-content: flex-start; }
+  .course-tabs { scroll-snap-type: x mandatory; scrollbar-width: none; }
+  .course-tabs::-webkit-scrollbar { display: none; }
+  .course-tabs button { flex: 0 0 auto; scroll-snap-align: start; padding: 6px 12px; }
+  .course-tabs button b { font-size: 13px; white-space: nowrap; }
+}
+
+/* 저장한 코스 목록 카드 */
+.course-saved-head { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; gap: 16px; align-items: center; margin-bottom: 12px; }
+.course-saved-thumb { position: relative; display: grid; place-items: center; width: 112px; height: 84px; overflow: hidden; border-radius: 12px; background: #fff0e5; color: #a53f1a; font-weight: 800; }
+.course-saved-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.course-saved-thumb small { position: absolute; right: 4px; bottom: 4px; padding: 1px 5px; border-radius: 6px; background: #000a; color: white; font-size: 9px; }
+.course-saved-body h2 { margin: 0; font-size: 19px; }
+.course-saved-body > p { margin: 2px 0 8px; color: #526071; font-size: 14px; }
+.course-saved-ended { background: #fdecea !important; color: #b42318 !important; font-weight: 700; }
+.course-saved-price { display: grid; justify-items: end; gap: 0; text-align: right; }
+.course-saved-discount { color: #a53f1a; font-weight: 800; }
+.course-saved-price del { color: #8a96a3; font-size: 13px; }
+@media (max-width: 640px) {
+  .course-saved-head { grid-template-columns: 100px minmax(0, 1fr); gap: 12px; }
+  .course-saved-thumb { width: 100px; height: 76px; }
+  .course-saved-thumb small { right: 3px; bottom: 3px; white-space: nowrap; }
+  .course-saved-price { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: flex-start; gap: 8px; }
+}

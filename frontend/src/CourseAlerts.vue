@@ -59,7 +59,7 @@ onUnmounted(() => controller.abort());
       <a href="#/login">로그인</a>
     </section>
     <template v-else>
-      <p class="course-hint course-alert-intro">조건에 맞는 매물이 새로 올라와 코스가 완성되면 아래 '받은 알림'과 위 메뉴의 '코스 알림' 옆 숫자로 알려 드려요. 날짜를 정한 알림은 그 날짜가 지나면, 정하지 않은 알림은 30일 뒤에 끝나요.</p>
+      <p class="course-hint course-alert-intro">조건에 맞는 매물이 새로 올라와 코스가 완성되면 헤더 종 아이콘과 아래 '받은 알림'으로 알려 드려요. 날짜를 정한 알림은 그 날짜가 지나면, 정하지 않은 알림은 30일 뒤에 끝나요.</p>
       <section class="market-panel course-received" aria-labelledby="course-received-title">
         <h2 id="course-received-title">받은 알림</h2>
         <NotificationPanel open :manage-link="false" />

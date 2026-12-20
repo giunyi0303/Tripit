@@ -6,7 +6,6 @@ import { activities, travelStyles, budgets, changedFields, fieldLabels, fixableF
 import { discountPercent } from './productPrice.js';
 import { isTourPhoto, tourPhotoCredit } from './photoCredit.js';
 import { dayColor, stopNo } from './kakaoMap.js';
-import banner from './assets/coast-banner.png';
 import { sessionPost } from './security.js';
 import CourseMap from './CourseMap.vue';
 import CourseMenu from './CourseMenu.vue';
@@ -109,6 +108,14 @@ const alertStatus = ref('');
 // 알림을 눌러 들어왔을 때 보여줄 안내
 const alertNotice = ref('');
 const view = ref('one');
+// 좁은 화면에서는 추천을 받으면 조건 입력을 한 줄 요약으로 접어 결과가 먼저 보이게 한다 (넓은 화면은 CSS로 무시)
+const panelFolded = ref(false);
+// 말로 고치기 예시. 누르면 입력칸에 채운다 (보내기는 사용자가 한다)
+const editExamples = computed(() => [
+  `${(result.value?.courses.length ?? 0) > 1 ? '2번 코스 ' : ''}더 싼 숙소로 바꿔줘`,
+  '이동 좀 줄여줘',
+  '남은 예산으로 체험 하나 더',
+]);
 const current = ref(0);
 const visibleCourses = computed(() => {
   const courses = result.value?.courses ?? [];
@@ -270,6 +277,7 @@ async function recommend() {
     const data = await response.json();
     if (signal.aborted) return;
     result.value = data;
+    panelFolded.value = true;
     if (data.courses.length) void loadReasons(data.requestId, signal);
     if (!randomResult.value && !anchor.value && data.courses.length < 3) void loadTradeOffs(lastRequest, signal);
     await nextTick();
@@ -580,7 +588,7 @@ async function openAlertFromHash() {
     parseFeedback.value = '';
     asked.value = [];
     await recommend();
-    alertNotice.value = `코스 알림 "${alertSummary}" 조건으로 다시 찾았어요.`;
+    alertNotice.value = `코스 알림 조건으로 다시 찾았어요 · ${alertSummary}`;
   } catch {
     alertNotice.value = '코스 알림을 불러오지 못했어요. 코스 알림 목록에서 다시 열어 주세요.';
   }
@@ -625,29 +633,48 @@ function openFromHash() {
   void openAnchorFromHash();
 }
 
+// 넓은 화면에서 조건 입력칸을 화면에 보이는 높이로 맞춰, 아래의 추천받기 버튼이 늘 보이게 한다
+const panel = ref();
+let fitFrame = 0;
+function fitPanel() {
+  cancelAnimationFrame(fitFrame);
+  fitFrame = requestAnimationFrame(() => {
+    const el = panel.value;
+    if (!el) return;
+    const top = Math.max(16, el.parentElement.getBoundingClientRect().top);
+    el.style.setProperty('--course-panel-max', `${Math.max(320, window.innerHeight - top - 16)}px`);
+  });
+}
+
 onMounted(() => {
   window.addEventListener('hashchange', openFromHash);
+  window.addEventListener('scroll', fitPanel, { passive: true });
+  window.addEventListener('resize', fitPanel);
   openFromHash();
+  fitPanel();
 });
+watch(() => [Boolean(result.value), searching.value], () => nextTick(fitPanel));
 watch(() => props.signedInAs, () => void openAlertFromHash());
 
 onUnmounted(() => {
   controller.abort();
   window.removeEventListener('hashchange', openFromHash);
+  window.removeEventListener('scroll', fitPanel);
+  window.removeEventListener('resize', fitPanel);
+  cancelAnimationFrame(fitFrame);
 });
 </script>
 
 <template>
   <main class="market-container market-page">
-    <section class="market-hero course-hero" :style="{ '--banner': `url(${banner})` }">
-      <p class="market-eyebrow">AI 코스 추천</p>
-      <h1>양도 매물로 떠나는 알뜰한 여행</h1>
-      <p>조건을 고르거나 말로 적으면 판매 중인 매물로 일정을 짜 드려요. 아무것도 고르지 않아도 괜찮아요.</p>
-    </section>
-    <CourseMenu current="recommend" :signed-in-as="canSave ? signedInAs : ''" />
+    <CourseMenu current="recommend" :signed-in-as="canSave ? signedInAs : ''" :compact="Boolean(result) || searching" />
 
     <div class="market-split course-split">
-      <section class="market-panel course-panel">
+      <section ref="panel" class="market-panel course-panel" :class="{ 'course-panel-folded': panelFolded && result && !searching }">
+        <div class="course-folded" aria-live="polite">
+          <p><span>찾은 조건</span>{{ summary || '조건 없이 무작위로 찾았어요' }}</p>
+          <button type="button" class="course-secondary" @click="panelFolded = false">조건 바꾸기</button>
+        </div>
         <h2>어떤 여행을 찾으세요?</h2>
         <div v-if="anchor" class="course-anchor" role="note">
           <p><span>이 매물을 넣은 코스를 만들어요</span>
@@ -827,21 +854,23 @@ onUnmounted(() => {
         <template v-else>
           <div class="course-results-heading">
             <h2 ref="resultHeading" tabindex="-1">{{ randomResult ? '무작위 추천' : '추천 코스' }} {{ result.courses.length }}개</h2>
-            <button v-if="result.courses.length > 1" type="button" class="course-compare-toggle" :aria-pressed="view === 'compare'"
-                    @click="view = view === 'compare' ? 'one' : 'compare'">{{ view === 'compare' ? '하나씩 보기' : `${result.courses.length}개 비교하기` }}</button>
-            <p v-if="alertNotice" class="course-notice course-alert-notice">{{ alertNotice }}</p>
+            <div class="course-heading-actions">
+              <!-- 코스가 나와도, 새 매물로 추천 3개 안에 드는 코스가 생기면 알림을 받을 수 있다 -->
+              <template v-if="canSave && !anchor && !randomResult && !relaxed.length">
+                <a v-if="alertStatus === 'saved'" href="#/courses/alerts" class="course-alert-chip course-alert-chip-on"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>알림 받는 중</a>
+                <button v-else type="button" class="course-alert-chip" :disabled="alertStatus === 'saving'" title="새 매물로 추천 3개 안에 드는 코스가 생기면 알려 드려요" @click="createAlert"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>{{ alertStatus === 'saving' ? '만드는 중…' : '새 코스 알림' }}</button>
+              </template>
+              <button v-if="result.courses.length > 1" type="button" class="course-compare-toggle" :aria-pressed="view === 'compare'"
+                      @click="view = view === 'compare' ? 'one' : 'compare'">{{ view === 'compare' ? '하나씩 보기' : `${result.courses.length}개 비교하기` }}</button>
+            </div>
+            <p v-if="!relaxed.length && alertStatus && !['saving', 'saved'].includes(alertStatus)" class="signup-error" role="alert">{{ alertStatus }}</p>
+            <p v-if="alertNotice" class="course-notice course-alert-notice" :title="alertNotice">{{ alertNotice }}</p>
             <p v-if="relaxed.length" class="course-notice">조건에 딱 맞는 코스가 없어 {{ relaxed.join(', ') }}.
               <template v-if="canSave && !anchor">
                 <span v-if="alertStatus === 'saved'"> 딱 맞는 코스가 생기면 알려 드릴게요. <a href="#/courses/alerts">코스 알림 보기</a></span>
                 <button v-else type="button" class="course-link" :disabled="alertStatus === 'saving'" @click="createAlert">딱 맞는 코스가 생기면 알림 받기</button>
                 <span v-if="alertStatus && !['saving', 'saved'].includes(alertStatus)" class="signup-error">{{ alertStatus }}</span>
               </template>
-            </p>
-            <!-- 코스가 나와도, 새 매물로 더 나은 코스가 생기면 알림을 받을 수 있다 -->
-            <p v-else-if="canSave && !anchor && !randomResult" class="course-notice course-alert-more">
-              <span v-if="alertStatus === 'saved'">새 매물로 추천 3개 안에 드는 코스가 생기면 알려 드릴게요. <a href="#/courses/alerts">코스 알림 보기</a></span>
-              <button v-else type="button" class="course-link" :disabled="alertStatus === 'saving'" @click="createAlert">이 조건으로 새 코스가 생기면 알림 받기</button>
-              <span v-if="alertStatus && !['saving', 'saved'].includes(alertStatus)" class="signup-error">{{ alertStatus }}</span>
             </p>
             <CourseTradeOffs v-if="tradeOffs" :trade-offs="tradeOffs" @apply="applyTradeOff" />
           </div>
@@ -861,8 +890,11 @@ onUnmounted(() => {
             <label for="course-edit-input">말로 코스 고치기</label>
             <div>
               <input id="course-edit-input" v-model="courseEdit.sentence" maxlength="200" autocomplete="off"
-                     :placeholder="`예: ${result.courses.length > 1 ? '2번 코스 ' : ''}숙소는 마음에 드는데 서핑은 싫어 / 남은 예산으로 체험 하나 더 / 이동 좀 줄여줘`">
+                     placeholder="바꾸고 싶은 점을 적어 주세요">
               <button type="submit" :disabled="courseEdit.busy || !courseEdit.sentence.trim()">{{ courseEdit.busy ? '고치는 중…' : '고치기' }}</button>
+            </div>
+            <div class="course-examples" role="group" aria-label="고치기 예시">
+              <button v-for="example in editExamples" :key="example" type="button" :disabled="courseEdit.busy" @click="courseEdit.sentence = example">{{ example }}</button>
             </div>
             <p v-if="courseEdit.message" role="status">{{ courseEdit.message }}</p>
             <p v-if="courseEdit.error" class="signup-error" role="alert">{{ courseEdit.error }}</p>

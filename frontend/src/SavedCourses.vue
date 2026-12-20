@@ -5,12 +5,23 @@ import { sessionRequest } from './security.js';
 import CourseMap from './CourseMap.vue';
 import CourseMenu from './CourseMenu.vue';
 import { dayColor, stopNo } from './kakaoMap.js';
+import { isTourPhoto, tourPhotoCredit } from './photoCredit.js';
 import './Market.css';
 import './CourseRecommend.css';
 
 const props = defineProps({ signedInAs: String, checkingSession: Boolean });
 
 const won = new Intl.NumberFormat('ko-KR');
+
+// 목록 카드에 보이는 원가 대비 할인율 (원가를 모르면 0)
+function discountOf(course) {
+  return course.originalTotal > course.totalPrice ? Math.round((1 - course.totalPrice / course.originalTotal) * 100) : 0;
+}
+
+function tripLengthOf(course) {
+  const nights = Math.round((Date.parse(course.endDate) - Date.parse(course.startDate)) / 86400000);
+  return nights > 0 ? `${nights}박 ${nights + 1}일` : '당일';
+}
 const courses = ref([]);
 const status = ref('loading');
 const openedId = ref(null);
@@ -171,7 +182,6 @@ onUnmounted(() => {
 
 <template>
   <main class="market-container market-page">
-    <h1>저장한 코스</h1>
     <CourseMenu current="saved" :signed-in-as="signedInAs" />
 
     <p v-if="checkingSession" role="status">로그인 상태를 확인 중이에요.</p>
@@ -190,15 +200,31 @@ onUnmounted(() => {
     </section>
 
     <div v-else class="course-results">
-      <article v-for="course in courses" :key="course.id" class="market-panel course-card">
-        <header class="market-page-heading">
-          <div>
-            <h2>{{ course.title }}</h2>
-            <p>{{ course.startDate }}{{ course.endDate === course.startDate ? '' : ` ~ ${course.endDate}` }}{{ course.people ? ` · ${course.people}명` : '' }} · 매물 {{ course.itemCount }}개</p>
+      <article v-for="course in courses" :key="course.id" class="market-panel course-card course-saved-card">
+        <header class="course-saved-head">
+          <div class="course-saved-thumb">
+            <img v-if="course.thumbnailUrl" :src="course.thumbnailUrl" alt="" loading="lazy">
+            <span v-else aria-hidden="true">{{ (course.regionName ?? course.title).slice(0, 2) }}</span>
+            <small v-if="course.thumbnailUrl && isTourPhoto(course.thumbnailUrl)">{{ tourPhotoCredit }}</small>
           </div>
-          <div class="market-price"><strong>{{ won.format(course.totalPrice) }}원</strong></div>
+          <div class="course-saved-body">
+            <h2>{{ course.title }}</h2>
+            <p>{{ course.startDate }}{{ course.endDate === course.startDate ? '' : ` ~ ${course.endDate}` }}</p>
+            <ul class="course-facts" aria-label="코스 요약">
+              <li v-if="course.regionName">{{ course.regionName }}</li>
+              <li>{{ tripLengthOf(course) }}</li>
+              <li v-if="course.people">{{ course.people }}명</li>
+              <li>매물 {{ course.itemCount }}개</li>
+              <li v-if="course.endedItemCount" class="course-saved-ended">판매 끝난 매물 {{ course.endedItemCount }}개</li>
+            </ul>
+          </div>
+          <div class="market-price course-saved-price">
+            <span v-if="discountOf(course)" class="course-saved-discount">{{ discountOf(course) }}%</span>
+            <strong>{{ won.format(course.totalPrice) }}원</strong>
+            <del v-if="discountOf(course)">{{ won.format(course.originalTotal) }}원</del>
+          </div>
         </header>
-        <p v-if="course.changedItemCount" class="course-notice">저장한 뒤 바뀐 매물이 {{ course.changedItemCount }}개 있어요.</p>
+        <p v-if="course.changedItemCount > course.endedItemCount" class="course-notice">저장한 뒤 가격이나 내용이 바뀐 매물이 {{ course.changedItemCount - course.endedItemCount }}개 있어요.</p>
 
         <div class="course-actions">
           <button type="button" :aria-expanded="openedId === course.id" :aria-label="`${course.title} ${openedId === course.id ? '일정 닫기' : '일정 보기'}`" @click="toggle(course.id)">{{ openedId === course.id ? '일정 닫기' : '일정 보기' }}</button>

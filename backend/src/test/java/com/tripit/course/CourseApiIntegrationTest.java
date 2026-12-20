@@ -275,7 +275,9 @@ class CourseApiIntegrationTest {
                 .andExpect(jsonPath("$[0].title").value("강릉 1박 2일"))
                 .andExpect(jsonPath("$[0].totalPrice").value(200000))
                 .andExpect(jsonPath("$[0].itemCount").value(3))
-                .andExpect(jsonPath("$[0].changedItemCount").value(0));
+                .andExpect(jsonPath("$[0].changedItemCount").value(0))
+                .andExpect(jsonPath("$[0].endedItemCount").value(0))
+                .andExpect(jsonPath("$[0].originalTotal").value(org.hamcrest.Matchers.greaterThanOrEqualTo(200000)));
         mvc.perform(get("/api/courses/" + id, "buyer"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.people").value(2))
@@ -312,7 +314,9 @@ class CourseApiIntegrationTest {
         jdbc.update("UPDATE products SET price = 50000, version = version + 1 WHERE title = '서핑 체험'");
         jdbc.update("UPDATE products SET status = 'STOPPED', version = version + 1 WHERE title = '아쿠아리움'");
 
-        mvc.perform(get("/api/courses/me", "buyer")).andExpect(jsonPath("$[0].changedItemCount").value(2));
+        mvc.perform(get("/api/courses/me", "buyer"))
+                .andExpect(jsonPath("$[0].changedItemCount").value(2)) // 가격이 바뀐 매물 + 판매 중지된 매물
+                .andExpect(jsonPath("$[0].endedItemCount").value(1)); // 그중 판매가 끝난 것은 판매 중지된 매물뿐
         mvc.perform(get("/api/courses/" + id, "buyer"))
                 .andExpect(jsonPath("$.totalPrice").value(200000)) // 저장할 때 가격 그대로
                 .andExpect(jsonPath("$.items[0].availability").value("ON_SALE"))
