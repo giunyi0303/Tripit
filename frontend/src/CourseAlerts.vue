@@ -72,7 +72,8 @@ onUnmounted(() => controller.abort());
       </section>
       <section v-else-if="!alerts.length" class="market-panel market-empty">
         <h2>기다리는 코스 알림이 없어요</h2>
-        <p><a href="#/courses">코스 추천</a>에서 맞는 코스가 없을 때 알림을 만들 수 있어요.</p>
+        <p>추천 결과에서 '새 코스 알림'을 누르면, 조건에 맞는 매물이 올라올 때 알려 드려요.</p>
+        <a class="course-empty-action" href="#/courses">코스 추천받기</a>
       </section>
       <div v-else class="course-results">
         <article v-for="alert in alerts" :key="alert.id" class="market-panel course-card course-alert-card">

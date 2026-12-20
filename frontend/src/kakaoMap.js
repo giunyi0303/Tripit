@@ -19,7 +19,7 @@ export function loadKakaoMaps() {
 }
 
 // 일차별 색. 지도의 동선과 일정의 번호를 같은 색으로 맞춘다.
-const dayColors = ['#c2410c', '#2563a8', '#2f8552', '#7c4dbb', '#b7791f'];
+const dayColors = ['#b5481f', '#2f6f73', '#7a6a2f', '#6b4f7a', '#4f6b3a'];
 export function dayColor(dayIndex) {
   return dayColors[dayIndex % dayColors.length];
 }

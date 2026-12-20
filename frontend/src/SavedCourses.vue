@@ -196,7 +196,8 @@ onUnmounted(() => {
     </section>
     <section v-else-if="!courses.length" class="market-panel market-empty">
       <h2>아직 저장한 코스가 없어요</h2>
-      <p><a href="#/courses">코스 추천</a>에서 마음에 드는 코스를 저장해 보세요.</p>
+      <p>추천받은 코스에서 '코스 저장'을 누르면 여기에 모여요.</p>
+      <a class="course-empty-action" href="#/courses">코스 추천받기</a>
     </section>
 
     <div v-else class="course-results">
@@ -285,7 +286,7 @@ onUnmounted(() => {
             <p v-if="detail.reason" class="course-reason">{{ detail.reason }}</p>
             <CourseMap :days="schedule(detail)" />
             <section v-for="(day, dayIndex) in schedule(detail)" :key="day.dayNo">
-              <h4>{{ day.dayNo }}일차 <small>{{ day.date }}</small></h4>
+              <h4 :style="{ '--pin': dayColor(dayIndex) }"><span>{{ day.dayNo }}일차</span> <small>{{ day.date }}</small></h4>
               <ol class="course-schedule">
                 <li v-for="(entry, index) in day.entries" :key="entry.key" :class="{ 'course-ended': entry.availability === 'ENDED' }">
                   <time v-if="!entry.filler" :datetime="entry.startAt">{{ entry.startAt.slice(11, 16) }}</time>

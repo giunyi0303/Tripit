@@ -296,3 +296,106 @@
   .course-saved-thumb small { right: 3px; bottom: 3px; white-space: nowrap; }
   .course-saved-price { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: flex-start; gap: 8px; }
 }
+
+/* ---------- 차분한 디자인: 장식(그라데이션, 큰 그림자, 알약 모양, 원색 배지)을 줄이고 선과 여백으로 나눈다 ---------- */
+/* 쓰는 값: 모서리 6px(작은 것) · 8px(버튼, 칩) · 12px(카드), 선 #ece4dc, 글자 #1f2a37 · #526071 · #6b7685, 강조 #a53f1a */
+
+/* 1. 누를 수 없는 버튼은 흐린 주황 대신 회색 */
+.course-sentence button:disabled, .course-edit button:disabled, .course-submit button:disabled,
+.course-actions button:disabled, .course-alert-offer button:disabled {
+  border-color: #e4ded8; background: #ece7e2; color: #8f8780; opacity: 1; cursor: not-allowed;
+}
+
+/* 2. 일정: 번호를 세로선으로 잇고, 이동시간은 줄 사이에 작게 적는다 */
+.course-split .course-schedule { position: relative; --line-x: 69px; }
+.course-split .course-schedule li { position: relative; padding: 8px 0; border: 0 !important; border-radius: 0; background: none; }
+.course-split .course-schedule li + li { margin-top: 0; }
+.course-split .course-schedule li::before { content: ""; position: absolute; top: 0; bottom: 0; left: var(--line-x); width: 2px; margin-left: -1px; background: color-mix(in srgb, var(--pin) 28%, white); }
+.course-split .course-schedule li:first-child::before { top: 50%; }
+.course-split .course-schedule li:last-child::before { bottom: 50%; }
+.course-split .course-schedule li:only-child::before { display: none; }
+.course-split .course-stop-no { position: relative; z-index: 1; box-shadow: 0 0 0 3px white; }
+.course-leg { grid-column: 1 / -1; margin: -2px 0 2px; padding-left: calc(var(--line-x) + 14px); color: #6b7685; font-size: 12px; }
+.course-split .course-stop-product .course-stop-text a { color: #1f2a37; font-weight: 700; text-decoration: none; }
+.course-split .course-stop-product .course-stop-text a:hover { color: #a53f1a; text-decoration: underline; }
+.course-split .course-stop-place .course-stop-text b { color: #39485a; font-weight: 500; }
+.course-stop-text .type { color: #6b7685; font-size: 12px; font-weight: 600; }
+.course-split .course-stop-product .type { color: #a53f1a; }
+.course-item-tags { color: #8a96a3 !important; font-size: 12px; }
+.course-thumb { border-radius: 8px; }
+.course-day h4 { gap: 8px; margin: 24px 0 6px; padding-bottom: 6px; border-bottom: 1px solid #ece4dc; }
+.course-day h4 span, .course-card h4 span { padding: 0 0 0 9px; border-left: 3px solid var(--pin, #1f2a37); border-radius: 0; background: none; color: #1f2a37; font-size: 15px; font-weight: 800; }
+.course-card h4 small { color: #6b7685; font-size: 13px; }
+.course-price .course-replace { border-color: #d9cbbf; border-radius: 6px; color: #39485a; }
+.course-price .course-replace:hover:not(:disabled) { border-color: #a53f1a; color: #a53f1a; }
+@media (max-width: 640px) {
+  .course-split .course-schedule { --line-x: 63px; }
+  /* 가격 줄은 세로선 오른쪽, 일정 이름과 같은 자리에서 시작한다 */
+  .course-split .course-schedule li > .course-price { padding-left: 34px; }
+}
+.course-compare .course-compare-open { border: 1px solid #a53f1a; border-radius: 8px; background: white; color: #a53f1a; }
+.course-compare .course-compare-open:hover { background: #a53f1a; color: white; }
+
+/* 3. 가격: 금액을 크게, 할인율과 원가는 아래 줄에 */
+.course-total { display: grid; justify-items: end; gap: 2px; margin-left: auto; text-align: right; font-variant-numeric: tabular-nums; }
+.course-total strong { color: #1f2a37; font-size: 22px; font-weight: 800; letter-spacing: -.01em; }
+.course-total span { display: flex; gap: 6px; align-items: baseline; font-size: 13px; }
+.course-total b { color: #a53f1a; font-weight: 700; }
+.course-total del { color: #8a96a3; }
+.course-tabs, .course-compare td, .course-saved-price, .course-price { font-variant-numeric: tabular-nums; }
+
+/* 4. 추천 이유: 상자 대신 위아래 선으로 나눈 문단 */
+.course-split .course-reason { margin: 4px 0 14px; padding: 12px 0; border: 0; border-top: 1px solid #ece4dc; border-bottom: 1px solid #ece4dc; border-radius: 0; background: none; color: #39485a; line-height: 1.65; }
+.course-reason-label { margin-bottom: 2px; color: #6b7685; font-size: 12px; font-weight: 700; }
+.course-badges li { padding: 2px 8px; border: 1px solid #cfdcd3; border-radius: 6px; background: white; color: #2d6a46; font-weight: 700; }
+.course-facts li { border-radius: 6px; }
+.course-rank, .course-photos .course-rank { border-radius: 6px; box-shadow: none; }
+
+/* 5. 모양 통일: 탭은 한 덩어리 구간 선택, 칩과 버튼은 8px 모서리 */
+.course-tabs { gap: 0; padding: 3px; border: 1px solid #e4dbd3; border-radius: 10px; background: #f7f3ef; }
+.course-tabs button { border: 0 !important; border-radius: 8px; background: none; box-shadow: none !important; transition: background-color .15s, color .15s; }
+.course-tabs button[aria-current="true"] { background: white; box-shadow: 0 1px 2px #0000001a !important; }
+.course-tabs button[aria-current="true"] b { color: #1f2a37; }
+.course-arrow { border-radius: 8px; box-shadow: none; font-size: 20px; }
+.market-conditions .course-chip { border-radius: 8px; }
+.market-conditions .course-chip:has(:checked) { border-color: #1f2a37; background: #1f2a37; color: white; }
+.course-compare-toggle, .course-alert-chip { border-radius: 8px; }
+.course-compare-toggle { border-color: #d9cbbf; color: #1f2a37; }
+.course-compare-toggle[aria-pressed="true"] { border-color: #1f2a37; background: #1f2a37; }
+.course-sentence .course-examples button, .course-edit .course-examples button { border: 1px solid #e4dbd3; border-radius: 6px; background: #faf8f6; }
+.course-folded button { border-radius: 8px; }
+
+/* 6. 조건 입력: 항목 사이를 얇은 선으로 나누고, 항목 이름은 작고 차분하게 */
+.course-group-label { color: #526071; font-size: 13px; font-weight: 700; }
+.market-conditions [role="radiogroup"], .market-conditions [role="group"] { padding-top: 12px; border-top: 1px solid #f1ebe5; }
+
+/* 7. 색: 초록은 좋은 점, 빨강은 문제, 주황은 누르는 것에만 */
+.course-compare .course-best, .course-compare td.best { background: #f3f8f4; }
+.course-alert-notice { border: 0; border-left: 3px solid #2d6a46; border-radius: 0 6px 6px 0; background: #f3f8f4; color: #2d4b3a; }
+
+/* 8. 움직임: 테두리 색만 살짝 바꾸고, 코스를 넘기면 짧게 나타난다 */
+.course-card, .course-saved-card { transition: border-color .15s; }
+.course-saved-card:hover, .course-alert-card:hover { border-color: #d9cbbf; }
+.course-split .course-card { animation: course-appear .18s ease-out; }
+@keyframes course-appear { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .course-split .course-card { animation: none; }
+  .course-tabs button { transition: none; }
+}
+
+/* 9. 빈 화면: 한 줄 설명과 버튼 */
+.market-empty p { margin: 6px 0 14px; color: #526071; }
+.course-empty-action { justify-self: center; padding: 9px 18px; border-radius: 8px; background: #a53f1a; color: white; font-weight: 700; text-decoration: none; }
+.course-empty-action:hover { background: #8e3514; }
+
+/* 11. 배너는 조금 낮게 */
+.course-hero { padding-block: 26px; }
+.course-hero h1 { font-size: clamp(26px, 3.4vw, 38px); }
+.course-hero-compact { padding-block: 16px; }
+.market-conditions .course-chip-avoid:has(:checked) { border-color: #5c5650; background: #efebe7; color: #3d3833; }
+.market-conditions .course-chip:hover:not(:has(:checked)):not(:has(:disabled)) { border-color: #b8aca1; }
+
+/* 저장한 코스 상세도 추천 화면과 같은 모양 */
+.course-saved-card .course-reason { margin: 4px 0 14px; padding: 12px 0; border-top: 1px solid #ece4dc; border-bottom: 1px solid #ece4dc; border-radius: 0; background: none; color: #39485a; line-height: 1.65; }
+.course-saved-card .course-schedule a { color: #1f2a37; font-weight: 700; text-decoration: none; }
+.course-saved-card .course-schedule a:hover { color: #a53f1a; text-decoration: underline; }

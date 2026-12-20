@@ -953,10 +953,12 @@ onUnmounted(() => {
                     <li v-for="badge in badges[course.rank]" :key="badge">{{ badge }}</li>
                   </ul>
                 </div>
-                <div class="market-price">
-                  <span v-if="discountPercent(course.totalOriginPrice, course.totalPrice) !== null">{{ discountPercent(course.totalOriginPrice, course.totalPrice) }}%</span>
+                <div class="course-total">
                   <strong>{{ won.format(course.totalPrice) }}원</strong>
-                  <del v-if="course.totalOriginPrice > course.totalPrice">{{ won.format(course.totalOriginPrice) }}원</del>
+                  <span v-if="course.totalOriginPrice > course.totalPrice">
+                    <b v-if="discountPercent(course.totalOriginPrice, course.totalPrice) !== null">{{ discountPercent(course.totalOriginPrice, course.totalPrice) }}% 할인</b>
+                    <del>{{ won.format(course.totalOriginPrice) }}원</del>
+                  </span>
                 </div>
               </header>
               <p v-if="reasons[course.rank]" class="course-reason"><span class="course-reason-label">추천 이유</span>{{ reasons[course.rank] }}</p>
@@ -968,9 +970,11 @@ onUnmounted(() => {
               <p v-else-if="reasonStatus === 'error'" class="course-reason"><span class="course-reason-label">추천 이유</span>{{ fallbackReason(course) }}</p>
               <CourseMap :days="schedule(course)" />
               <section v-for="(day, dayIndex) in schedule(course)" :key="day.dayNo" class="course-day">
-                <h4><span>{{ day.dayNo }}일차</span> <small>{{ day.date }}</small></h4>
-                <ol class="course-schedule">
+                <h4 :style="{ '--pin': dayColor(dayIndex) }"><span>{{ day.dayNo }}일차</span> <small>{{ day.date }}</small></h4>
+                <ol class="course-schedule" :style="{ '--pin': dayColor(dayIndex) }">
                   <li v-for="(entry, index) in day.entries" :key="entry.key" :class="entry.filler ? 'course-stop-place' : 'course-stop-product'">
+                    <!-- 앞 일정에서 오는 이동시간은 줄과 줄 사이에 적는다 -->
+                    <p v-if="entry.travelMinutesFromPrev != null" class="course-leg">{{ travelLabel(entry, index === 0) }}</p>
                     <time :datetime="entry.at">{{ entry.at.slice(11, 16) }}</time>
                     <div class="course-stop">
                       <b class="course-stop-no" :class="{ 'course-stop-no-place': entry.filler }" :style="{ '--pin': dayColor(dayIndex) }">{{ stopNo(schedule(course), dayIndex, index) }}</b>
@@ -982,7 +986,6 @@ onUnmounted(() => {
                         <a v-else :href="`#/products/${entry.productId}`" target="_blank" rel="noopener" :aria-label="`${entry.title} 상세 보기 (새 창)`">{{ entry.title }}</a>
                         <small v-if="!entry.filler && entry.productId === anchor?.productId" class="course-anchor-tag">중심 매물</small>
                         <small v-if="!entry.filler && entry.tags?.length" class="course-item-tags">{{ entry.tags.map(tag => `#${tag}`).join(' ') }}</small>
-                        <small v-if="entry.travelMinutesFromPrev != null" class="course-travel">{{ travelLabel(entry, index === 0) }}</small>
                       </div>
                     </div>
                     <div v-if="!entry.filler" class="course-price">

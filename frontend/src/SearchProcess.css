@@ -27,3 +27,8 @@
   .search-funnel > li > small { grid-column: 1 / -1; }
   .search-pruned ul li { grid-template-columns: 110px 1fr 48px; }
 }
+
+/* 시연 화면에서 눈에 덜 띄게 글자 링크로 보인다 */
+.search-process-toggle { padding: 4px 0; border: 0; border-radius: 0; background: none; color: #6b7685; font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.search-process-toggle small { margin-left: 2px; padding: 0; background: none; color: #8a96a3; font-size: 12px; }
+.search-process-toggle small::before { content: "· "; }
