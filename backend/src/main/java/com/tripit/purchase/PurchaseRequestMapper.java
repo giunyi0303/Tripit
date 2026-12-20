@@ -31,7 +31,8 @@ public interface PurchaseRequestMapper {
 
     PurchaseRequestResponse findBuyerRequest(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
 
-    int markPaid(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
+    int markPaid(@Param("requestId") long requestId, @Param("buyerId") long buyerId,
+                 @Param("manualDelivery") boolean manualDelivery);
 
     ProductForPurchase lockProduct(@Param("productId") long productId);
 

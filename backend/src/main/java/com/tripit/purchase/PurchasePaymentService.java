@@ -67,11 +67,12 @@ public class PurchasePaymentService {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "결제사 승인 결과가 주문과 일치하지 않습니다.");
         }
 
-        if (requests.markPaid(requestId, buyerId) != 1) {
+        boolean electronicDelivery = electronicTickets.existsForProduct(product.getId());
+        if (requests.markPaid(requestId, buyerId, !electronicDelivery) != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "결제 결과를 저장할 수 없습니다.");
         }
         payments.saveApproval(requestId, approval.paymentKey());
-        if (electronicTickets.existsForProduct(product.getId())) {
+        if (electronicDelivery) {
             if (transfers.markTransferred(requestId, product.getSellerId()) != 1) {
                 throw new IllegalStateException("전자티켓 양도 상태를 저장할 수 없습니다.");
             }

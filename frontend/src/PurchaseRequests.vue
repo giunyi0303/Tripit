@@ -389,6 +389,9 @@ onUnmounted(() => {
             <div class="received-summary">
               <span class="received-status">{{ statusLabels[request.status] ?? request.status }}</span>
               <span class="received-price">요청가 <strong>{{ won.format(request.priceSnapshot) }}원</strong></span>
+              <span v-if="request.status === 'PAID' && request.transferDueAt" class="received-deadline">
+                전달 기한 <time :datetime="request.transferDueAt">{{ clock.format(new Date(request.transferDueAt)) }}</time>
+              </span>
             </div>
             <div v-if="!sent && request.status === 'REQUESTED'" class="received-actions">
               <button type="button" class="received-reject" :disabled="submitting"
@@ -496,6 +499,7 @@ onUnmounted(() => {
 .buyer-label, .received-buyer time, .received-price { color: #526071; font-size: 12px; }
 .received-summary { justify-items: end; }
 .received-price strong { color: #19283a; }
+.received-deadline { color: #526071; font-size: 12px; text-align: right; }
 .received-status {
   padding: 3px 8px;
   border-radius: 999px;

@@ -36,6 +36,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -110,6 +112,11 @@ class PurchaseRequestApiTest {
         }
 
         verify(toss).confirm(confirmation);
+        var paidAt = jdbc.queryForObject("SELECT approved_at FROM purchase_payments WHERE request_id = 10",
+                LocalDateTime.class);
+        var dueAt = jdbc.queryForObject("SELECT transfer_due_at FROM purchase_requests WHERE id = 10",
+                LocalDateTime.class);
+        assertThat(dueAt).isBetween(paidAt.plusHours(24).minusSeconds(5), paidAt.plusHours(24));
         assertThat(jdbc.queryForList("SELECT member_id FROM notifications WHERE type = 'PURCHASE_PAID'", Long.class))
                 .containsExactly(1L);
         verify(socketHandler).sendPurchaseNotification("seller", 10L);
@@ -125,6 +132,36 @@ class PurchaseRequestApiTest {
                 .isEqualTo("payment-key");
         assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class))
                 .isEqualTo("RESERVED");
+    }
+
+    @Test
+    void 수동_양도_기한은_이용_시작을_넘지_않고_결제를_재시도해도_바뀌지_않는다() throws Exception {
+        String orderId = 결제를_준비한다();
+        LocalDateTime usageStart = LocalDateTime.now(ZoneOffset.UTC).plusHours(2).withNano(0);
+        jdbc.update("UPDATE products SET usage_start_at = ? WHERE id = 1", usageStart);
+        var confirmation = new TossCardPaymentClient.Confirmation("payment-key", orderId, 12000);
+        when(toss.confirm(confirmation)).thenReturn(
+                new TossCardPaymentClient.Approval("payment-key", orderId, 12000, "KRW", "DONE"));
+
+        String url = "/api/me/purchase-requests/10/payment";
+        mvc.perform(post(url).with(user("buyer")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(결제_본문(orderId, 12000)))
+                .andExpect(status().isNoContent());
+        String dueSql = "SELECT transfer_due_at FROM purchase_requests WHERE id = 10";
+        assertThat(jdbc.queryForObject(dueSql, LocalDateTime.class)).isEqualTo(usageStart);
+
+        jdbc.update("UPDATE products SET usage_start_at = ? WHERE id = 1", usageStart.plusHours(1));
+        mvc.perform(post(url).with(user("buyer")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(결제_본문(orderId, 12000)))
+                .andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject(dueSql, LocalDateTime.class)).isEqualTo(usageStart);
+
+        String dueAt = usageStart.atOffset(ZoneOffset.UTC)
+                .format(java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME);
+        mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
+                .andExpect(jsonPath("$[0].transferDueAt").value(dueAt));
+        mvc.perform(get("/api/me/purchase-requests/received").with(user("seller")))
+                .andExpect(jsonPath("$[0].transferDueAt").value(dueAt));
     }
 
     @Test
@@ -266,6 +303,8 @@ class PurchaseRequestApiTest {
         mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
                 .andExpect(jsonPath("$[0].status").value("TRANSFERRED"))
                 .andExpect(jsonPath("$[0].electronicTicketAvailable").value(true));
+        assertThat(jdbc.queryForObject("SELECT transfer_due_at FROM purchase_requests WHERE id = 10",
+                LocalDateTime.class)).isNull();
         mvc.perform(get(url + "/ticket").with(user("buyer")))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType(mediaType))

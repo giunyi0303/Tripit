@@ -131,6 +131,7 @@ CREATE TABLE IF NOT EXISTS purchase_requests (
     price_snapshot INT NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'REQUESTED',
     reservation_expires_at DATETIME(6) NULL,
+    transfer_due_at DATETIME(6) NULL,
     created_at DATETIME(6) NOT NULL,
     updated_at DATETIME(6) NOT NULL,
 

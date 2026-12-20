@@ -19,6 +19,11 @@ public class ReceivedPurchaseRequestResponse {
     private int priceSnapshot;
     private String status;
     private OffsetDateTime createdAt;
+    private OffsetDateTime transferDueAt;
+
+    public void setTransferDueAtUtc(LocalDateTime transferDueAtUtc) {
+        transferDueAt = transferDueAtUtc == null ? null : transferDueAtUtc.atOffset(ZoneOffset.UTC);
+    }
 
     public void setCreatedAtUtc(LocalDateTime createdAtUtc) {
         createdAt = createdAtUtc.atOffset(ZoneOffset.UTC);
