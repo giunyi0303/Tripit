@@ -420,8 +420,9 @@ public class CourseRecommendService {
     }
 
     /**
-     * 코스 알림용: 저장한 조건 그대로(넓히지 않고) 찾았을 때 이 매물이 들어간 코스가 나오는지.
-     * 매물의 지역과 날짜가 들어가는 여행만 탐색하고, 이동시간 검증까지 통과해야 true다. LLM은 부르지 않는다.
+     * 코스 알림용: 저장한 조건 그대로(넓히지 않고) 찾았을 때 이 매물이 들어간 코스가 나오고, 그 코스가 지금 추천하면 3개 안에 드는지.
+     * 이미 코스가 나오는 조건으로 만든 알림이 그 지역에 매물이 올라올 때마다 울리지 않게, 추천 3개에 들어야 알린다.
+     * 코스가 없던 조건이면 새 매물로 생긴 코스는 대개 3개 안에 든다. 이동시간 검증까지 통과해야 true다. LLM은 부르지 않는다.
      *
      * @param memberId 조건을 저장한 회원. 이 회원이 올린 매물은 빼고 찾는다
      */
@@ -452,7 +453,17 @@ public class CourseRecommendService {
                 .filter(trip -> trip.candidates().stream().anyMatch(p -> p.getId() == productId)).toList();
         List<CourseCandidate> courses = explore(spec, List.of(productRegion), byRegion, withProduct, 0, today).ranked().stream()
                 .filter(course -> course.productIds().contains(productId)).toList();
-        return !courses.isEmpty() && !verifier.select(courses, 1).selected().isEmpty();
+        if (courses.isEmpty() || verifier.select(courses, 1).selected().isEmpty()) {
+            return false;
+        }
+        // 지금 추천하면 나오는 3개(목적별 선택 포함)에 이 매물이 든 코스가 있는지
+        SearchSpec full = SearchSpec.from(conditions, nights, today, excludedSellerId(memberId));
+        List<CourseCandidate> ranked = new ArrayList<>(search(full, today, false).ranked());
+        ranked.addAll(courses);
+        ranked.sort(Comparator.comparingDouble(CourseCandidate::score).reversed());
+        return verifier.select(ranked, props.courseCount(),
+                        CoursePurpose.forRequest(full.travelStyle(), !full.preferences().isEmpty()))
+                .selected().stream().anyMatch(s -> s.course().productIds().contains(productId));
     }
 
     /**

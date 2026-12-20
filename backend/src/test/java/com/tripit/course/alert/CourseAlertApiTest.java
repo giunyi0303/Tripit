@@ -73,11 +73,16 @@ class CourseAlertApiTest {
     }
 
     private void register(String seller, String title, String region, double lat, double lng) throws Exception {
+        register(seller, title, region, lat, lng, 20_000, 30_000);
+    }
+
+    private void register(String seller, String title, String region, double lat, double lng, int price, int originalPrice)
+            throws Exception {
         send(seller, "/api/products", """
-                {"title": "%s", "type": "EXPERIENCE", "price": 20000, "originalPrice": 30000, "capacity": 4,
+                {"title": "%s", "type": "EXPERIENCE", "price": %d, "originalPrice": %d, "capacity": 4,
                  "usageStartAt": "%sT10:00:00+09:00", "usageEndAt": "%sT12:00:00+09:00", "saleEndsAt": "%sT09:00:00+09:00",
                  "region": "%s", "latitude": %s, "longitude": %s}
-                """.formatted(title, day1, day1, day1, region, lat, lng)).andExpect(status().isCreated());
+                """.formatted(title, price, originalPrice, day1, day1, day1, region, lat, lng)).andExpect(status().isCreated());
     }
 
     private int notifications(String loginId) {
@@ -127,6 +132,27 @@ class CourseAlertApiTest {
                 .andExpect(jsonPath("$.productsChecked").value(2))
                 .andExpect(jsonPath("$.notificationsSent").value(1))
                 .andExpect(jsonPath("$.openRate").value(1.0));
+    }
+
+    @Test
+    void 이미_코스가_나오는_조건이면_새_매물_코스가_추천_3개에_들_때만_알린다() throws Exception {
+        register("seller", "강릉 서핑", "GANGNEUNG", 37.79, 128.91, 20_000, 30_000);
+        register("seller", "강릉 도자기 공방", "GANGNEUNG", 37.77, 128.90, 21_000, 30_000);
+        register("seller", "강릉 아쿠아리움", "GANGNEUNG", 37.78, 128.92, 22_000, 30_000);
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+                assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM course_alert_runs", Integer.class)).isEqualTo(3));
+        send("waiter", "/api/course-alerts", "{\"startDate\": \"%s\", \"endDate\": \"%s\", \"region\": \"GANGNEUNG\", \"budget\": 50000}"
+                .formatted(day1, day1)).andExpect(status().isCreated());
+
+        // 지금 있는 코스보다 비싸고 할인도 적으면 알리지 않는다
+        register("seller", "강릉 비싼 카약", "GANGNEUNG", 37.79, 128.93, 29_000, 30_000);
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+                assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM course_alert_runs", Integer.class)).isEqualTo(4));
+        assertThat(notifications("waiter")).isZero();
+
+        // 더 싸고 할인이 큰 매물은 추천 3개에 들어 알린다
+        register("seller", "강릉 반값 요트", "GANGNEUNG", 37.79, 128.94, 10_000, 40_000);
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(notifications("waiter")).isEqualTo(1));
     }
 
     @Test

@@ -837,6 +837,12 @@ onUnmounted(() => {
                 <span v-if="alertStatus && !['saving', 'saved'].includes(alertStatus)" class="signup-error">{{ alertStatus }}</span>
               </template>
             </p>
+            <!-- 코스가 나와도, 새 매물로 더 나은 코스가 생기면 알림을 받을 수 있다 -->
+            <p v-else-if="canSave && !anchor && !randomResult" class="course-notice course-alert-more">
+              <span v-if="alertStatus === 'saved'">새 매물로 추천 3개 안에 드는 코스가 생기면 알려 드릴게요. <a href="#/courses/alerts">코스 알림 보기</a></span>
+              <button v-else type="button" class="course-link" :disabled="alertStatus === 'saving'" @click="createAlert">이 조건으로 새 코스가 생기면 알림 받기</button>
+              <span v-if="alertStatus && !['saving', 'saved'].includes(alertStatus)" class="signup-error">{{ alertStatus }}</span>
+            </p>
             <CourseTradeOffs v-if="tradeOffs" :trade-offs="tradeOffs" @apply="applyTradeOff" />
           </div>
 
