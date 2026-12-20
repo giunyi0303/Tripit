@@ -150,3 +150,20 @@ CREATE TABLE IF NOT EXISTS product_evidence_reviews (
     ),
     INDEX idx_product_evidence_queue (status, submitted_at)
 );
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    member_id BIGINT NOT NULL,
+    type VARCHAR(30) NOT NULL,
+    title VARCHAR(150) NOT NULL,
+    body VARCHAR(500),
+    product_id BIGINT,
+    chat_room_id BIGINT,
+    course_id BIGINT,
+    created_at DATETIME(6) NOT NULL,
+    read_at DATETIME(6),
+    INDEX idx_notifications_inbox (member_id, read_at, created_at, id),
+    FOREIGN KEY (member_id) REFERENCES members(id),
+    FOREIGN KEY (product_id) REFERENCES products(id),
+    FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE SET NULL
+);

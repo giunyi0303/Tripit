@@ -4,6 +4,7 @@ import java.util.List;
 
 import com.tripit.member.MemberLoginInfo;
 import com.tripit.member.MemberMapper;
+import com.tripit.purchase.PurchaseNotifications.Kind;
 import com.tripit.purchase.PurchaseRequestMapper.ProductForPurchase;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -17,17 +18,26 @@ public class PurchaseRequestService {
 
     private final MemberMapper memberMapper;
     private final PurchaseRequestMapper purchaseRequestMapper;
+    private final PurchaseNotifications purchaseNotifications;
+
+    @Transactional(readOnly = true)
+    public List<SentPurchaseRequestResponse> getSentRequests(String loginId) {
+        return purchaseRequestMapper.findSentRequests(requireActiveMemberId(loginId));
+    }
 
     @Transactional(readOnly = true)
     public List<ReceivedPurchaseRequestResponse> getReceivedRequests(String loginId) {
-        MemberLoginInfo seller = memberMapper.findByLoginId(loginId);
-        if (seller == null || !"ACTIVE".equals(seller.getStatus())) {
+        return purchaseRequestMapper.findReceivedRequests(requireActiveMemberId(loginId));
+    }
+
+    private long requireActiveMemberId(String loginId) {
+        MemberLoginInfo member = memberMapper.findByLoginId(loginId);
+        if (member == null || !"ACTIVE".equals(member.getStatus())) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN, "구매 요청을 확인할 수 있는 계정인지 확인해 주세요."
             );
         }
-
-        return purchaseRequestMapper.findReceivedRequests(seller.getId());
+        return member.getId();
     }
 
     @Transactional
@@ -63,6 +73,10 @@ public class PurchaseRequestService {
         if (purchaseRequestMapper.decideRequest(requestId, sellerId, nextStatus) != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "구매 요청을 처리할 수 없습니다.");
         }
+
+        long buyerId = purchaseRequestMapper.findBuyerId(requestId);
+        purchaseNotifications.store(buyerId, productId, requestId,
+                accept ? Kind.PURCHASE_ACCEPTED : Kind.PURCHASE_REJECTED);
     }
 
     @Transactional
@@ -94,6 +108,8 @@ public class PurchaseRequestService {
         }
 
         purchaseRequestMapper.insertRequest(productId, buyerId, sellerId, product.getPrice());
-        return purchaseRequestMapper.findExistingRequest(productId, buyerId);
+        PurchaseRequestResponse created = purchaseRequestMapper.findExistingRequest(productId, buyerId);
+        purchaseNotifications.store(sellerId, productId, created.getId(), Kind.PURCHASE_REQUESTED);
+        return created;
     }
 }

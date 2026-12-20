@@ -42,9 +42,9 @@ public class ProductController {
     // 구매자용 공개 상품 상세
     @GetMapping("/api/products/{productId}")
     public ProductDetailResponse getPublicProductDetail(
-            @PathVariable("productId") long productId
+            @PathVariable("productId") long productId, Principal principal
     ) {
-        return productService.getPublicProductDetail(productId);
+        return productService.getPublicProductDetail(productId, principal == null ? null : principal.getName());
     }
 
     @PostMapping("/api/products")

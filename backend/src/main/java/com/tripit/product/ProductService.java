@@ -185,8 +185,8 @@ public class ProductService {
     }
 
     @Transactional(readOnly = true)
-    public ProductDetailResponse getPublicProductDetail(long productId) {
-        ProductDetailResponse product = productMapper.findPublicDetailById(productId);
+    public ProductDetailResponse getPublicProductDetail(long productId, String loginId) {
+        ProductDetailResponse product = productMapper.findPublicDetailById(productId, loginId);
 
         if (product == null) {
             throw new ResponseStatusException(

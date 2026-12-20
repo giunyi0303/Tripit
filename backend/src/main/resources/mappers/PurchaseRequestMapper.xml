@@ -4,6 +4,22 @@
 
 <mapper namespace="com.tripit.purchase.PurchaseRequestMapper">
 
+    <select id="findSentRequests" resultType="com.tripit.purchase.SentPurchaseRequestResponse">
+        SELECT pr.id,
+               pr.product_id,
+               p.title AS product_title,
+               p.status AS product_status,
+               seller.nickname AS seller_nickname,
+               pr.price_snapshot,
+               pr.status,
+               pr.created_at AS created_at_utc
+        FROM purchase_requests pr
+        JOIN products p ON p.id = pr.product_id
+        JOIN members seller ON seller.id = pr.seller_id
+        WHERE pr.buyer_id = #{buyerId}
+        ORDER BY pr.created_at DESC, pr.id DESC
+    </select>
+
     <select id="findReceivedRequests" resultType="com.tripit.purchase.ReceivedPurchaseRequestResponse">
         SELECT pr.id,
                pr.product_id,
@@ -24,6 +40,10 @@
         SELECT product_id
         FROM purchase_requests
         WHERE id = #{requestId} AND seller_id = #{sellerId}
+    </select>
+
+    <select id="findBuyerId" resultType="long">
+        SELECT buyer_id FROM purchase_requests WHERE id = #{requestId}
     </select>
 
     <select id="lockRequestStatus" resultType="string">

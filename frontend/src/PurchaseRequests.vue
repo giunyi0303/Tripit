@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { sessionPost } from './security.js';
 
+const props = defineProps({ sent: Boolean });
 const requests = ref([]);
 const status = ref('loading');
 const deciding = ref(false);
@@ -42,7 +43,8 @@ const clock = new Intl.DateTimeFormat('ko-KR', {
 async function loadRequests() {
   status.value = 'loading';
   try {
-    const response = await fetch('/api/me/purchase-requests/received', {
+    const direction = props.sent ? 'sent' : 'received';
+    const response = await fetch(`/api/me/purchase-requests/${direction}`, {
       cache: 'no-store',
       signal: lifetime.signal,
     });
@@ -64,7 +66,7 @@ async function loadRequests() {
 }
 
 async function decideRequest(request, action) {
-  if (deciding.value) return;
+  if (props.sent || deciding.value) return;
   const accept = action === 'accept';
   if (!window.confirm(`${request.buyerNickname}님의 구매 요청을 ${accept ? '수락' : '거절'}할까요?`)) return;
 
@@ -99,17 +101,17 @@ onUnmounted(() => lifetime.abort());
 <template>
   <section class="market-panel received-requests" aria-labelledby="received-requests-title">
     <div class="received-heading">
-      <h2 id="received-requests-title">받은 구매 요청</h2>
+      <h2 id="received-requests-title">{{ sent ? '보낸 구매 요청' : '받은 구매 요청' }}</h2>
       <button v-if="status === 'ready'" type="button" :disabled="deciding" @click="loadRequests">새로고침</button>
     </div>
     <p v-if="decisionError" class="signup-error" role="alert">{{ decisionError }}</p>
     <p v-if="status === 'loading'" role="status">구매 요청을 불러오는 중이에요.</p>
-    <p v-else-if="status === 'login'"><a href="#/login">로그인</a>하면 받은 요청을 볼 수 있어요.</p>
+    <p v-else-if="status === 'login'"><a href="#/login">로그인</a>하면 구매 요청을 볼 수 있어요.</p>
     <div v-else-if="status === 'error'" role="alert">
       <p>구매 요청을 불러오지 못했어요.</p>
       <button type="button" @click="loadRequests">다시 시도</button>
     </div>
-    <p v-else-if="requests.length === 0">아직 받은 구매 요청이 없어요.</p>
+    <p v-else-if="requests.length === 0">아직 {{ sent ? '보낸' : '받은' }} 구매 요청이 없어요.</p>
     <div v-else class="received-groups">
       <section v-for="group in productGroups" :key="group.productId"
                class="received-group" :aria-labelledby="`request-product-${group.productId}`">
@@ -121,17 +123,17 @@ onUnmounted(() => lifetime.abort());
         </header>
         <ul class="received-list">
           <li v-for="request in group.requests" :key="request.id">
-            <span class="buyer-avatar" aria-hidden="true">{{ Array.from(request.buyerNickname || '')[0] }}</span>
+            <span class="buyer-avatar" aria-hidden="true">{{ Array.from((sent ? request.sellerNickname : request.buyerNickname) || '')[0] }}</span>
             <div class="received-buyer">
-              <span class="buyer-label">구매자</span>
-              <strong>{{ request.buyerNickname }}</strong>
+              <span class="buyer-label">{{ sent ? '판매자' : '구매자' }}</span>
+              <strong>{{ sent ? request.sellerNickname : request.buyerNickname }}</strong>
               <time :datetime="request.createdAt">{{ clock.format(new Date(request.createdAt)) }}</time>
             </div>
             <div class="received-summary">
               <span class="received-status">{{ statusLabels[request.status] ?? request.status }}</span>
               <span class="received-price">요청가 <strong>{{ won.format(request.priceSnapshot) }}원</strong></span>
             </div>
-            <div v-if="request.status === 'REQUESTED'" class="received-actions">
+            <div v-if="!sent && request.status === 'REQUESTED'" class="received-actions">
               <button type="button" class="received-reject" :disabled="deciding"
                       @click="decideRequest(request, 'reject')">거절</button>
               <button type="button" :disabled="deciding || group.productStatus !== 'ON_SALE'"

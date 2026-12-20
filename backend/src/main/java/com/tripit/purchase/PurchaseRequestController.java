@@ -17,6 +17,11 @@ public class PurchaseRequestController {
 
     private final PurchaseRequestService purchaseRequestService;
 
+    @GetMapping("/api/me/purchase-requests/sent")
+    public List<SentPurchaseRequestResponse> getSentRequests(Principal principal) {
+        return purchaseRequestService.getSentRequests(principal.getName());
+    }
+
     @GetMapping("/api/me/purchase-requests/received")
     public List<ReceivedPurchaseRequestResponse> getReceivedRequests(Principal principal) {
         return purchaseRequestService.getReceivedRequests(principal.getName());

@@ -74,16 +74,23 @@ public class NotificationWebSocketHandler extends TextWebSocketHandler {
         sendChatEvent(senderLoginId, roomId, "CHAT_READ");
     }
 
+    public void sendPurchaseNotification(String recipientLoginId, long requestId) {
+        sendEvent(recipientLoginId, new TextMessage(
+                "{\"type\":\"PURCHASE_NOTIFICATION\",\"requestId\":\"" + requestId + "\"}"
+        ));
+    }
+
     private void sendChatEvent(String recipientLoginId, long roomId, String eventType) {
-        ConcurrentMap<String, WebSocketSession> sessions =
-                sessionsByLoginId.get(recipientLoginId);
+        sendEvent(recipientLoginId, new TextMessage(
+                "{\"type\":\"" + eventType + "\",\"roomId\":\"" + roomId + "\"}"
+        ));
+    }
+
+    private void sendEvent(String recipientLoginId, TextMessage event) {
+        ConcurrentMap<String, WebSocketSession> sessions = sessionsByLoginId.get(recipientLoginId);
         if (sessions == null) {
             return;
         }
-
-        TextMessage event = new TextMessage(
-                "{\"type\":\"" + eventType + "\",\"roomId\":\"" + roomId + "\"}"
-        );
 
         for (WebSocketSession session : sessions.values()) {
             if (!session.isOpen()) {
@@ -93,8 +100,7 @@ public class NotificationWebSocketHandler extends TextWebSocketHandler {
             try {
                 session.sendMessage(event);
             } catch (IOException | IllegalStateException exception) {
-                log.debug("채팅 알림 전송 실패. 채팅방 ID={}, 연결 ID={}",
-                        roomId, session.getId(), exception);
+                log.debug("소켓 알림 전송 실패. 연결 ID={}", session.getId(), exception);
             }
         }
     }

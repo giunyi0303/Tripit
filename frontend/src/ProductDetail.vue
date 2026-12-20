@@ -211,6 +211,7 @@ onUnmounted(() => {
           <div class="detail-price-heading">
             <h2 id="price-title">양도 판매가</h2>
             <span v-if="product.status === 'ON_SALE'" class="detail-on-sale">판매 중</span>
+            <span v-else-if="product.status === 'RESERVED'" class="detail-on-sale">예약 중</span>
           </div>
           <div class="market-price detail-price">
             <span v-if="discount !== null">{{ discount }}% 할인</span>
@@ -227,17 +228,17 @@ onUnmounted(() => {
 
           <div class="detail-actions">
             <button type="button" class="detail-buy" aria-describedby="purchase-actions-status"
-                    :disabled="submittingPurchase || checkingSession" @click="requestPurchase">
+                    :disabled="submittingPurchase || checkingSession || product.status !== 'ON_SALE'" @click="requestPurchase">
               {{ submittingPurchase ? '요청 중…' : '구매하기' }}
             </button>
-            <button type="button" class="detail-chat" :disabled="openingChat || checkingSession" @click="openChat">
+            <button type="button" class="detail-chat" :disabled="openingChat || checkingSession || product.status !== 'ON_SALE'" @click="openChat">
               {{ openingChat ? '채팅방 여는 중…' : '판매자와 채팅하기' }}
             </button>
           </div>
           <p v-if="chatError" class="signup-error" role="alert">{{ chatError }}</p>
           <p v-if="purchaseError" class="signup-error" role="alert">{{ purchaseError }}</p>
           <p id="purchase-actions-status" class="detail-actions-status" role="status">
-            {{ purchaseNotice || '판매자에게 구매 요청을 보내요.' }}
+            {{ purchaseNotice || (product.status === 'RESERVED' ? '거래 상태는 내 거래에서 확인할 수 있어요.' : '판매자에게 구매 요청을 보내요.') }}
           </p>
         </section>
       </aside>
