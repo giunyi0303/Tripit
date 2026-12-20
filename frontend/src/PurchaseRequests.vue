@@ -442,65 +442,78 @@ onUnmounted(() => {
           <h3 :id="`request-product-${group.productId}`">
             <a :href="`#/products/${group.productId}`">{{ group.productTitle }}</a>
           </h3>
-          <span>
-            <template v-if="productStatusLabels[group.productStatus]">{{ productStatusLabels[group.productStatus] }} · </template>
-            요청 {{ group.requests.length }}건
-          </span>
+          <div class="received-group-meta">
+            <span v-if="productStatusLabels[group.productStatus]" class="received-product-status">
+              {{ productStatusLabels[group.productStatus] }}
+            </span>
+            <span>요청 {{ group.requests.length }}건</span>
+          </div>
         </header>
         <ul class="received-list">
-          <li v-for="request in group.requests" :key="request.id">
-            <span class="buyer-avatar" aria-hidden="true">{{ Array.from((sent ? request.sellerNickname : request.buyerNickname) || '')[0] }}</span>
-            <div class="received-buyer">
-              <span class="buyer-label">{{ sent ? '판매자' : '구매자' }}</span>
-              <strong>{{ sent ? request.sellerNickname : request.buyerNickname }}</strong>
-              <time :datetime="request.createdAt">{{ clock.format(new Date(request.createdAt)) }}</time>
+          <li v-for="request in group.requests" :key="request.id" class="received-row">
+            <div class="received-info">
+              <div class="received-identity">
+                <span class="buyer-avatar" aria-hidden="true">{{ Array.from((sent ? request.sellerNickname : request.buyerNickname) || '')[0] }}</span>
+                <div class="received-buyer">
+                  <span class="buyer-label">{{ sent ? '판매자' : '구매자' }}</span>
+                  <strong>{{ sent ? request.sellerNickname : request.buyerNickname }}</strong>
+                  <time :datetime="request.createdAt">{{ clock.format(new Date(request.createdAt)) }}</time>
+                </div>
+              </div>
+              <div class="received-price">요청가 <strong>{{ won.format(request.priceSnapshot) }}원</strong></div>
             </div>
-            <div class="received-summary">
-              <span class="received-status">{{ statusLabels[request.status] ?? request.status }}</span>
-              <span class="received-price">요청가 <strong>{{ won.format(request.priceSnapshot) }}원</strong></span>
-              <span v-if="request.status === 'PAID' && request.transferDueAt" class="received-deadline">
-                전달 기한 <time :datetime="request.transferDueAt">{{ clock.format(new Date(request.transferDueAt)) }}</time>
-              </span>
-            </div>
-            <div v-if="!sent && request.status === 'REQUESTED'" class="received-actions">
-              <button type="button" class="received-reject" :disabled="submitting"
-                      @click="submitRequestAction(request, 'reject')">거절</button>
-              <button type="button" :disabled="submitting || group.productStatus !== 'ON_SALE'"
-                      @click="submitRequestAction(request, 'accept')">수락</button>
-            </div>
-            <div v-else-if="sent && request.status === 'ACCEPTED'" class="received-actions">
-              <button type="button" :disabled="submitting" @click="submitRequestAction(request, 'payment')">
-                결제하기
-              </button>
-            </div>
-            <div v-else-if="sent && ['TRANSFERRED', 'COMPLETED'].includes(request.status)" class="received-actions">
-              <button v-if="request.electronicTicketAvailable" type="button"
-                      :disabled="submitting || loadingTicketId !== null" @click="openTicket(request)">
-                {{ loadingTicketId === request.id ? '불러오는 중…' : '티켓 보기' }}
-              </button>
-              <button v-else type="button" :disabled="submitting || transferLoading" @click="openTransfer(request)">
-                양도 정보 보기
-              </button>
-              <button v-if="request.status === 'TRANSFERRED'" type="button"
-                      :disabled="submitting || transferLoading || loadingTicketId !== null"
-                      @click="confirmReceipt(request)">
-                {{ confirmingReceiptId === request.id ? '확인 중…' : '인수 확인' }}
-              </button>
-            </div>
-            <div v-else-if="sent && request.status === 'CANCEL_REQUESTED'" class="received-actions">
-              <button type="button" class="received-reject" :disabled="submitting" @click="requestCancellation(request)">
-                {{ cancellingRequestId === request.id ? '결제 취소 확인 중…' : '결제 취소 다시 시도' }}
-              </button>
-            </div>
-            <div v-else-if="canRequestCancellation(request)" class="received-actions">
-              <button type="button" class="received-reject" :disabled="submitting" @click="requestCancellation(request)">
-                {{ cancellingRequestId === request.id ? '접수 중…' : '취소 요청' }}
-              </button>
-            </div>
-            <div v-else-if="!sent && request.status === 'PAID'" class="received-actions">
-              <button type="button" :disabled="submitting || transferLoading" @click="openTransfer(request)">
-                양도 정보 등록
-              </button>
+            <div class="received-next">
+              <div class="received-summary">
+                <span class="received-status" :data-status="request.status">{{ statusLabels[request.status] ?? request.status }}</span>
+                <span v-if="request.status === 'PAID' && request.transferDueAt" class="received-deadline">
+                  전달 기한 <time :datetime="request.transferDueAt">{{ clock.format(new Date(request.transferDueAt)) }}</time>
+                </span>
+                <p v-if="sent && request.status === 'REQUESTED'" class="received-guidance">판매자의 수락을 기다리고 있어요.</p>
+                <p v-else-if="!sent && request.status === 'ACCEPTED'" class="received-guidance">구매자의 결제를 기다리고 있어요.</p>
+                <p v-else-if="sent && request.status === 'PAID' && !canRequestCancellation(request)" class="received-guidance">판매자가 양도 정보를 등록하면 확인할 수 있어요.</p>
+              </div>
+              <div v-if="!sent && request.status === 'REQUESTED'" class="received-actions">
+                <button type="button" class="received-reject" :disabled="submitting"
+                        @click="submitRequestAction(request, 'reject')">거절</button>
+                <button type="button" :disabled="submitting || group.productStatus !== 'ON_SALE'"
+                        @click="submitRequestAction(request, 'accept')">수락</button>
+              </div>
+              <div v-else-if="sent && request.status === 'ACCEPTED'" class="received-actions">
+                <button type="button" :disabled="submitting" @click="submitRequestAction(request, 'payment')">
+                  결제하기
+                </button>
+              </div>
+              <div v-else-if="sent && ['TRANSFERRED', 'COMPLETED'].includes(request.status)" class="received-actions">
+                <button v-if="request.electronicTicketAvailable" type="button"
+                        :class="{ 'received-reject': request.status === 'TRANSFERRED' }"
+                        :disabled="submitting || loadingTicketId !== null" @click="openTicket(request)">
+                  {{ loadingTicketId === request.id ? '불러오는 중…' : '티켓 보기' }}
+                </button>
+                <button v-else type="button" :class="{ 'received-reject': request.status === 'TRANSFERRED' }"
+                        :disabled="submitting || transferLoading" @click="openTransfer(request)">
+                  양도 정보 보기
+                </button>
+                <button v-if="request.status === 'TRANSFERRED'" type="button"
+                        :disabled="submitting || transferLoading || loadingTicketId !== null"
+                        @click="confirmReceipt(request)">
+                  {{ confirmingReceiptId === request.id ? '확인 중…' : '인수 확인' }}
+                </button>
+              </div>
+              <div v-else-if="sent && request.status === 'CANCEL_REQUESTED'" class="received-actions">
+                <button type="button" class="received-reject" :disabled="submitting" @click="requestCancellation(request)">
+                  {{ cancellingRequestId === request.id ? '결제 취소 확인 중…' : '결제 취소 다시 시도' }}
+                </button>
+              </div>
+              <div v-else-if="canRequestCancellation(request)" class="received-actions">
+                <button type="button" class="received-reject" :disabled="submitting" @click="requestCancellation(request)">
+                  {{ cancellingRequestId === request.id ? '접수 중…' : '취소 요청' }}
+                </button>
+              </div>
+              <div v-else-if="!sent && request.status === 'PAID'" class="received-actions">
+                <button type="button" :disabled="submitting || transferLoading" @click="openTransfer(request)">
+                  양도 정보 등록
+                </button>
+              </div>
             </div>
             <div v-if="ticketPreview?.requestId === request.id" class="transfer-panel">
               <strong>전자티켓</strong>
@@ -547,24 +560,51 @@ onUnmounted(() => {
   gap: 12px;
 }
 .received-heading h2, .received-heading button, .received-group-heading h3 { margin: 0; }
-.received-groups { display: grid; gap: 16px; margin-top: 20px; }
-.received-group { border: 1px solid #eee3da; border-radius: 12px; overflow: hidden; }
-.received-group-heading { padding: 13px 16px; background: #faf5f0; }
-.received-group-heading h3 { min-width: 0; overflow-wrap: anywhere; }
-.received-group-heading a { color: #19283a; font-weight: 700; }
-.received-group-heading > span { flex-shrink: 0; color: #526071; font-size: 13px; }
-.received-list { margin: 0; padding: 0; list-style: none; }
-.received-list li {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  border-top: 1px solid #eee3da;
-  padding: 14px 16px;
+.received-heading button {
+  border: 1px solid #dfd4ca;
+  background: #fff;
+  color: #19283a;
 }
+.received-groups { display: grid; gap: 16px; margin-top: 20px; }
+.received-group { border: 1px solid #e8ddd3; border-radius: 14px; overflow: hidden; }
+.received-group-heading { flex-wrap: wrap; padding: 15px 18px; background: #faf5f0; }
+.received-group-heading h3 { min-width: 0; font-size: 17px; overflow-wrap: anywhere; }
+.received-group-heading a { color: #19283a; font-weight: 700; text-underline-offset: 3px; }
+.received-group-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: #526071;
+  font-size: 13px;
+}
+.received-product-status {
+  padding: 3px 8px;
+  border: 1px solid #e8ddd3;
+  border-radius: 999px;
+  background: white;
+  font-weight: 650;
+}
+.received-list { margin: 0; padding: 0; list-style: none; }
+.received-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, .8fr);
+  gap: 12px 18px;
+  align-items: stretch;
+  border-top: 1px solid #eee3da;
+  padding: 14px 18px;
+}
+.received-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.received-identity { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .buyer-avatar {
   display: grid;
-  width: 38px;
+  flex: 0 0 38px;
   height: 38px;
   place-items: center;
   border-radius: 50%;
@@ -575,20 +615,36 @@ onUnmounted(() => {
 .received-buyer, .received-summary { display: grid; gap: 4px; }
 .received-buyer { min-width: 0; overflow-wrap: anywhere; }
 .received-buyer strong { color: #19283a; font-size: 16px; }
-.buyer-label, .received-buyer time, .received-price { color: #526071; font-size: 12px; }
-.received-summary { justify-items: end; }
-.received-price strong { color: #19283a; }
-.received-deadline { color: #526071; font-size: 12px; text-align: right; }
+.buyer-label, .received-buyer time, .received-price, .received-deadline, .received-guidance {
+  color: #526071;
+  font-size: 13px;
+}
+.received-price strong { color: #19283a; font-size: 16px; }
+.received-next {
+  display: grid;
+  align-content: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #eee3da;
+  border-radius: 10px;
+  background: #fdf9f5;
+}
+.received-summary { justify-items: start; }
+.received-guidance { margin: 0; }
 .received-status {
-  padding: 3px 8px;
+  padding: 3px 9px;
   border-radius: 999px;
-  background: #fff0e5;
+  background: #f9e6d7;
   color: #923919;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
 }
-.received-actions { grid-column: 2 / -1; display: flex; justify-content: flex-end; gap: 8px; }
-.received-actions button { margin: 0; padding: 6px 12px; font-size: 13px; }
+.received-status[data-status="COMPLETED"] { background: #e6f3e9; color: #1f5c39; }
+.received-status[data-status="CANCELED"], .received-status[data-status="EXPIRED"],
+.received-status[data-status="REJECTED"] { background: #eceef1; color: #465468; }
+.received-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.received-actions button { min-height: 38px; margin: 0; padding: 6px 12px; font-size: 13px; }
 .received-actions .received-reject { background: white; color: #923919; border: 1px solid #dfc2b4; }
 .transfer-panel {
   grid-column: 1 / -1;
@@ -613,9 +669,11 @@ onUnmounted(() => {
 }
 .transfer-panel p { margin: 0; }
 .transfer-details { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .received-row { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 440px) {
-  .received-list li { gap: 8px; padding-inline: 10px; }
-  .buyer-avatar { width: 30px; height: 30px; }
-  .received-price { text-align: right; }
+  .received-group-heading, .received-row { padding-inline: 12px; }
+  .buyer-avatar { flex-basis: 32px; height: 32px; }
 }
 </style>

@@ -12,12 +12,13 @@ const travelDate = new Intl.DateTimeFormat('ko-KR', {
 });
 const SLIDE_INTERVAL_MS = 4000;
 const slides = [
-  { image: 'https://tong.visitkorea.or.kr/cms/resource/39/4145139_image2_1.jpg', label: '강릉 안목 주변 풍경' },
-  { image: 'https://tong.visitkorea.or.kr/cms/resource_photo/46/4140046_image2_1.JPG', label: '부산 광안리 주변 풍경' },
+  { image: 'https://tong.visitkorea.or.kr/cms/resource/39/4145139_image2_1.jpg', label: '강릉 안목 주변 풍경', courseLabel: '강릉 바다 여행' },
+  { image: 'https://tong.visitkorea.or.kr/cms/resource_photo/46/4140046_image2_1.JPG', label: '부산 광안리 주변 풍경', courseLabel: '부산 해안 산책' },
   { image: 'https://tong.visitkorea.or.kr/cms/resource/82/3495882_image2_1.jpg', label: '부산 송도 주변 풍경' },
-  { image: 'https://tong.visitkorea.or.kr/cms/resource/23/4145723_image2_1.jpg', label: '제주 애월 주변 풍경' },
+  { image: 'https://tong.visitkorea.or.kr/cms/resource/23/4145723_image2_1.jpg', label: '제주 애월 주변 풍경', courseLabel: '제주 힐링 여행' },
   { image: 'https://tong.visitkorea.or.kr/cms/resource_photo/26/3052926_image2_1.jpg', label: '제주 성산 주변 풍경' },
 ];
+const coursePreviews = slides.filter(slide => slide.courseLabel);
 const activeSlide = ref(0);
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const autoplay = ref(!reducedMotion.matches);
@@ -43,6 +44,7 @@ watch([autoplay, hovering, heroFocused, activeSlide], (_values, _previous, onCle
 }, { immediate: true });
 
 const listings = ref([]);
+const failedListingPhotos = ref(new Set());
 const status = ref('loading');
 const view = defineModel('view', { required: true });
 const query = ref(view.value.query);
@@ -177,11 +179,13 @@ onUnmounted(() => {
         <li v-for="listing in listings" :key="listing.id" class="market-listing-card">
           <a class="market-listing-link" :href="`#/products/${listing.id}`">
             <div class="listing-photo">
-              <img v-if="listing.thumbnailUrl" class="market-card-image" :src="listing.thumbnailUrl" alt="">
+              <img v-if="listing.thumbnailUrl && !failedListingPhotos.has(listing.thumbnailUrl)"
+                   class="market-card-image" :src="listing.thumbnailUrl" alt="" loading="lazy"
+                   @error="failedListingPhotos.add(listing.thumbnailUrl)">
               <div v-else class="market-card-image market-card-placeholder" aria-hidden="true">
                 {{ typeLabels[listing.type] ?? listing.type }}
               </div>
-              <span v-if="isTourPhoto(listing.thumbnailUrl)" class="listing-photo-label">주변 명소</span>
+              <span v-if="isTourPhoto(listing.thumbnailUrl) && !failedListingPhotos.has(listing.thumbnailUrl)" class="listing-photo-label">주변 명소</span>
             </div>
             <div class="listing-body travel-card-body">
               <span class="type">{{ [listing.regionName, typeLabels[listing.type] ?? listing.type].filter(Boolean).join(' · ') }}</span>
@@ -210,9 +214,18 @@ onUnmounted(() => {
         <button type="button" :disabled="page + 1 >= totalPages" @click="changePage(page + 1)">다음</button>
       </nav>
     </section>
-    <section class="market-course-callout">
-      <div><h2>AI 맞춤 여행 코스 추천</h2><p>날짜, 인원, 예산에 맞는 여행 일정</p></div>
-      <a class="market-button" href="#/courses">코스 추천 보기 →</a>
+    <section class="market-course-callout home-course-callout" aria-labelledby="home-course-title">
+      <div class="home-course-intro">
+        <h2 id="home-course-title">AI 맞춤 여행 코스 추천</h2>
+        <p>날짜, 인원, 예산에 맞는 여행 일정을 찾아보세요.</p>
+        <a class="market-button" href="#/courses">코스 추천 보기 →</a>
+      </div>
+      <ul class="home-course-previews">
+        <li v-for="course in coursePreviews" :key="course.image" class="home-course-card">
+          <img :src="course.image" alt="" loading="lazy">
+          <span>{{ course.courseLabel }}</span>
+        </li>
+      </ul>
     </section>
   </main>
 </template>
@@ -285,7 +298,15 @@ onUnmounted(() => {
 .travel-hero-controls:hover .travel-hero-autoplay,
 .travel-hero-controls:focus-within .travel-hero-autoplay { opacity: 1; }
 .travel-hero-credit { display: block; margin-top: 4px; text-align: right; color: #526071; }
-.listing-photo { position: relative; }
+.market-listings { gap: 16px; align-items: stretch; }
+.market-listing-card { border-radius: 12px; }
+.listing-photo {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #faeee4;
+}
+.listing-photo .market-card-image { height: 100%; }
 .listing-photo-label {
   position: absolute;
   right: 8px;
@@ -297,14 +318,62 @@ onUnmounted(() => {
   font-size: 11px;
 }
 .market-listing-link { display: flex; flex-direction: column; }
-.travel-card-body { display: flex; flex: 1; flex-direction: column; gap: 7px; }
+.travel-card-body { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 7px; padding: 12px; }
+.travel-card-body h3 { font-size: 15px; line-height: 1.45; }
 .travel-card-body h3, .travel-card-body p { margin: 0; }
 .listing-use { color: #526071; font-size: 13px; }
 .travel-card-body .market-price { margin-top: auto; padding-top: 5px; }
+.home-course-callout {
+  display: grid;
+  grid-template-columns: minmax(180px, .9fr) minmax(0, 3fr);
+  gap: 16px;
+  padding: clamp(14px, 2vw, 20px);
+  background: #fff2e7;
+}
+.home-course-intro h2 { font-size: clamp(18px, 2vw, 22px); }
+.home-course-intro p { margin: 7px 0 12px; color: #526071; font-size: 14px; }
+.home-course-intro .market-button { display: inline-block; }
+.home-course-previews {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.home-course-card {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  aspect-ratio: 16 / 8;
+  align-items: flex-end;
+  overflow: hidden;
+  border-radius: 12px;
+  padding: 12px;
+  background: #19283a;
+  color: white;
+  font-size: 14px;
+  font-weight: 700;
+}
+.home-course-card img, .home-course-card::after { position: absolute; inset: 0; width: 100%; height: 100%; }
+.home-course-card img { z-index: -2; object-fit: cover; }
+.home-course-card::after {
+  z-index: -1;
+  content: '';
+  background: linear-gradient(transparent 20%, #101b29dc);
+}
+@media (max-width: 900px) {
+  .home-course-callout { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 720px) {
+  .market-listings { gap: 12px; }
   .travel-hero-images::after {
     background: linear-gradient(90deg, #fff0e5f5 16%, #fff0e5d9 62%, #fff0e592);
   }
+}
+@media (max-width: 480px) {
+  .home-course-previews { gap: 8px; }
+  .home-course-card { aspect-ratio: 1; padding: 7px; font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .travel-hero-images img { transition: none; }
