@@ -10,8 +10,13 @@ const submitting = ref(false);
 const actionError = ref('');
 const paymentNotice = ref('');
 const receiptNotice = ref('');
+const cancellationNotice = ref('');
+const cancellingRequestId = ref(null);
+const currentTime = ref(Date.now());
+let deadlineTimer;
 const confirmingReceiptId = ref(null);
-const downloadingTicketId = ref(null);
+const loadingTicketId = ref(null);
+const ticketPreview = ref(null);
 const transferNotice = ref('');
 const transferRequestId = ref(null);
 const transferDetails = ref('');
@@ -43,19 +48,36 @@ const statusLabels = {
   TRANSFERRED: '인수 확인 대기',
   COMPLETED: '거래 완료',
   REJECTED: '거절됨',
-  CANCELED: '취소됨',
+  CANCEL_REQUESTED: '취소 처리 중',
+  CANCELED: '취소 완료',
   EXPIRED: '기한 만료',
 };
-const productStatusLabels = { RESERVED: '예약 중', SOLD: '판매 완료' };
+const productStatusLabels = {
+  ON_SALE: '판매 중',
+  RESERVED: '예약 중',
+  SOLD: '판매 완료',
+  EXPIRED: '판매 마감',
+};
 const won = new Intl.NumberFormat('ko-KR');
 const clock = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul', dateStyle: 'medium', timeStyle: 'short',
 });
 
-async function downloadTicket(request) {
-  if (!props.sent || !request.electronicTicketAvailable || downloadingTicketId.value !== null) return;
+function closeTicket() {
+  if (ticketPreview.value) URL.revokeObjectURL(ticketPreview.value.url);
+  ticketPreview.value = null;
+}
 
-  downloadingTicketId.value = request.id;
+function showTicketError() {
+  closeTicket();
+  actionError.value = '티켓을 열지 못했어요. 목록을 새로고침하고 다시 시도해 주세요.';
+}
+
+async function openTicket(request) {
+  if (!props.sent || !request.electronicTicketAvailable || loadingTicketId.value !== null) return;
+
+  closeTicket();
+  loadingTicketId.value = request.id;
   actionError.value = '';
   try {
     const response = await fetch(`/api/me/purchase-requests/${request.id}/ticket`, {
@@ -66,13 +88,19 @@ async function downloadTicket(request) {
       status.value = 'login';
       return;
     }
-    if (!response.ok || response.headers.get('Content-Type')?.split(';')[0] !== 'application/pdf') {
-      throw new Error('Ticket download failed');
+    const mediaType = response.headers.get('Content-Type')?.split(';')[0];
+    const isImage = mediaType === 'image/jpeg' || mediaType === 'image/png';
+    if (!response.ok || (!isImage && mediaType !== 'application/pdf')) {
+      throw new Error('Ticket request failed');
     }
 
-    const pdf = await response.blob();
+    const file = await response.blob();
     if (lifetime.signal.aborted) return;
-    const url = URL.createObjectURL(pdf);
+    const url = URL.createObjectURL(file);
+    if (isImage) {
+      ticketPreview.value = { requestId: request.id, url };
+      return;
+    }
     const link = document.createElement('a');
     link.href = url;
     link.download = 'ticket.pdf';
@@ -81,9 +109,9 @@ async function downloadTicket(request) {
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch {
-    if (!lifetime.signal.aborted) actionError.value = '티켓을 받지 못했어요. 목록을 새로고침하고 다시 시도해 주세요.';
+    if (!lifetime.signal.aborted) showTicketError();
   } finally {
-    downloadingTicketId.value = null;
+    loadingTicketId.value = null;
   }
 }
 
@@ -158,6 +186,7 @@ async function registerTransfer(request) {
 
 async function loadRequests() {
   closeTransfer();
+  closeTicket();
   status.value = 'loading';
   try {
     const direction = props.sent ? 'sent' : 'received';
@@ -231,9 +260,63 @@ async function submitRequestAction(request, action) {
   }
 }
 
+function canRequestCancellation(request) {
+  return props.sent && request.status === 'PAID'
+    && Date.parse(request.transferDueAt) <= currentTime.value;
+}
+
+async function requestCancellation(request) {
+  const retrying = props.sent && request.status === 'CANCEL_REQUESTED';
+  if (submitting.value || (!retrying && !canRequestCancellation(request))) return;
+
+  submitting.value = true;
+  cancellingRequestId.value = request.id;
+  actionError.value = '';
+  cancellationNotice.value = '';
+  const endpoint = `/api/me/purchase-requests/${request.id}`;
+  const options = { signal: lifetime.signal };
+  try {
+    if (!retrying) {
+      const response = await sessionPost(`${endpoint}/cancel-request`, options);
+      if (lifetime.signal.aborted) return;
+      if (response.status === 401) {
+        status.value = 'login';
+        return;
+      }
+      if (response.status === 409) {
+        actionError.value = '현재 상태에서는 취소를 요청할 수 없어요. 거래 상태를 다시 확인해 주세요.';
+        await loadRequests();
+        return;
+      }
+      if (response.status !== 204) throw new Error('Cancellation request failed');
+      request.status = 'CANCEL_REQUESTED';
+    }
+
+    const response = await sessionPost(`${endpoint}/payment/cancel`, options);
+    if (lifetime.signal.aborted) return;
+    if (response.status === 401) {
+      status.value = 'login';
+      return;
+    }
+    if (response.status !== 204) throw new Error('Payment cancellation not confirmed');
+
+    cancellationNotice.value = '결제 취소가 완료됐어요.';
+    await loadRequests();
+  } catch {
+    if (!lifetime.signal.aborted) {
+      actionError.value = request.status === 'CANCEL_REQUESTED'
+        ? '결제 취소 결과를 확인하지 못했어요. 결제 취소 다시 시도를 눌러 주세요.'
+        : '취소 접수 결과를 확인하지 못했어요. 목록을 새로고침한 뒤 다시 확인해 주세요.';
+    }
+  } finally {
+    cancellingRequestId.value = null;
+    submitting.value = false;
+  }
+}
+
 async function confirmReceipt(request) {
   if (!props.sent || request.status !== 'TRANSFERRED' || submitting.value || transferLoading.value
-      || downloadingTicketId.value !== null) return;
+      || loadingTicketId.value !== null) return;
   if (!window.confirm(`‘${request.productTitle}’의 티켓 또는 양도 정보를 받았나요? 인수 확인하면 거래가 완료돼요.`)) return;
 
   submitting.value = true;
@@ -321,19 +404,27 @@ async function confirmReturnedPayment() {
 }
 
 onMounted(async () => {
+  if (props.sent) {
+    deadlineTimer = window.setInterval(() => { currentTime.value = Date.now(); }, 1000);
+  }
   await confirmReturnedPayment();
   if (!lifetime.signal.aborted) await loadRequests();
 });
-onUnmounted(() => lifetime.abort());
+onUnmounted(() => {
+  window.clearInterval(deadlineTimer);
+  lifetime.abort();
+  closeTicket();
+});
 </script>
 
 <template>
   <section class="market-panel received-requests" aria-labelledby="received-requests-title">
     <div class="received-heading">
       <h2 id="received-requests-title">{{ sent ? '보낸 구매 요청' : '받은 구매 요청' }}</h2>
-      <button v-if="status === 'ready'" type="button" :disabled="submitting || transferLoading" @click="loadRequests">새로고침</button>
+      <button v-if="status === 'ready'" type="button" :disabled="submitting || transferLoading || loadingTicketId !== null" @click="loadRequests">새로고침</button>
     </div>
     <p v-if="paymentNotice" role="status">{{ paymentNotice }}</p>
+    <p v-if="cancellationNotice" role="status">{{ cancellationNotice }}</p>
     <p v-if="receiptNotice" role="status">{{ receiptNotice }}</p>
     <p v-if="transferNotice" role="status">{{ transferNotice }}</p>
     <p v-if="actionError" class="signup-error" role="alert">{{ actionError }}</p>
@@ -367,6 +458,9 @@ onUnmounted(() => lifetime.abort());
             <div class="received-summary">
               <span class="received-status">{{ statusLabels[request.status] ?? request.status }}</span>
               <span class="received-price">요청가 <strong>{{ won.format(request.priceSnapshot) }}원</strong></span>
+              <span v-if="request.status === 'PAID' && request.transferDueAt" class="received-deadline">
+                전달 기한 <time :datetime="request.transferDueAt">{{ clock.format(new Date(request.transferDueAt)) }}</time>
+              </span>
             </div>
             <div v-if="!sent && request.status === 'REQUESTED'" class="received-actions">
               <button type="button" class="received-reject" :disabled="submitting"
@@ -381,22 +475,40 @@ onUnmounted(() => lifetime.abort());
             </div>
             <div v-else-if="sent && ['TRANSFERRED', 'COMPLETED'].includes(request.status)" class="received-actions">
               <button v-if="request.electronicTicketAvailable" type="button"
-                      :disabled="submitting || downloadingTicketId !== null" @click="downloadTicket(request)">
-                {{ downloadingTicketId === request.id ? '다운로드 중…' : '티켓 보기' }}
+                      :disabled="submitting || loadingTicketId !== null" @click="openTicket(request)">
+                {{ loadingTicketId === request.id ? '불러오는 중…' : '티켓 보기' }}
               </button>
               <button v-else type="button" :disabled="submitting || transferLoading" @click="openTransfer(request)">
                 양도 정보 보기
               </button>
               <button v-if="request.status === 'TRANSFERRED'" type="button"
-                      :disabled="submitting || transferLoading || downloadingTicketId !== null"
+                      :disabled="submitting || transferLoading || loadingTicketId !== null"
                       @click="confirmReceipt(request)">
                 {{ confirmingReceiptId === request.id ? '확인 중…' : '인수 확인' }}
+              </button>
+            </div>
+            <div v-else-if="sent && request.status === 'CANCEL_REQUESTED'" class="received-actions">
+              <button type="button" class="received-reject" :disabled="submitting" @click="requestCancellation(request)">
+                {{ cancellingRequestId === request.id ? '결제 취소 확인 중…' : '결제 취소 다시 시도' }}
+              </button>
+            </div>
+            <div v-else-if="canRequestCancellation(request)" class="received-actions">
+              <button type="button" class="received-reject" :disabled="submitting" @click="requestCancellation(request)">
+                {{ cancellingRequestId === request.id ? '접수 중…' : '취소 요청' }}
               </button>
             </div>
             <div v-else-if="!sent && request.status === 'PAID'" class="received-actions">
               <button type="button" :disabled="submitting || transferLoading" @click="openTransfer(request)">
                 양도 정보 등록
               </button>
+            </div>
+            <div v-if="ticketPreview?.requestId === request.id" class="transfer-panel">
+              <strong>전자티켓</strong>
+              <img class="ticket-image" :src="ticketPreview.url" :alt="`${group.productTitle} 전자티켓`"
+                   @error="showTicketError">
+              <div class="received-actions">
+                <button type="button" class="received-reject" @click="closeTicket">닫기</button>
+              </div>
             </div>
             <div v-if="transferRequestId === request.id" class="transfer-panel">
               <form v-if="!sent" class="transfer-form" @submit.prevent="registerTransfer(request)">
@@ -466,6 +578,7 @@ onUnmounted(() => lifetime.abort());
 .buyer-label, .received-buyer time, .received-price { color: #526071; font-size: 12px; }
 .received-summary { justify-items: end; }
 .received-price strong { color: #19283a; }
+.received-deadline { color: #526071; font-size: 12px; text-align: right; }
 .received-status {
   padding: 3px 8px;
   border-radius: 999px;
@@ -486,6 +599,7 @@ onUnmounted(() => lifetime.abort());
   border-radius: 10px;
   background: #faf5f0;
 }
+.ticket-image { display: block; max-width: 100%; height: auto; margin-inline: auto; }
 .transfer-form { display: grid; gap: 10px; }
 .transfer-form label { font-weight: 700; }
 .transfer-form textarea {

@@ -6,11 +6,12 @@ import org.apache.ibatis.annotations.Param;
 @Mapper
 public interface ElectronicTicketMapper {
 
-    void insert(@Param("productId") long productId, @Param("pdf") byte[] pdf);
+    void insert(@Param("productId") long productId, @Param("contents") byte[] contents,
+                @Param("mediaType") String mediaType);
 
     boolean existsForProduct(@Param("productId") long productId);
 
     TicketFile findApprovedBuyerTicket(@Param("requestId") long requestId, @Param("loginId") String loginId);
 
-    record TicketFile(byte[] pdf) {}
+    record TicketFile(byte[] contents, String mediaType) {}
 }

@@ -14,7 +14,9 @@
                    AND pp.payment_key IS NOT NULL AND pr.status IN ('TRANSFERRED', 'COMPLETED'))
                    AS electronic_ticket_available,
                pr.price_snapshot,
-               pr.status,
+               CASE WHEN pr.status = 'PAID' AND pr.cancellation_requested_at IS NOT NULL
+                    THEN 'CANCEL_REQUESTED' ELSE pr.status END AS status,
+               pr.transfer_due_at AS transfer_due_at_utc,
                pr.created_at AS created_at_utc
         FROM purchase_requests pr
         JOIN products p ON p.id = pr.product_id
@@ -32,7 +34,9 @@
                p.status AS product_status,
                buyer.nickname AS buyer_nickname,
                pr.price_snapshot,
-               pr.status,
+               CASE WHEN pr.status = 'PAID' AND pr.cancellation_requested_at IS NOT NULL
+                    THEN 'CANCEL_REQUESTED' ELSE pr.status END AS status,
+               pr.transfer_due_at AS transfer_due_at_utc,
                pr.created_at AS created_at_utc
         FROM purchase_requests pr
         JOIN products p ON p.id = pr.product_id
@@ -57,6 +61,13 @@
         WHERE id = #{requestId} AND seller_id = #{sellerId}
         FOR UPDATE
     </select>
+
+    <update id="releaseCanceledReservation">
+        UPDATE products
+        SET status = CASE WHEN sale_ends_at &gt; UTC_TIMESTAMP(6) THEN 'ON_SALE' ELSE 'EXPIRED' END,
+            version = version + 1
+        WHERE id = #{productId} AND status = 'RESERVED'
+    </update>
 
     <update id="reserveProduct">
         UPDATE products
@@ -91,7 +102,11 @@
 
     <update id="markPaid">
         UPDATE purchase_requests
-        SET status = 'PAID', updated_at = UTC_TIMESTAMP(6)
+        SET status = 'PAID', updated_at = UTC_TIMESTAMP(6),
+            transfer_due_at = CASE WHEN #{manualDelivery} THEN LEAST(
+                TIMESTAMPADD(HOUR, 24, UTC_TIMESTAMP(6)),
+                (SELECT usage_start_at FROM products WHERE products.id = purchase_requests.product_id)
+            ) ELSE NULL END
         WHERE id = #{requestId} AND buyer_id = #{buyerId} AND status = 'ACCEPTED'
     </update>
 

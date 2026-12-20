@@ -25,6 +25,7 @@ public class PurchasePaymentService {
     private final TossCardPaymentClient toss;
     private final ElectronicTicketMapper electronicTickets;
     private final PurchaseTransferMapper transfers;
+    private final PurchaseNotifications notifications;
 
     @Transactional
     public Checkout prepare(long requestId, String loginId) {
@@ -66,14 +67,52 @@ public class PurchasePaymentService {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "결제사 승인 결과가 주문과 일치하지 않습니다.");
         }
 
-        if (requests.markPaid(requestId, buyerId) != 1) {
+        boolean electronicDelivery = electronicTickets.existsForProduct(product.getId());
+        if (requests.markPaid(requestId, buyerId, !electronicDelivery) != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "결제 결과를 저장할 수 없습니다.");
         }
         payments.saveApproval(requestId, approval.paymentKey());
-        if (electronicTickets.existsForProduct(product.getId())
-                && transfers.markTransferred(requestId, product.getSellerId()) != 1) {
-            throw new IllegalStateException("전자티켓 양도 상태를 저장할 수 없습니다.");
+        if (electronicDelivery) {
+            if (transfers.markTransferred(requestId, product.getSellerId()) != 1) {
+                throw new IllegalStateException("전자티켓 양도 상태를 저장할 수 없습니다.");
+            }
+            notifications.store(buyerId, product.getId(), requestId, PurchaseNotifications.Kind.PURCHASE_TICKET_READY);
+        } else {
+            notifications.store(product.getSellerId(), product.getId(), requestId, PurchaseNotifications.Kind.PURCHASE_PAID);
         }
+    }
+
+    @Transactional
+    public void cancel(long requestId, String loginId) {
+        long buyerId = requireActiveBuyer(loginId);
+        // 승인과 인수 확인과 같은 순서로 상품 행을 먼저 잠근다.
+        lockProduct(requestId, buyerId);
+        var target = transfers.lockBuyerCancellationTarget(requestId, buyerId);
+        if (target == null || !target.cancellationRequested()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "취소 접수된 거래만 결제를 취소할 수 있습니다.");
+        }
+        if ("CANCELED".equals(target.status())) {
+            return;
+        }
+        if (!"PAID".equals(target.status())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "현재 거래 상태에서는 결제를 취소할 수 없습니다.");
+        }
+        PaymentOrder order = payments.lockApprovedOrder(requestId);
+        if (order == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "승인된 결제를 찾을 수 없습니다.");
+        }
+
+        var result = toss.cancel(order.getPaymentKey(), order.getOrderId());
+        if (result == null || !"CANCELED".equals(result.status()) || !"KRW".equals(result.currency())
+                || !order.getPaymentKey().equals(result.paymentKey()) || !order.getOrderId().equals(result.orderId())
+                || !Integer.valueOf(order.getAmount()).equals(result.totalAmount())
+                || !Integer.valueOf(0).equals(result.balanceAmount())) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "결제사의 전액 취소를 확인하지 못했습니다.");
+        }
+        if (transfers.markCanceled(requestId, buyerId) != 1) {
+            throw new IllegalStateException("결제 취소 결과를 저장할 수 없습니다.");
+        }
+        requests.releaseCanceledReservation(target.productId());
     }
 
     private long requireActiveBuyer(String loginId) {

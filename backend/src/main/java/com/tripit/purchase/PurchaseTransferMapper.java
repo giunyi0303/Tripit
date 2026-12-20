@@ -1,11 +1,19 @@
 package com.tripit.purchase;
 
+import java.util.List;
+
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface PurchaseTransferMapper {
-    String findSellerRequestStatus(@Param("requestId") long requestId, @Param("sellerId") long sellerId);
+    TransferRecipient findTransferRecipient(@Param("requestId") long requestId, @Param("sellerId") long sellerId);
+
+    CancellationTarget lockBuyerCancellationTarget(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
+
+    int markCanceled(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
+
+    int markCancellationRequested(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
 
     int markTransferred(@Param("requestId") long requestId, @Param("sellerId") long sellerId);
 
@@ -18,4 +26,14 @@ public interface PurchaseTransferMapper {
     int markProductSold(@Param("productId") long productId);
 
     String findBuyerTransfer(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
+
+    List<ReminderCandidate> findUpcomingTransfers();
+
+    int markReminderSent(@Param("requestId") long requestId);
+
+    record ReminderCandidate(long requestId, long productId, long sellerId) {}
+
+    record CancellationTarget(long productId, long sellerId, String status, boolean cancellationRequested) {}
+
+    record TransferRecipient(long buyerId, long productId) {}
 }

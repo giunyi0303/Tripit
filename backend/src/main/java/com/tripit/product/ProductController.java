@@ -21,6 +21,11 @@ public class ProductController {
     private static final Set<String> TYPES = Set.of("STAY", "EXPERIENCE", "TICKET");
     private static final int MAX_TICKET_BYTES = 5 * 1024 * 1024;
     private static final byte[] PDF_HEADER = "%PDF-".getBytes(StandardCharsets.US_ASCII);
+    private static final Map<String, byte[]> TICKET_SIGNATURES = Map.of(
+            MediaType.APPLICATION_PDF_VALUE, PDF_HEADER,
+            MediaType.IMAGE_JPEG_VALUE, new byte[]{(byte) 0xff, (byte) 0xd8, (byte) 0xff},
+            MediaType.IMAGE_PNG_VALUE, new byte[]{(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}
+    );
     private final ProductService productService;
 
     @GetMapping("/api/products")
@@ -77,14 +82,15 @@ public class ProductController {
         if (ticket.getSize() > MAX_TICKET_BYTES) {
             throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE, "티켓 파일은 최대 5MB까지 가능합니다.");
         }
-        byte[] pdf = ticket.getBytes();
-        if (!MediaType.APPLICATION_PDF_VALUE.equals(ticket.getContentType())
-                || pdf.length <= PDF_HEADER.length
-                || !Arrays.equals(pdf, 0, PDF_HEADER.length, PDF_HEADER, 0, PDF_HEADER.length)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "전자티켓을 PDF로 첨부해 주세요.");
+        String mediaType = ticket.getContentType();
+        byte[] signature = mediaType == null ? null : TICKET_SIGNATURES.get(mediaType);
+        byte[] contents = ticket.getBytes();
+        if (signature == null || contents.length <= signature.length
+                || !Arrays.equals(contents, 0, signature.length, signature, 0, signature.length)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "전자티켓은 PDF, JPG, PNG로 첨부해 주세요.");
         }
         try {
-            productService.createProduct(request, principal.getName(), pdf);
+            productService.createProduct(request, principal.getName(), new ElectronicTicketMapper.TicketFile(contents, mediaType));
         } catch (IllegalArgumentException exception) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage(), exception);
         }

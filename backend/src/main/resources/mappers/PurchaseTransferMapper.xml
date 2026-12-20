@@ -2,15 +2,60 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.tripit.purchase.PurchaseTransferMapper">
-    <select id="findSellerRequestStatus" resultType="string">
-        SELECT status FROM purchase_requests
+    <sql id="upcomingTransfer">
+        status = 'PAID'
+        AND transfer_reminded_at IS NULL
+        AND cancellation_requested_at IS NULL
+        AND transfer_due_at &gt; UTC_TIMESTAMP(6)
+        AND transfer_due_at &lt;= TIMESTAMPADD(HOUR, 1, UTC_TIMESTAMP(6))
+    </sql>
+
+    <select id="findUpcomingTransfers" resultType="com.tripit.purchase.PurchaseTransferMapper$ReminderCandidate">
+        SELECT id AS request_id, product_id, seller_id
+        FROM purchase_requests
+        WHERE <include refid="upcomingTransfer"/>
+        ORDER BY transfer_due_at, id
+        LIMIT 100
+    </select>
+
+    <update id="markReminderSent">
+        UPDATE purchase_requests
+        SET transfer_reminded_at = UTC_TIMESTAMP(6)
+        WHERE id = #{requestId} AND <include refid="upcomingTransfer"/>
+    </update>
+
+    <select id="findTransferRecipient" resultType="com.tripit.purchase.PurchaseTransferMapper$TransferRecipient">
+        SELECT buyer_id, product_id FROM purchase_requests
         WHERE id = #{requestId} AND seller_id = #{sellerId}
     </select>
+
+    <select id="lockBuyerCancellationTarget" resultType="com.tripit.purchase.PurchaseTransferMapper$CancellationTarget">
+        SELECT product_id, seller_id, status, (cancellation_requested_at IS NOT NULL) AS cancellation_requested
+        FROM purchase_requests
+        WHERE id = #{requestId} AND buyer_id = #{buyerId}
+        FOR UPDATE
+    </select>
+
+    <update id="markCanceled">
+        UPDATE purchase_requests
+        SET status = 'CANCELED', updated_at = UTC_TIMESTAMP(6)
+        WHERE id = #{requestId} AND buyer_id = #{buyerId} AND status = 'PAID'
+          AND cancellation_requested_at IS NOT NULL
+    </update>
+
+    <update id="markCancellationRequested">
+        UPDATE purchase_requests
+        SET cancellation_requested_at = UTC_TIMESTAMP(6), updated_at = UTC_TIMESTAMP(6)
+        WHERE id = #{requestId} AND buyer_id = #{buyerId} AND status = 'PAID'
+          AND transfer_due_at &lt;= UTC_TIMESTAMP(6)
+          AND cancellation_requested_at IS NULL
+    </update>
 
     <update id="markTransferred">
         UPDATE purchase_requests
         SET status = 'TRANSFERRED', updated_at = UTC_TIMESTAMP(6)
         WHERE id = #{requestId} AND seller_id = #{sellerId} AND status = 'PAID'
+          AND cancellation_requested_at IS NULL
     </update>
 
     <insert id="insertTransfer">

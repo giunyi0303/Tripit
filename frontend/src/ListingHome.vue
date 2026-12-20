@@ -88,7 +88,10 @@ async function loadListings(selection = view.value) {
     const params = new URLSearchParams({ page: selection.page, size: 5 });
     if (selection.type) params.set('type', selection.type);
     if (selection.query) params.set('q', selection.query);
-    const response = await fetch(`/api/products?${params}`, {signal: controller.signal});
+    const response = await fetch(`/api/products?${params}`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    });
     if (!response.ok) throw new Error('Listing request failed');
 
     const data = await response.json();

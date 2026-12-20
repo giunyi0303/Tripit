@@ -25,12 +25,19 @@ import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import javax.imageio.ImageIO;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -38,7 +45,10 @@ import org.springframework.http.MediaType;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
-@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:purchase-request;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1")
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:purchase-request;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+        "tripit.purchase.transfer-reminder-cron=-"
+})
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class PurchaseRequestApiTest {
@@ -51,6 +61,12 @@ class PurchaseRequestApiTest {
 
     @Autowired
     PurchaseRequestService purchaseRequestService;
+
+    @Autowired
+    PurchasePaymentService purchasePaymentService;
+
+    @Autowired
+    PurchaseTransferReminder transferReminder;
 
     @Autowired
     TransactionTemplate transactionTemplate;
@@ -87,7 +103,7 @@ class PurchaseRequestApiTest {
     }
 
     @Test
-    void 결제사_승인이_확인되면_결제되고_재시도해도_한_번만_승인한다() throws Exception {
+    void 결제를_재시도해도_판매자_양도_알림과_결제사_승인은_한_번만_처리한다() throws Exception {
         String orderId = 결제를_준비한다();
         var confirmation = new TossCardPaymentClient.Confirmation("payment-key", orderId, 12000);
         when(toss.confirm(confirmation)).thenReturn(
@@ -102,12 +118,270 @@ class PurchaseRequestApiTest {
         }
 
         verify(toss).confirm(confirmation);
+        var paidAt = jdbc.queryForObject("SELECT approved_at FROM purchase_payments WHERE request_id = 10",
+                LocalDateTime.class);
+        var dueAt = jdbc.queryForObject("SELECT transfer_due_at FROM purchase_requests WHERE id = 10",
+                LocalDateTime.class);
+        assertThat(dueAt).isBetween(paidAt.plusHours(24).minusSeconds(5), paidAt.plusHours(24));
+        assertThat(jdbc.queryForList("SELECT member_id FROM notifications WHERE type = 'PURCHASE_PAID'", Long.class))
+                .containsExactly(1L);
+        verify(socketHandler).sendPurchaseNotification("seller", 10L);
+        mvc.perform(get("/api/me/purchase-notifications").with(user("seller")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].type").value("PURCHASE_PAID"));
+        mvc.perform(get("/api/me/purchase-notifications").with(user("buyer")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].type").value("PURCHASE_ACCEPTED"));
         assertThat(jdbc.queryForObject("SELECT status FROM purchase_requests WHERE id = 10", String.class))
                 .isEqualTo("PAID");
         assertThat(jdbc.queryForObject("SELECT payment_key FROM purchase_payments WHERE request_id = 10", String.class))
                 .isEqualTo("payment-key");
         assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class))
                 .isEqualTo("RESERVED");
+    }
+
+    @Test
+    void 수동_양도_기한은_이용_시작을_넘지_않고_결제를_재시도해도_바뀌지_않는다() throws Exception {
+        String orderId = 결제를_준비한다();
+        LocalDateTime usageStart = LocalDateTime.now(ZoneOffset.UTC).plusHours(2).withNano(0);
+        jdbc.update("UPDATE products SET usage_start_at = ? WHERE id = 1", usageStart);
+        var confirmation = new TossCardPaymentClient.Confirmation("payment-key", orderId, 12000);
+        when(toss.confirm(confirmation)).thenReturn(
+                new TossCardPaymentClient.Approval("payment-key", orderId, 12000, "KRW", "DONE"));
+
+        String url = "/api/me/purchase-requests/10/payment";
+        mvc.perform(post(url).with(user("buyer")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(결제_본문(orderId, 12000)))
+                .andExpect(status().isNoContent());
+        String dueSql = "SELECT transfer_due_at FROM purchase_requests WHERE id = 10";
+        assertThat(jdbc.queryForObject(dueSql, LocalDateTime.class)).isEqualTo(usageStart);
+
+        jdbc.update("UPDATE products SET usage_start_at = ? WHERE id = 1", usageStart.plusHours(1));
+        mvc.perform(post(url).with(user("buyer")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(결제_본문(orderId, 12000)))
+                .andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject(dueSql, LocalDateTime.class)).isEqualTo(usageStart);
+
+        String dueAt = usageStart.atOffset(ZoneOffset.UTC)
+                .format(java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME);
+        mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
+                .andExpect(jsonPath("$[0].transferDueAt").value(dueAt));
+        mvc.perform(get("/api/me/purchase-requests/received").with(user("seller")))
+                .andExpect(jsonPath("$[0].transferDueAt").value(dueAt));
+    }
+
+    @Test
+    void 전달_기한이_임박한_거래는_반복_확인해도_판매자에게_한_번만_알린다() throws Exception {
+        요청을_저장한다(10, 2);
+        LocalDateTime due = LocalDateTime.now(ZoneOffset.UTC).plusMinutes(30);
+        jdbc.update("UPDATE purchase_requests SET status = 'PAID', transfer_due_at = ? WHERE id = 10", due);
+
+        transactionTemplate.executeWithoutResult(transaction -> {
+            transferReminder.notifySellers();
+            verifyNoInteractions(socketHandler);
+        });
+        transferReminder.notifySellers();
+
+        assertThat(jdbc.queryForList("""
+                SELECT member_id FROM notifications WHERE type = 'PURCHASE_TRANSFER_DUE'
+                """, Long.class)).containsExactly(1L);
+        verify(socketHandler).sendPurchaseNotification("seller", 10L);
+        mvc.perform(get("/api/me/purchase-notifications").with(user("seller")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].type").value("PURCHASE_TRANSFER_DUE"));
+    }
+
+    @Test
+    void 전달_기한이_없거나_범위_밖이거나_이미_양도했으면_알리지_않는다() {
+        요청을_저장한다(10, 2);
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        for (LocalDateTime due : java.util.Arrays.asList(null, now.minusMinutes(10), now.plusHours(2))) {
+            jdbc.update("UPDATE purchase_requests SET status = 'PAID', transfer_due_at = ? WHERE id = 10", due);
+            transferReminder.notifySellers();
+        }
+        jdbc.update("UPDATE purchase_requests SET status = 'TRANSFERRED', transfer_due_at = ? WHERE id = 10",
+                now.plusMinutes(30));
+        transferReminder.notifySellers();
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications", Integer.class)).isZero();
+        verifyNoInteractions(socketHandler);
+    }
+
+    @Test
+    void 기한을_넘긴_거래의_구매자만_취소를_요청하고_중복_요청은_한_번만_접수한다() throws Exception {
+        요청을_저장한다(10, 2);
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        jdbc.update("UPDATE purchase_requests SET status = 'PAID', transfer_due_at = ? WHERE id = 10", now.plusHours(1));
+        String url = "/api/me/purchase-requests/10/cancel-request";
+
+        mvc.perform(post(url).with(user("buyer")).with(csrf())).andExpect(status().isConflict());
+        jdbc.update("UPDATE purchase_requests SET transfer_due_at = ? WHERE id = 10", now.minusMinutes(10));
+        mvc.perform(post(url).with(csrf())).andExpect(status().isUnauthorized());
+        mvc.perform(post(url).with(user("seller")).with(csrf())).andExpect(status().isNotFound());
+        mvc.perform(post(url).with(user("buyer")).with(csrf())).andExpect(status().isNoContent());
+        String timestamp = "SELECT cancellation_requested_at FROM purchase_requests WHERE id = 10";
+        LocalDateTime firstRequest = jdbc.queryForObject(timestamp, LocalDateTime.class);
+        assertThat(firstRequest).isNotNull();
+
+        mvc.perform(post(url).with(user("buyer")).with(csrf())).andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject(timestamp, LocalDateTime.class)).isEqualTo(firstRequest);
+        mvc.perform(post("/api/me/purchase-requests/10/transfer").with(user("seller")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"transferDetails\":\"양도 안내\"}"))
+                .andExpect(status().isConflict());
+        assertThat(jdbc.queryForList("SELECT CONCAT(member_id, ':', type) FROM notifications", String.class))
+                .containsExactly("1:PURCHASE_CANCEL_REQUESTED");
+        verify(socketHandler).sendPurchaseNotification("seller", 10L);
+        mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
+                .andExpect(jsonPath("$[0].status").value("CANCEL_REQUESTED"));
+        mvc.perform(get("/api/me/purchase-requests/received").with(user("seller")))
+                .andExpect(jsonPath("$[0].status").value("CANCEL_REQUESTED"));
+    }
+
+    @Test
+    void 취소_요청과_양도_등록이_동시에_들어오면_한_쪽만_성공한다() throws Exception {
+        요청을_저장한다(10, 2);
+        jdbc.update("UPDATE purchase_requests SET status = 'PAID', transfer_due_at = ? WHERE id = 10",
+                LocalDateTime.now(ZoneOffset.UTC).minusMinutes(10));
+        CyclicBarrier start = new CyclicBarrier(2);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        String url = "/api/me/purchase-requests/10";
+        try {
+            Future<Integer> cancel = executor.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return mvc.perform(post(url + "/cancel-request").with(user("buyer")).with(csrf()))
+                        .andReturn().getResponse().getStatus();
+            });
+            Future<Integer> transfer = executor.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return mvc.perform(post(url + "/transfer").with(user("seller")).with(csrf())
+                                .contentType(MediaType.APPLICATION_JSON).content("{\"transferDetails\":\"양도 안내\"}"))
+                        .andReturn().getResponse().getStatus();
+            });
+            int cancelStatus = cancel.get(10, TimeUnit.SECONDS);
+            assertThat(new int[]{cancelStatus, transfer.get(10, TimeUnit.SECONDS)}).containsExactlyInAnyOrder(204, 409);
+            boolean canceledFirst = cancelStatus == 204;
+            assertThat(jdbc.queryForObject("SELECT cancellation_requested_at IS NOT NULL FROM purchase_requests WHERE id = 10",
+                    Boolean.class)).isEqualTo(canceledFirst);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM purchase_transfers WHERE request_id = 10", Integer.class))
+                    .isEqualTo(canceledFirst ? 0 : 1);
+            assertThat(jdbc.queryForList("SELECT type FROM notifications", String.class))
+                    .containsExactly(canceledFirst ? "PURCHASE_CANCEL_REQUESTED" : "PURCHASE_TRANSFERRED");
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void 전액_취소하면_마감_전_상품을_다시_판매하고_재시도해도_한_번만_변경한다() throws Exception {
+        String orderId = 취소_대기_결제를_저장한다();
+        when(toss.cancel("cancel-test-key", orderId)).thenReturn(
+                new TossCardPaymentClient.Cancellation("cancel-test-key", orderId, 12000, 0, "KRW", "CANCELED"));
+        String url = "/api/me/purchase-requests/10/payment/cancel";
+        mvc.perform(post(url).with(user("seller")).with(csrf())).andExpect(status().isNotFound());
+
+        CyclicBarrier start = new CyclicBarrier(2);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Callable<Integer> cancel = () -> {
+                start.await(5, TimeUnit.SECONDS);
+                return mvc.perform(post(url).with(user("buyer")).with(csrf())).andReturn().getResponse().getStatus();
+            };
+            Future<Integer> first = executor.submit(cancel);
+            Future<Integer> second = executor.submit(cancel);
+            assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo(204);
+            assertThat(second.get(10, TimeUnit.SECONDS)).isEqualTo(204);
+        } finally {
+            executor.shutdownNow();
+        }
+        mvc.perform(post(url).with(user("buyer")).with(csrf())).andExpect(status().isNoContent());
+        verify(toss).cancel("cancel-test-key", orderId);
+        assertThat(jdbc.queryForObject("SELECT version FROM products WHERE id = 1", Integer.class)).isEqualTo(1);
+        mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
+                .andExpect(jsonPath("$[0].status").value("CANCELED"))
+                .andExpect(jsonPath("$[0].productStatus").value("ON_SALE"));
+        mvc.perform(get("/api/products/1")).andExpect(status().isOk());
+    }
+
+    @Test
+    void 전액_취소가_확인됐을_때_판매_기한이_지났으면_상품을_판매_마감한다() throws Exception {
+        String orderId = 취소_대기_결제를_저장한다();
+        jdbc.update("UPDATE products SET sale_ends_at = ? WHERE id = 1",
+                LocalDateTime.now(ZoneOffset.UTC).minusMinutes(1));
+        when(toss.cancel("cancel-test-key", orderId)).thenReturn(
+                new TossCardPaymentClient.Cancellation("cancel-test-key", orderId, 12000, 0, "KRW", "CANCELED"));
+
+        mvc.perform(post("/api/me/purchase-requests/10/payment/cancel").with(user("buyer")).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/me/purchase-requests/received").with(user("seller")))
+                .andExpect(jsonPath("$[0].status").value("CANCELED"))
+                .andExpect(jsonPath("$[0].productStatus").value("EXPIRED"));
+        mvc.perform(get("/api/products/1")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void 취소_응답이_없거나_부분_취소이거나_주문이_다르면_취소_처리_중을_유지한다() throws Exception {
+        String orderId = 취소_대기_결제를_저장한다();
+        when(toss.cancel("cancel-test-key", orderId)).thenReturn(null,
+                new TossCardPaymentClient.Cancellation("cancel-test-key", orderId, 12000, 1000, "KRW",
+                        "PARTIAL_CANCELED"),
+                new TossCardPaymentClient.Cancellation("cancel-test-key", "other-order", 12000, 0, "KRW",
+                        "CANCELED"),
+                new TossCardPaymentClient.Cancellation("cancel-test-key", orderId, 12000, 0, "KRW", "CANCELED"));
+
+        String url = "/api/me/purchase-requests/10/payment/cancel";
+        for (int attempt = 0; attempt < 3; attempt++) {
+            mvc.perform(post(url).with(user("buyer")).with(csrf())).andExpect(status().isBadGateway());
+            mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
+                    .andExpect(jsonPath("$[0].status").value("CANCEL_REQUESTED"))
+                    .andExpect(jsonPath("$[0].productStatus").value("RESERVED"));
+        }
+        mvc.perform(post(url).with(user("buyer")).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
+                .andExpect(jsonPath("$[0].status").value("CANCELED"));
+    }
+
+    @Test
+    void 취소를_접수하지_않으면_토스에_결제_취소를_보내지_않는다() throws Exception {
+        취소_대기_결제를_저장한다();
+        jdbc.update("UPDATE purchase_requests SET cancellation_requested_at = NULL WHERE id = 10");
+        mvc.perform(post("/api/me/purchase-requests/10/payment/cancel").with(user("buyer")).with(csrf()))
+                .andExpect(status().isConflict());
+        verifyNoInteractions(toss);
+    }
+
+    private String 취소_대기_결제를_저장한다() {
+        요청을_저장한다(10, 2);
+        jdbc.update("UPDATE products SET status = 'RESERVED' WHERE id = 1");
+        jdbc.update("""
+                UPDATE purchase_requests SET status = 'PAID', cancellation_requested_at = CURRENT_TIMESTAMP
+                WHERE id = 10
+                """);
+        String orderId = "cancel-test-order";
+        jdbc.update("""
+                INSERT INTO purchase_payments (request_id, order_id, amount, payment_key, approved_at)
+                VALUES (10, ?, 12000, 'cancel-test-key', CURRENT_TIMESTAMP)
+                """, orderId);
+        return orderId;
+    }
+
+    @Test
+    void 결제_트랜잭션이_롤백되면_판매자_알림을_저장하거나_전송하지_않는다() throws Exception {
+        String orderId = 결제를_준비한다();
+        var confirmation = new TossCardPaymentClient.Confirmation("payment-key", orderId, 12000);
+        when(toss.confirm(confirmation)).thenReturn(
+                new TossCardPaymentClient.Approval("payment-key", orderId, 12000, "KRW", "DONE"));
+
+        transactionTemplate.executeWithoutResult(transaction -> {
+            purchasePaymentService.confirm(10, "buyer", confirmation);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE type = 'PURCHASE_PAID'",
+                    Integer.class)).isEqualTo(1);
+            verify(socketHandler, org.mockito.Mockito.never()).sendPurchaseNotification("seller", 10L);
+            transaction.setRollbackOnly();
+        });
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE type = 'PURCHASE_PAID'",
+                Integer.class)).isZero();
+        verify(socketHandler, org.mockito.Mockito.never()).sendPurchaseNotification("seller", 10L);
     }
 
     @Test
@@ -165,6 +439,12 @@ class PurchaseRequestApiTest {
                 .andExpect(status().isConflict());
         mvc.perform(get(url).with(user("buyer")))
                 .andExpect(jsonPath("$.transferDetails").value("예약번호 ABC123"));
+        assertThat(jdbc.queryForList("SELECT member_id FROM notifications WHERE type = 'PURCHASE_TRANSFERRED'", Long.class))
+                .containsExactly(2L);
+        verify(socketHandler).sendPurchaseNotification("buyer", 10L);
+        mvc.perform(get("/api/me/purchase-notifications").with(user("buyer")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].type").value("PURCHASE_TRANSFERRED"));
     }
 
     @Test
@@ -188,17 +468,20 @@ class PurchaseRequestApiTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM purchase_transfers", Integer.class)).isZero();
     }
 
-    @Test
-    void 등록한_전자티켓은_결제_승인_후_해당_구매자만_다운로드한다() throws Exception {
-        byte[] pdf = "%PDF-1.7\nTest ticket".getBytes(StandardCharsets.US_ASCII);
+    @ParameterizedTest
+    @CsvSource({"application/pdf, pdf", "image/jpeg, jpg", "image/png, png"})
+    void 등록한_전자티켓은_결제_승인_후_해당_구매자만_원본을_다운로드한다(String mediaType, String extension)
+            throws Exception {
+        byte[] ticket = 예제_전자티켓(extension);
         mvc.perform(multipart("/api/products").file(전자티켓_상품())
-                        .file(new MockMultipartFile("ticket", "original.pdf", "application/pdf", pdf))
+                        .file(new MockMultipartFile("ticket", "original." + extension, mediaType, ticket))
                         .with(user("seller")).with(csrf()))
                 .andExpect(status().isCreated());
         long productId = jdbc.queryForObject("SELECT id FROM products WHERE title = 'Electronic ticket'", Long.class);
         mvc.perform(get("/api/products/" + productId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.pdf").doesNotExist());
+                .andExpect(jsonPath("$.pdf").doesNotExist())
+                .andExpect(jsonPath("$.deliveryMethod").value("ELECTRONIC_AUTO"));
         jdbc.update("""
                 INSERT INTO purchase_requests
                     (id, product_id, buyer_id, seller_id, price_snapshot, status, created_at, updated_at)
@@ -220,18 +503,37 @@ class PurchaseRequestApiTest {
         mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
                 .andExpect(jsonPath("$[0].status").value("TRANSFERRED"))
                 .andExpect(jsonPath("$[0].electronicTicketAvailable").value(true));
+        assertThat(jdbc.queryForObject("SELECT transfer_due_at FROM purchase_requests WHERE id = 10",
+                LocalDateTime.class)).isNull();
         mvc.perform(get(url + "/ticket").with(user("buyer")))
                 .andExpect(status().isOk())
-                .andExpect(content().contentType(MediaType.APPLICATION_PDF))
-                .andExpect(content().bytes(pdf));
+                .andExpect(content().contentType(mediaType))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Content-Disposition", "attachment; filename=\"ticket." + extension + "\""))
+                .andExpect(content().bytes(ticket));
         mvc.perform(get(url + "/ticket").with(user("seller"))).andExpect(status().isNotFound());
         mvc.perform(get(url + "/ticket")).andExpect(status().isUnauthorized());
+        assertThat(jdbc.queryForList("""
+                SELECT CONCAT(member_id, ':', type) FROM notifications
+                WHERE type IN ('PURCHASE_PAID', 'PURCHASE_TICKET_READY')
+                """, String.class)).containsExactly("2:PURCHASE_TICKET_READY");
+        verify(socketHandler, org.mockito.Mockito.times(2)).sendPurchaseNotification("buyer", 10L);
     }
 
-    @Test
-    void PDF가_아닌_파일을_첨부하면_상품도_등록되지_않는다() throws Exception {
+    private byte[] 예제_전자티켓(String extension) throws java.io.IOException {
+        if ("pdf".equals(extension)) {
+            return "%PDF-1.7\nTest ticket".getBytes(StandardCharsets.US_ASCII);
+        }
+        var output = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB), extension, output);
+        return output.toByteArray();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"application/pdf, pdf", "image/jpeg, jpg", "image/png, png", "image/svg+xml, svg"})
+    void 허용되지_않거나_형식과_다른_파일은_등록할_수_없다(String mediaType, String extension) throws Exception {
         mvc.perform(multipart("/api/products").file(전자티켓_상품())
-                        .file(new MockMultipartFile("ticket", "fake.pdf", "application/pdf", new byte[]{1, 2, 3}))
+                        .file(new MockMultipartFile("ticket", "fake." + extension, mediaType, new byte[]{1, 2, 3}))
                         .with(user("seller")).with(csrf()))
                 .andExpect(status().isBadRequest());
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM products WHERE title = 'Electronic ticket'", Integer.class))
@@ -287,9 +589,39 @@ class PurchaseRequestApiTest {
                 .isEqualTo("ON_SALE");
     }
 
+    @Test
+    void 전자티켓_자동_전달을_선택했는데_파일이_없으면_등록을_거절한다() throws Exception {
+        mvc.perform(post("/api/products").with(user("seller")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(new String(전자티켓_상품().getBytes(), StandardCharsets.UTF_8)))
+                .andExpect(status().isBadRequest());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM products WHERE title = 'Electronic ticket'", Integer.class))
+                .isZero();
+    }
+
+    @Test
+    void 수동_전달_방식은_구분해서_저장하고_기존_매물도_조회한다() throws Exception {
+        for (String method : new String[]{"INSTRUCTIONS", "PHYSICAL"}) {
+            String json = new String(전자티켓_상품().getBytes(), StandardCharsets.UTF_8).replace("ELECTRONIC_AUTO", method)
+                    .replace("Electronic ticket", method);
+            mvc.perform(post("/api/products").with(user("seller")).with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON).content(json))
+                    .andExpect(status().isCreated());
+            long id = jdbc.queryForObject("SELECT id FROM products WHERE title = ?", Long.class, method);
+            mvc.perform(get("/api/products/" + id))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.deliveryMethod").value(method));
+        }
+        mvc.perform(get("/api/products/1")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.deliveryMethod").value("MANUAL"));
+        jdbc.update("INSERT INTO electronic_tickets (product_id, contents) VALUES (1, ?)", new byte[]{1});
+        mvc.perform(get("/api/products/1")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.deliveryMethod").value("ELECTRONIC_AUTO"));
+    }
+
     private MockMultipartFile 전자티켓_상품() {
         return new MockMultipartFile("product", "", "application/json", """
-                {"title":"Electronic ticket","type":"TICKET","price":12000,"capacity":2,
+                {"title":"Electronic ticket","type":"TICKET","deliveryMethod":"ELECTRONIC_AUTO","price":12000,"capacity":2,
                  "usageStartAt":"2099-02-01T00:00:00Z","usageEndAt":"2099-02-02T00:00:00Z",
                  "saleEndsAt":"2099-01-01T00:00:00Z"}
                 """.getBytes(StandardCharsets.UTF_8));

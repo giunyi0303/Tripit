@@ -41,16 +41,25 @@
         SELECT COUNT(*) FROM products
         <include refid="availableConditions"/>
     </select>
+    <sql id="deliveryMethod">
+        CASE
+            WHEN p.delivery_method = 'PDF_AUTO' THEN 'ELECTRONIC_AUTO'
+            WHEN p.delivery_method IS NOT NULL THEN p.delivery_method
+            WHEN EXISTS (SELECT 1 FROM electronic_tickets et WHERE et.product_id = p.id) THEN 'ELECTRONIC_AUTO'
+            ELSE 'MANUAL'
+        END
+    </sql>
+
     <insert id="insertProduct" useGeneratedKeys="true" keyProperty="generated.id" keyColumn="id">
         INSERT INTO products (
-        title, type, price, original_price,
+        title, type, price, original_price, delivery_method,
         capacity, usage_start_at, usage_end_at, sale_ends_at,
         status, created_at, seller_id,
         region, region_name, latitude, longitude
         )
         VALUES (
         #{request.title}, #{request.type},
-        #{request.price}, #{request.originalPrice,jdbcType=INTEGER},
+        #{request.price}, #{request.originalPrice,jdbcType=INTEGER}, #{request.deliveryMethod},
         #{request.capacity}, #{usageStartUtc}, #{usageEndUtc}, #{saleEndsUtc},
         'ON_SALE', UTC_TIMESTAMP(6), #{sellerId},
         #{request.region,jdbcType=VARCHAR}, #{request.regionName,jdbcType=VARCHAR},
@@ -87,6 +96,7 @@
     <select id="findDetailByIdAndSellerId"
             resultType="com.tripit.product.MyProductDetailResponse">
         SELECT id, title, type, price, original_price, capacity,
+        <include refid="deliveryMethod"/> AS delivery_method,
         DATE_FORMAT(usage_start_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS usage_start_at,
         DATE_FORMAT(usage_end_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS usage_end_at,
         DATE_FORMAT(sale_ends_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS sale_ends_at,
@@ -95,7 +105,7 @@
         THEN 'EXPIRED'
         ELSE status
         END AS status
-        FROM products
+        FROM products p
         WHERE id = #{productId}
         AND seller_id = #{sellerId}
     </select>
@@ -119,6 +129,7 @@
         SELECT p.id,
         p.title,
         p.type,
+        <include refid="deliveryMethod"/> AS delivery_method,
         p.price,
         p.original_price,
         p.capacity,

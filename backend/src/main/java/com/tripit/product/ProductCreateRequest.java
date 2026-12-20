@@ -9,6 +9,7 @@ import lombok.Setter;
 @Setter
 public class ProductCreateRequest {
 
+    private DeliveryMethod deliveryMethod;
     private String title;               // 양도글 제목
     private String type;                // 상품 유형 코드 (STAY, EXPERIENCE, TICKET)
     private Integer price;              // 양도 판매가 (원)

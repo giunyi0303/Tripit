@@ -40,12 +40,14 @@ public class PurchaseRequestController {
         if (ticket == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "전자티켓을 찾을 수 없습니다.");
         }
+        MediaType mediaType = MediaType.parseMediaType(ticket.mediaType());
+        String extension = MediaType.IMAGE_JPEG.equals(mediaType) ? "jpg" : mediaType.getSubtype();
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .contentType(MediaType.APPLICATION_PDF)
+                .contentType(mediaType)
                 .header(HttpHeaders.CONTENT_DISPOSITION,
-                        ContentDisposition.attachment().filename("ticket.pdf").build().toString())
-                .body(ticket.pdf());
+                        ContentDisposition.attachment().filename("ticket." + extension).build().toString())
+                .body(ticket.contents());
     }
 
     @GetMapping("/api/me/purchase-requests/sent")
@@ -84,6 +86,12 @@ public class PurchaseRequestController {
                 new TossCardPaymentClient.Confirmation(request.paymentKey(), request.orderId(), request.amount()));
     }
 
+    @PostMapping("/api/me/purchase-requests/{requestId}/payment/cancel")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cancelPayment(@PathVariable("requestId") long requestId, Principal principal) {
+        paymentService.cancel(requestId, principal.getName());
+    }
+
     @PostMapping("/api/me/purchase-requests/{requestId}/transfer")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void registerTransfer(@PathVariable("requestId") long requestId, Principal principal,
@@ -101,6 +109,12 @@ public class PurchaseRequestController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void confirmReceipt(@PathVariable("requestId") long requestId, Principal principal) {
         transferService.confirmReceipt(requestId, principal.getName());
+    }
+
+    @PostMapping("/api/me/purchase-requests/{requestId}/cancel-request")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void requestCancellation(@PathVariable("requestId") long requestId, Principal principal) {
+        transferService.requestCancellation(requestId, principal.getName());
     }
 
     public record TransferDetails(@NotBlank @Size(max = 1000) String transferDetails) {}

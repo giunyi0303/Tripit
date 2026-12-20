@@ -8,6 +8,8 @@ import org.apache.ibatis.annotations.Param;
 @Mapper
 public interface PurchasePaymentMapper {
 
+    PaymentOrder lockApprovedOrder(@Param("requestId") long requestId);
+
     PaymentOrder lockOrder(@Param("requestId") long requestId);
 
     void insertOrder(@Param("requestId") long requestId, @Param("orderId") String orderId,
