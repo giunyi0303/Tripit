@@ -296,7 +296,7 @@ public class CourseEditService {
     }
 
     /** 받침이 없거나 ㄹ 받침이면 "로", 아니면 "으로". 숫자로 끝나면 읽는 소리로 본다 ("2인" → 으로) */
-    public static String ro(String word) {
+    static String ro(String word) {
         char last = word.charAt(word.length() - 1);
         if (Character.isDigit(last)) {
             // 삼, 육, 영만 받침이 ㄹ이 아니다

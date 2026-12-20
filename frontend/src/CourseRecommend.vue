@@ -666,7 +666,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <main class="market-container market-page">
+  <main class="market-container market-page course-page">
     <CourseMenu current="recommend" :signed-in-as="canSave ? signedInAs : ''" :compact="Boolean(result) || searching" />
 
     <div class="market-split course-split">

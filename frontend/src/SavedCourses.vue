@@ -181,7 +181,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <main class="market-container market-page">
+  <main class="market-container market-page course-page">
     <CourseMenu current="saved" :signed-in-as="signedInAs" />
 
     <p v-if="checkingSession" role="status">로그인 상태를 확인 중이에요.</p>
@@ -219,10 +219,9 @@ onUnmounted(() => {
               <li v-if="course.endedItemCount" class="course-saved-ended">판매 끝난 매물 {{ course.endedItemCount }}개</li>
             </ul>
           </div>
-          <div class="market-price course-saved-price">
-            <span v-if="discountOf(course)" class="course-saved-discount">{{ discountOf(course) }}%</span>
+          <div class="course-total course-saved-price">
             <strong>{{ won.format(course.totalPrice) }}원</strong>
-            <del v-if="discountOf(course)">{{ won.format(course.originalTotal) }}원</del>
+            <span v-if="discountOf(course)"><b>{{ discountOf(course) }}% 할인</b><del>{{ won.format(course.originalTotal) }}원</del></span>
           </div>
         </header>
         <p v-if="course.changedItemCount > course.endedItemCount" class="course-notice">저장한 뒤 가격이나 내용이 바뀐 매물이 {{ course.changedItemCount - course.endedItemCount }}개 있어요.</p>

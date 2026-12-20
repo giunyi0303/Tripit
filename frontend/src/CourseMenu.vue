@@ -25,7 +25,7 @@ watch(() => props.signedInAs, loadUnread, { immediate: true });
   <section class="market-hero course-hero" :class="{ 'course-hero-compact': compact }" :style="{ '--banner': `url(${banner})` }">
     <p class="market-eyebrow">AI 코스 추천</p>
     <h1>양도 매물로 떠나는 알뜰한 여행</h1>
-    <p v-if="!compact">조건을 고르거나 말로 적으면 판매 중인 매물로 일정을 짜 드려요. 아무것도 고르지 않아도 괜찮아요.</p>
+    <p v-if="!compact">조건만 고르면 일정을 짜 드려요.</p>
   </section>
   <nav class="account-tabs" aria-label="코스 메뉴">
     <a href="#/courses" :aria-current="current === 'recommend' ? 'page' : undefined">코스 추천</a>
