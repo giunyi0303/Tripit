@@ -68,10 +68,33 @@
         WHERE id = #{requestId} AND seller_id = #{sellerId} AND status = 'REQUESTED'
     </update>
 
+    <select id="findBuyerProductId" resultType="long">
+        SELECT product_id FROM purchase_requests WHERE id = #{requestId} AND buyer_id = #{buyerId}
+    </select>
+
+    <select id="lockPayableBuyerRequest" resultType="boolean">
+        SELECT TRUE FROM purchase_requests
+        WHERE id = #{requestId} AND buyer_id = #{buyerId} AND status = 'ACCEPTED'
+          AND (reservation_expires_at IS NULL OR reservation_expires_at &gt; UTC_TIMESTAMP(6))
+        FOR UPDATE
+    </select>
+
+    <select id="findBuyerRequest" resultType="com.tripit.purchase.PurchaseRequestResponse">
+        SELECT id, product_id, price_snapshot, status FROM purchase_requests
+        WHERE id = #{requestId} AND buyer_id = #{buyerId}
+    </select>
+
+    <update id="markPaid">
+        UPDATE purchase_requests
+        SET status = 'PAID', updated_at = UTC_TIMESTAMP(6)
+        WHERE id = #{requestId} AND buyer_id = #{buyerId} AND status = 'ACCEPTED'
+    </update>
+
     <select id="lockProduct"
             resultType="com.tripit.purchase.PurchaseRequestMapper$ProductForPurchase">
         SELECT seller_id,
                price,
+               status,
                (status = 'ON_SALE' AND sale_ends_at &gt; UTC_TIMESTAMP(6)) AS available
         FROM products
         WHERE id = #{productId}

@@ -1,12 +1,14 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { sessionPost } from './security.js';
+import { openCardPayment } from './tossPayment.js';
 
 const props = defineProps({ sent: Boolean });
 const requests = ref([]);
 const status = ref('loading');
-const deciding = ref(false);
-const decisionError = ref('');
+const submitting = ref(false);
+const actionError = ref('');
+const paymentNotice = ref('');
 const lifetime = new AbortController();
 
 const productGroups = computed(() => {
@@ -65,15 +67,20 @@ async function loadRequests() {
   }
 }
 
-async function decideRequest(request, action) {
-  if (props.sent || deciding.value) return;
-  const accept = action === 'accept';
-  if (!window.confirm(`${request.buyerNickname}님의 구매 요청을 ${accept ? '수락' : '거절'}할까요?`)) return;
+async function submitRequestAction(request, action) {
+  const paying = action === 'payment';
+  if (submitting.value || props.sent !== paying) return;
+  if (request.status !== (paying ? 'ACCEPTED' : 'REQUESTED')) return;
 
-  deciding.value = true;
-  decisionError.value = '';
+  if (!paying && !window.confirm(`${request.buyerNickname}님의 구매 요청을 ${action === 'accept' ? '수락' : '거절'}할까요?`)) {
+    return;
+  }
+
+  submitting.value = true;
+  actionError.value = '';
   try {
-    const response = await sessionPost(`/api/me/purchase-requests/${request.id}/${action}`, {
+    const endpoint = `/api/me/purchase-requests/${request.id}/${action}`;
+    const response = await sessionPost(paying ? `${endpoint}/prepare` : endpoint, {
       signal: lifetime.signal,
     });
     if (lifetime.signal.aborted) return;
@@ -81,20 +88,89 @@ async function decideRequest(request, action) {
       status.value = 'login';
       return;
     }
+    if (paying && response.status === 503) {
+      actionError.value = '토스페이먼츠 API 개별 연동 테스트 키(test_ck_, test_sk_)를 확인해 주세요.';
+      return;
+    }
+    if (paying && response.ok) {
+      const checkout = await response.json();
+      if (!lifetime.signal.aborted) await openCardPayment(checkout, request);
+      return;
+    }
     if (response.status === 409) {
-      decisionError.value = '이미 처리됐거나 예약할 수 없는 요청이에요.';
+      actionError.value = paying
+        ? '현재 이 요청을 결제할 수 없어요. 거래 상태를 확인해 주세요.'
+        : '이미 처리됐거나 예약할 수 없는 요청이에요.';
     } else if (response.status !== 204) {
-      throw new Error('Purchase decision failed');
+      throw new Error('Purchase request action failed');
     }
     await loadRequests();
   } catch {
-    if (!lifetime.signal.aborted) decisionError.value = '요청을 처리하지 못했어요. 다시 시도해 주세요.';
+    if (!lifetime.signal.aborted) {
+      actionError.value = paying
+        ? '결제를 처리하지 못했어요. 다시 시도해 주세요.'
+        : '요청을 처리하지 못했어요. 다시 시도해 주세요.';
+    }
   } finally {
-    deciding.value = false;
+    submitting.value = false;
   }
 }
 
-onMounted(loadRequests);
+function clearPaymentResult() {
+  const url = new URL(window.location.href);
+  for (const key of ['paymentResult', 'requestId', 'paymentKey', 'orderId', 'amount', 'code', 'message']) {
+    url.searchParams.delete(key);
+  }
+  window.history.replaceState(null, '', url);
+}
+
+async function confirmReturnedPayment() {
+  if (!props.sent || submitting.value) return;
+  const params = new URLSearchParams(window.location.search);
+  const result = params.get('paymentResult');
+  if (!result) return;
+  if (result !== 'success') {
+    actionError.value = '결제가 완료되지 않았어요. 결제 대기 목록에서 다시 시도할 수 있어요.';
+    clearPaymentResult();
+    return;
+  }
+
+  const requestId = params.get('requestId') ?? '';
+  const paymentKey = params.get('paymentKey');
+  const orderId = params.get('orderId');
+  const amount = Number(params.get('amount'));
+  if (!/^[1-9][0-9]*$/.test(requestId) || !paymentKey || !orderId
+      || !Number.isSafeInteger(amount) || amount <= 0) {
+    actionError.value = '결제 결과를 확인할 수 없어요.';
+    clearPaymentResult();
+    return;
+  }
+
+  submitting.value = true;
+  try {
+    const response = await sessionPost(`/api/me/purchase-requests/${requestId}/payment`, {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paymentKey, orderId, amount }),
+      signal: lifetime.signal,
+    });
+    if (lifetime.signal.aborted) return;
+    if (response.status !== 204) throw new Error('Payment confirmation failed');
+
+    paymentNotice.value = '결제가 완료됐어요. 판매자의 양도를 기다려 주세요.';
+    clearPaymentResult();
+  } catch {
+    if (!lifetime.signal.aborted) {
+      actionError.value = '결제 승인을 확인하지 못했어요. 같은 페이지를 새로고침해 승인 결과를 다시 확인해 주세요.';
+    }
+  } finally {
+    submitting.value = false;
+  }
+}
+
+onMounted(async () => {
+  await confirmReturnedPayment();
+  if (!lifetime.signal.aborted) await loadRequests();
+});
 onUnmounted(() => lifetime.abort());
 </script>
 
@@ -102,9 +178,10 @@ onUnmounted(() => lifetime.abort());
   <section class="market-panel received-requests" aria-labelledby="received-requests-title">
     <div class="received-heading">
       <h2 id="received-requests-title">{{ sent ? '보낸 구매 요청' : '받은 구매 요청' }}</h2>
-      <button v-if="status === 'ready'" type="button" :disabled="deciding" @click="loadRequests">새로고침</button>
+      <button v-if="status === 'ready'" type="button" :disabled="submitting" @click="loadRequests">새로고침</button>
     </div>
-    <p v-if="decisionError" class="signup-error" role="alert">{{ decisionError }}</p>
+    <p v-if="paymentNotice" role="status">{{ paymentNotice }}</p>
+    <p v-if="actionError" class="signup-error" role="alert">{{ actionError }}</p>
     <p v-if="status === 'loading'" role="status">구매 요청을 불러오는 중이에요.</p>
     <p v-else-if="status === 'login'"><a href="#/login">로그인</a>하면 구매 요청을 볼 수 있어요.</p>
     <div v-else-if="status === 'error'" role="alert">
@@ -134,10 +211,15 @@ onUnmounted(() => lifetime.abort());
               <span class="received-price">요청가 <strong>{{ won.format(request.priceSnapshot) }}원</strong></span>
             </div>
             <div v-if="!sent && request.status === 'REQUESTED'" class="received-actions">
-              <button type="button" class="received-reject" :disabled="deciding"
-                      @click="decideRequest(request, 'reject')">거절</button>
-              <button type="button" :disabled="deciding || group.productStatus !== 'ON_SALE'"
-                      @click="decideRequest(request, 'accept')">수락</button>
+              <button type="button" class="received-reject" :disabled="submitting"
+                      @click="submitRequestAction(request, 'reject')">거절</button>
+              <button type="button" :disabled="submitting || group.productStatus !== 'ON_SALE'"
+                      @click="submitRequestAction(request, 'accept')">수락</button>
+            </div>
+            <div v-else-if="sent && request.status === 'ACCEPTED'" class="received-actions">
+              <button type="button" :disabled="submitting" @click="submitRequestAction(request, 'payment')">
+                결제하기
+              </button>
             </div>
           </li>
         </ul>

@@ -25,6 +25,14 @@ public interface PurchaseRequestMapper {
     int decideRequest(@Param("requestId") long requestId, @Param("sellerId") long sellerId,
                       @Param("status") String status);
 
+    Long findBuyerProductId(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
+
+    Boolean lockPayableBuyerRequest(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
+
+    PurchaseRequestResponse findBuyerRequest(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
+
+    int markPaid(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
+
     ProductForPurchase lockProduct(@Param("productId") long productId);
 
     PurchaseRequestResponse findExistingRequest(
@@ -44,6 +52,7 @@ public interface PurchaseRequestMapper {
     class ProductForPurchase {
         private Long sellerId;
         private int price;
+        private String status;
         private boolean available;
     }
 }

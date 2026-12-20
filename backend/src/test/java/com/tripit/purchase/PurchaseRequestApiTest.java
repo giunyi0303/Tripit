@@ -3,6 +3,7 @@ package com.tripit.purchase;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -27,7 +28,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.http.MediaType;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -51,10 +54,14 @@ class PurchaseRequestApiTest {
     @MockitoSpyBean
     NotificationWebSocketHandler socketHandler;
 
+    @MockitoBean
+    TossCardPaymentClient toss;
+
     @BeforeEach
     void setUp() {
         jdbc.execute("CREATE ALIAS IF NOT EXISTS UTC_TIMESTAMP FOR \"com.tripit.support.TestFixtures.utcTimestamp\"");
         jdbc.update("DELETE FROM notifications");
+        jdbc.update("DELETE FROM purchase_payments");
         jdbc.update("DELETE FROM purchase_requests");
         jdbc.update("DELETE FROM products");
         jdbc.update("DELETE FROM members");
@@ -70,6 +77,78 @@ class PurchaseRequestApiTest {
                         TIMESTAMP '2099-02-02 00:00:00', 2, 'ON_SALE',
                         TIMESTAMP '2099-01-01 00:00:00', CURRENT_TIMESTAMP, 1)
                 """);
+    }
+
+    @Test
+    void 결제사_승인이_확인되면_결제되고_재시도해도_한_번만_승인한다() throws Exception {
+        String orderId = 결제를_준비한다();
+        var confirmation = new TossCardPaymentClient.Confirmation("payment-key", orderId, 12000);
+        when(toss.confirm(confirmation)).thenReturn(
+                new TossCardPaymentClient.Approval("payment-key", orderId, 12000, "KRW", "DONE"));
+
+        assertThat(jdbc.queryForObject("SELECT status FROM purchase_requests WHERE id = 10", String.class))
+                .isEqualTo("ACCEPTED");
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(post("/api/me/purchase-requests/10/payment").with(user("buyer")).with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON).content(결제_본문(orderId, 12000)))
+                    .andExpect(status().isNoContent());
+        }
+
+        verify(toss).confirm(confirmation);
+        assertThat(jdbc.queryForObject("SELECT status FROM purchase_requests WHERE id = 10", String.class))
+                .isEqualTo("PAID");
+        assertThat(jdbc.queryForObject("SELECT payment_key FROM purchase_payments WHERE request_id = 10", String.class))
+                .isEqualTo("payment-key");
+        assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class))
+                .isEqualTo("RESERVED");
+    }
+
+    @Test
+    void 주문_금액이나_구매자가_다르면_결제사에_승인을_요청하지_않는다() throws Exception {
+        String orderId = 결제를_준비한다();
+        String url = "/api/me/purchase-requests/10/payment";
+        mvc.perform(post(url).with(user("buyer")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(결제_본문(orderId, 1)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(url).with(user("seller")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(결제_본문(orderId, 12000)))
+                .andExpect(status().isNotFound());
+        verify(toss, org.mockito.Mockito.never()).confirm(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void 결제사_응답이_승인되지_않으면_결제_대기를_유지한다() throws Exception {
+        String orderId = 결제를_준비한다();
+        when(toss.confirm(new TossCardPaymentClient.Confirmation("payment-key", orderId, 12000)))
+                .thenReturn(new TossCardPaymentClient.Approval("payment-key", orderId, 12000, "KRW", "ABORTED"));
+
+        mvc.perform(post("/api/me/purchase-requests/10/payment").with(user("buyer")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(결제_본문(orderId, 12000)))
+                .andExpect(status().isBadGateway());
+        assertThat(jdbc.queryForObject("SELECT status FROM purchase_requests WHERE id = 10", String.class))
+                .isEqualTo("ACCEPTED");
+        assertThat(jdbc.queryForObject("SELECT payment_key FROM purchase_payments WHERE request_id = 10", String.class))
+                .isNull();
+    }
+
+    private String 결제를_준비한다() throws Exception {
+        요청을_저장한다(10, 2);
+        mvc.perform(post("/api/me/purchase-requests/10/accept").with(user("seller")).with(csrf()))
+                .andExpect(status().isNoContent());
+        when(toss.testClientKey()).thenReturn("test_ck_example");
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(post("/api/me/purchase-requests/10/payment/prepare").with(user("buyer")).with(csrf()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.amount").value(12000));
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM purchase_payments", Integer.class)).isEqualTo(1);
+        return jdbc.queryForObject("SELECT order_id FROM purchase_payments WHERE request_id = 10", String.class);
+    }
+
+    private String 결제_본문(String orderId, int amount) {
+        return """
+                {"paymentKey":"payment-key","orderId":"%s","amount":%d}
+                """.formatted(orderId, amount);
     }
 
     @Test

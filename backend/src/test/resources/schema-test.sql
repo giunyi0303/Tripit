@@ -167,3 +167,12 @@ CREATE TABLE IF NOT EXISTS notifications (
     FOREIGN KEY (product_id) REFERENCES products(id),
     FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE SET NULL
 );
+
+CREATE TABLE IF NOT EXISTS purchase_payments (
+    request_id BIGINT NOT NULL PRIMARY KEY,
+    order_id VARCHAR(64) NOT NULL UNIQUE,
+    amount INT NOT NULL CHECK (amount > 0),
+    payment_key VARCHAR(200) NULL UNIQUE,
+    approved_at DATETIME(6) NULL,
+    FOREIGN KEY (request_id) REFERENCES purchase_requests(id)
+);

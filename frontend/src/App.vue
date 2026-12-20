@@ -249,6 +249,9 @@ async function logout() {
     loggingOut.value = false;
   }
 }
+if (new URLSearchParams(window.location.search).has('paymentResult') && !window.location.hash) {
+  window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/trades`);
+}
 const currentHash = ref(window.location.hash);
 const publicProductId = computed(() => currentHash.value.match(/^#\/products\/([1-9][0-9]*)$/)?.[1]);
 const loginProductId = computed(() => currentHash.value.match(/^#\/login\?product=([1-9][0-9]*)$/)?.[1]);

@@ -3,11 +3,17 @@ package com.tripit.purchase;
 import java.security.Principal;
 import java.util.List;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -16,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class PurchaseRequestController {
 
     private final PurchaseRequestService purchaseRequestService;
+    private final PurchasePaymentService paymentService;
 
     @GetMapping("/api/me/purchase-requests/sent")
     public List<SentPurchaseRequestResponse> getSentRequests(Principal principal) {
@@ -38,6 +45,26 @@ public class PurchaseRequestController {
     public void rejectRequest(@PathVariable("requestId") long requestId, Principal principal) {
         purchaseRequestService.decideRequest(requestId, principal.getName(), false);
     }
+
+    @PostMapping("/api/me/purchase-requests/{requestId}/payment/prepare")
+    public PurchasePaymentService.Checkout preparePayment(@PathVariable("requestId") long requestId,
+                                                          Principal principal) {
+        return paymentService.prepare(requestId, principal.getName());
+    }
+
+    @PostMapping("/api/me/purchase-requests/{requestId}/payment")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void pay(@PathVariable("requestId") long requestId, Principal principal,
+                    @Valid @RequestBody PaymentConfirmation request) {
+        paymentService.confirm(requestId, principal.getName(),
+                new TossCardPaymentClient.Confirmation(request.paymentKey(), request.orderId(), request.amount()));
+    }
+
+    public record PaymentConfirmation(
+            @NotBlank @Size(max = 200) String paymentKey,
+            @NotBlank @Size(max = 64) String orderId,
+            @Positive int amount
+    ) {}
 
     @PostMapping("/api/products/{productId}/purchase-requests")
     public PurchaseRequestResponse requestPurchase(
