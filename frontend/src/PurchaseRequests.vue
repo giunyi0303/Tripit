@@ -11,6 +11,14 @@ const status = ref('loading');
 const submitting = ref(false);
 const actionError = ref('');
 const showingHidden = ref(false);
+const statusFilter = ref('all');
+const statusFilters = [
+  { key: 'all', label: '전체' },
+  { key: 'active', label: '진행 중' },
+  { key: 'finished', label: '종료' },
+];
+const hideableStatuses = new Set(['REJECTED', 'EXPIRED', 'WITHDRAWN', 'CANCELED', 'COMPLETED']);
+const openIssueStatuses = new Set(['SUBMITTED', 'IN_REVIEW', 'RESOLVED', 'REFUND_APPROVED']);
 const paymentNotice = ref('');
 const receiptNotice = ref('');
 const cancellationNotice = ref('');
@@ -36,9 +44,20 @@ const transferLoading = ref(false);
 const transferFormId = computed(() => `transfer-details-${transferRequestId.value}`);
 const lifetime = new AbortController();
 
+function isFinished(request) {
+  return (hideableStatuses.has(request.status) || request.status === 'SOLD_TO_OTHER')
+    && !openIssueStatuses.has(request.issueStatus);
+}
+
+const visibleRequests = computed(() => {
+  if (showingHidden.value || statusFilter.value === 'all') return requests.value;
+  const showFinished = statusFilter.value === 'finished';
+  return requests.value.filter(request => isFinished(request) === showFinished);
+});
+
 const productGroups = computed(() => {
   const groups = new Map();
-  for (const request of requests.value) {
+  for (const request of visibleRequests.value) {
     if (!groups.has(request.productId)) {
       groups.set(request.productId, {
         productId: request.productId,
@@ -327,8 +346,7 @@ async function submitSellerResponse(request) {
 }
 
 function canHideRequest(request) {
-  return !showingHidden.value && ['REJECTED', 'EXPIRED', 'WITHDRAWN', 'CANCELED', 'COMPLETED'].includes(request.status)
-    && !['SUBMITTED', 'IN_REVIEW', 'RESOLVED', 'REFUND_APPROVED'].includes(request.issueStatus);
+  return !showingHidden.value && hideableStatuses.has(request.status) && isFinished(request);
 }
 
 async function changeRequestVisibility(request) {
@@ -352,6 +370,14 @@ async function changeRequestVisibility(request) {
   } finally {
     submitting.value = false;
   }
+}
+
+function selectStatusFilter(filter) {
+  if (statusFilter.value === filter) return;
+  statusFilter.value = filter;
+  closeIssueReport();
+  closeTransfer();
+  closeTicket();
 }
 
 function toggleHidden() {
@@ -644,6 +670,13 @@ onUnmounted(() => {
       </button>
       <button v-if="status === 'ready'" type="button" :disabled="submitting || transferLoading || loadingTicketId !== null" @click="loadRequests">새로고침</button>
     </div>
+    <div v-if="status === 'ready' && !showingHidden" class="request-filters" role="group" aria-label="거래 상태 필터">
+      <button v-for="filter in statusFilters" :key="filter.key" type="button"
+              :disabled="submitting || transferLoading || loadingTicketId !== null"
+              :aria-pressed="statusFilter === filter.key" @click="selectStatusFilter(filter.key)">
+        {{ filter.label }}
+      </button>
+    </div>
     <p v-if="paymentNotice" role="status">{{ paymentNotice }}</p>
     <p v-if="cancellationNotice" role="status">{{ cancellationNotice }}</p>
     <p v-if="receiptNotice" role="status">{{ receiptNotice }}</p>
@@ -657,6 +690,9 @@ onUnmounted(() => {
     </div>
     <p v-else-if="requests.length === 0">
       {{ showingHidden ? '숨긴 거래가 없어요.' : sent ? '아직 보낸 구매 요청이 없어요.' : '아직 받은 구매 요청이 없어요.' }}
+    </p>
+    <p v-else-if="visibleRequests.length === 0">
+      {{ statusFilter === 'active' ? '진행 중인 거래가 없어요.' : '종료된 거래가 없어요.' }}
     </p>
     <div v-else class="received-groups">
       <section v-for="group in productGroups" :key="group.productId"
@@ -873,6 +909,9 @@ onUnmounted(() => {
   background: #fff;
   color: #19283a;
 }
+.request-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.request-filters button { margin: 0; border: 1px solid #dfd4ca; background: #fff; color: #19283a; }
+.request-filters button[aria-pressed="true"] { border-color: #a44320; background: #f9e7da; color: #823216; }
 .received-groups { display: grid; gap: 16px; margin-top: 20px; }
 .received-group { border: 1px solid #e8ddd3; border-radius: 14px; overflow: hidden; }
 .received-group-heading { flex-wrap: wrap; padding: 15px 18px; background: #faf5f0; }
