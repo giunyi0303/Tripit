@@ -14,6 +14,10 @@ public interface ChatMessageMapper {
             @Param("memberId") long memberId
     );
 
+    Long lockDeparture(@Param("roomId") long roomId, @Param("memberId") long memberId);
+
+    void reopenRecipientRoom(@Param("roomId") long roomId, @Param("senderId") long senderId);
+
     // 지금까지 저장된 채팅을 올려준다
     int insertMessage(
             @Param("roomId") long roomId,

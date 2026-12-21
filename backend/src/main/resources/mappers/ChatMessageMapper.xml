@@ -10,8 +10,21 @@
         FROM chat_rooms
         WHERE id = #{roomId}
         AND (buyer_id = #{memberId} OR seller_id = #{memberId})
+        AND NOT EXISTS (
+            SELECT 1 FROM chat_room_departures d WHERE d.room_id = #{roomId} AND d.member_id = #{memberId}
+        )
         )
     </select>
+
+    <select id="lockDeparture" resultType="long">
+        SELECT member_id FROM chat_room_departures
+        WHERE room_id = #{roomId} AND member_id = #{memberId}
+        FOR UPDATE
+    </select>
+
+    <delete id="reopenRecipientRoom">
+        DELETE FROM chat_room_departures WHERE room_id = #{roomId} AND member_id &lt;&gt; #{senderId}
+    </delete>
 
     <insert id="insertMessage">
         INSERT INTO chat_messages (
@@ -57,6 +70,7 @@
         WHEN room.seller_id = #{senderId} THEN room.buyer_id
         END
         WHERE room.id = #{roomId}
+        AND recipient.status = 'ACTIVE'
     </select>
 
     <update id="markIncomingMessagesRead">
@@ -64,6 +78,10 @@
         SET read_at = UTC_TIMESTAMP(6)
         WHERE room_id = #{roomId}
           AND sender_id &lt;&gt; #{memberId}
+          AND id &gt; COALESCE((
+              SELECT through_message_id FROM chat_room_read_cutoffs
+              WHERE room_id = #{roomId} AND member_id = #{memberId}
+          ), 0)
           AND id &lt;= #{throughMessageId}
           AND read_at IS NULL
     </update>

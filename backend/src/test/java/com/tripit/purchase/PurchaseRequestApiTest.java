@@ -96,6 +96,8 @@ class PurchaseRequestApiTest {
     void setUp() {
         jdbc.execute("CREATE ALIAS IF NOT EXISTS UTC_TIMESTAMP FOR \"com.tripit.support.TestFixtures.utcTimestamp\"");
         jdbc.execute("CREATE ALIAS IF NOT EXISTS DATE_FORMAT FOR \"com.tripit.support.TestFixtures.utcDateFormat\"");
+        jdbc.update("DELETE FROM chat_messages");
+        jdbc.update("DELETE FROM chat_rooms");
         jdbc.update("DELETE FROM notifications");
         jdbc.update("DELETE FROM purchase_transfers");
         jdbc.update("DELETE FROM purchase_payments");
@@ -1516,6 +1518,93 @@ class PurchaseRequestApiTest {
                 .content(TestFixtures.OBJECT_MAPPER.writeValueAsString(
                         Map.of("previousStatus", previousStatus, "status", issueStatus,
                                 "decisionReason", decisionReason)));
+    }
+
+    @Test
+    void 종료_거래를_숨겨도_상대방의_목록은_유지되고_진행_중인_신고는_다시_표시된다() throws Exception {
+        요청을_저장한다(10, 2);
+        var hide = post("/api/me/purchase-requests/10/hide").with(user("seller")).with(csrf());
+        mvc.perform(hide).andExpect(status().isConflict());
+        jdbc.update("UPDATE purchase_requests SET status = 'COMPLETED' WHERE id = 10");
+        mvc.perform(hide).andExpect(status().isNoContent());
+        mvc.perform(hide).andExpect(status().isNoContent());
+
+        mvc.perform(get("/api/me/purchase-requests/received").with(user("seller")))
+                .andExpect(jsonPath("$").isEmpty());
+        mvc.perform(get("/api/me/purchase-requests/received?hidden=true").with(user("seller")))
+                .andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
+                .andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(문제_신고_요청("buyer", "OTHER", "전달된 티켓을 확인해 주세요."))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/me/purchase-requests/received").with(user("seller")))
+                .andExpect(jsonPath("$[0].issueStatus").value("SUBMITTED"));
+        mvc.perform(hide).andExpect(status().isConflict());
+    }
+
+    @Test
+    void 채팅방을_나가도_상대방은_대화를_볼_수_있고_구매자는_상품에서_다시_열_수_있다() throws Exception {
+        jdbc.update("""
+                INSERT INTO chat_rooms (id, product_id, buyer_id, seller_id, created_at)
+                VALUES (10, 1, 2, 1, CURRENT_TIMESTAMP)
+                """);
+        jdbc.update("""
+                INSERT INTO chat_messages (room_id, sender_id, body, created_at)
+                VALUES (10, 2, '티켓 문의합니다.', CURRENT_TIMESTAMP)
+                """);
+        var leave = post("/api/chat/rooms/10/leave").with(user("buyer")).with(csrf());
+        mvc.perform(leave).andExpect(status().isNoContent());
+        mvc.perform(leave).andExpect(status().isNoContent());
+        mvc.perform(get("/api/chat/rooms").with(user("buyer"))).andExpect(jsonPath("$").isEmpty());
+        mvc.perform(get("/api/chat/rooms/10/messages").with(user("buyer"))).andExpect(status().isNotFound());
+        mvc.perform(get("/api/chat/rooms").with(user("seller"))).andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(get("/api/chat/rooms/10/messages").with(user("seller")))
+                .andExpect(jsonPath("$[0].body").value("티켓 문의합니다."));
+        mvc.perform(post("/api/products/1/chat-room").with(user("buyer")).with(csrf()))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/chat/rooms").with(user("buyer"))).andExpect(jsonPath("$.length()").value(1));
+    }
+
+    @Test
+    void 상대방의_새_메시지로_나간_방이_다시_뜨고_이전_안_읽은_메시지는_세지_않는다() throws Exception {
+        jdbc.update("""
+                INSERT INTO chat_rooms (id, product_id, buyer_id, seller_id, created_at)
+                VALUES (10, 1, 2, 1, CURRENT_TIMESTAMP)
+                """);
+        jdbc.update("""
+                INSERT INTO chat_messages (room_id, sender_id, body, created_at)
+                VALUES (10, 2, '티켓 문의합니다.', CURRENT_TIMESTAMP),
+                       (10, 1, '이전에 보낸 안내입니다.', CURRENT_TIMESTAMP)
+                """);
+        long oldMessageId = jdbc.queryForObject(
+                "SELECT id FROM chat_messages WHERE room_id = 10 AND sender_id = 1", Long.class);
+        String rooms = "/api/chat/rooms";
+        String room = rooms + "/10";
+        mvc.perform(get(rooms).with(user("buyer"))).andExpect(jsonPath("$[0].unreadCount").value(1));
+        mvc.perform(post(room + "/leave").with(user("buyer")).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(rooms).with(user("buyer"))).andExpect(jsonPath("$").isEmpty());
+
+        mvc.perform(post(room + "/messages").with(user("seller")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"body":"새 양도 안내입니다."}
+                                """))
+                .andExpect(status().isCreated());
+        verify(socketHandler).sendChatMessageEvent("buyer", 10L);
+        mvc.perform(get(rooms).with(user("buyer")))
+                .andExpect(jsonPath("$[0].lastMessage").value("새 양도 안내입니다."))
+                .andExpect(jsonPath("$[0].unreadCount").value(1));
+        mvc.perform(get(room + "/messages").with(user("buyer")))
+                .andExpect(jsonPath("$[2].body").value("새 양도 안내입니다."));
+
+        long newMessageId = jdbc.queryForObject("SELECT MAX(id) FROM chat_messages WHERE room_id = 10", Long.class);
+        mvc.perform(post(room + "/messages/read").with(user("buyer")).with(csrf())
+                        .param("throughMessageId", Long.toString(newMessageId)))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(rooms).with(user("buyer"))).andExpect(jsonPath("$[0].unreadCount").value(0));
+        assertThat(jdbc.queryForObject("SELECT read_at FROM chat_messages WHERE id = ?", Object.class, oldMessageId))
+                .isNull();
     }
 
     private void 완료된_구매_거래를_저장한다() {

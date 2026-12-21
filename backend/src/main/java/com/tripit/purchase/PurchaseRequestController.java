@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -55,14 +56,22 @@ public class PurchaseRequestController {
                 .body(ticket.contents());
     }
 
+    @PostMapping("/api/me/purchase-requests/{requestId}/hide")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void hideRequest(@PathVariable("requestId") long requestId, Principal principal) {
+        purchaseRequestService.hideRequest(requestId, principal.getName());
+    }
+
     @GetMapping("/api/me/purchase-requests/sent")
-    public List<SentPurchaseRequestResponse> getSentRequests(Principal principal) {
-        return purchaseRequestService.getSentRequests(principal.getName());
+    public List<SentPurchaseRequestResponse> getSentRequests(Principal principal,
+            @RequestParam(defaultValue = "false") boolean hidden) {
+        return purchaseRequestService.getSentRequests(principal.getName(), hidden);
     }
 
     @GetMapping("/api/me/purchase-requests/received")
-    public List<ReceivedPurchaseRequestResponse> getReceivedRequests(Principal principal) {
-        return purchaseRequestService.getReceivedRequests(principal.getName());
+    public List<ReceivedPurchaseRequestResponse> getReceivedRequests(Principal principal,
+            @RequestParam(defaultValue = "false") boolean hidden) {
+        return purchaseRequestService.getReceivedRequests(principal.getName(), hidden);
     }
 
     @PostMapping("/api/me/purchase-requests/{requestId}/accept")

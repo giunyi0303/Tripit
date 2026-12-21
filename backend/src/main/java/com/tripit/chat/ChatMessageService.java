@@ -19,6 +19,7 @@ public class ChatMessageService {
 
     private final MemberMapper memberMapper;
     private final ChatMessageMapper chatMessageMapper;
+    private final ChatRoomMapper chatRoomMapper;
     private final ApplicationEventPublisher eventPublisher;
 
     @Transactional(readOnly = true)
@@ -34,7 +35,11 @@ public class ChatMessageService {
             String loginId,
             ChatMessageCreateRequest request
     ) {
-        long senderId = requireParticipant(roomId, loginId);
+        long senderId = requireActiveMember(loginId);
+        if (chatRoomMapper.lockParticipantRoom(roomId, senderId) == null
+                || chatMessageMapper.lockDeparture(roomId, senderId) != null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "채팅방을 찾을 수 없습니다.");
+        }
         String body = request.getBody();
 
         if (body == null || body.isBlank()) {
@@ -50,15 +55,15 @@ public class ChatMessageService {
             );
         }
 
+        chatMessageMapper.insertMessage(roomId, senderId, message);
+        chatMessageMapper.reopenRecipientRoom(roomId, senderId);
         String recipientLoginId = chatMessageMapper.findRecipientLoginId(roomId, senderId);
-
-        int inserted = chatMessageMapper.insertMessage(roomId, senderId, message);
-        if (inserted == 1 && recipientLoginId != null) {
+        if (recipientLoginId != null) {
             eventPublisher.publishEvent(new ChatMessageStoredEvent(recipientLoginId, roomId));
         }
     }
 
-    private long requireParticipant(long roomId, String loginId) {
+    private long requireActiveMember(String loginId) {
         MemberLoginInfo member = memberMapper.findByLoginId(loginId);
 
         if (member == null || !"ACTIVE".equals(member.getStatus())) {
@@ -67,7 +72,11 @@ public class ChatMessageService {
             );
         }
 
-        long memberId = member.getId();
+        return member.getId();
+    }
+
+    private long requireParticipant(long roomId, String loginId) {
+        long memberId = requireActiveMember(loginId);
         if (!chatMessageMapper.isParticipant(roomId, memberId)) {
             throw new ResponseStatusException(
                     HttpStatus.NOT_FOUND, "채팅방을 찾을 수 없습니다."

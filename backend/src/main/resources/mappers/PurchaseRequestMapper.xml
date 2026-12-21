@@ -18,6 +18,43 @@
              THEN 'CANCEL_REQUESTED' ELSE <include refid="withdrawalStatus"/> END
     </sql>
 
+    <sql id="openIssue">
+        issue.status IN ('SUBMITTED', 'IN_REVIEW', 'RESOLVED', 'REFUND_APPROVED')
+    </sql>
+
+    <insert id="hideFinishedRequest">
+        INSERT INTO hidden_purchase_requests (request_id, member_id)
+        SELECT pr.id, #{memberId}
+        FROM purchase_requests pr
+        LEFT JOIN purchase_issue_reports issue ON issue.request_id = pr.id
+        WHERE pr.id = #{requestId}
+          AND (pr.buyer_id = #{memberId} OR pr.seller_id = #{memberId})
+          AND pr.status IN ('REJECTED', 'EXPIRED', 'CANCELED', 'COMPLETED')
+          AND (issue.status IS NULL OR NOT (<include refid="openIssue"/>))
+        ON DUPLICATE KEY UPDATE hidden_at = UTC_TIMESTAMP(6)
+    </insert>
+
+    <sql id="visibleToMember">
+        <choose>
+            <when test="hidden">
+                AND (issue.status IS NULL OR NOT (<include refid="openIssue"/>))
+                AND EXISTS (
+                    SELECT 1 FROM hidden_purchase_requests hidden
+                    WHERE hidden.request_id = pr.id AND hidden.member_id = ${memberIdParam}
+                )
+            </when>
+            <otherwise>
+                AND (
+                    <include refid="openIssue"/>
+                    OR NOT EXISTS (
+                        SELECT 1 FROM hidden_purchase_requests hidden
+                        WHERE hidden.request_id = pr.id AND hidden.member_id = ${memberIdParam}
+                    )
+                )
+            </otherwise>
+        </choose>
+    </sql>
+
     <select id="findSentRequests" resultType="com.tripit.purchase.SentPurchaseRequestResponse">
         SELECT pr.id,
                pr.product_id,
@@ -49,6 +86,7 @@
         LEFT JOIN electronic_tickets et ON et.product_id = pr.product_id
         LEFT JOIN purchase_payments pp ON pp.request_id = pr.id
         WHERE pr.buyer_id = #{buyerId}
+        <include refid="visibleToMember"><property name="memberIdParam" value="#{buyerId}"/></include>
         ORDER BY pr.created_at DESC, pr.id DESC
     </select>
 
@@ -74,6 +112,7 @@
         JOIN members buyer ON buyer.id = pr.buyer_id
         LEFT JOIN purchase_issue_reports issue ON issue.request_id = pr.id
         WHERE pr.seller_id = #{sellerId}
+        <include refid="visibleToMember"><property name="memberIdParam" value="#{sellerId}"/></include>
         ORDER BY pr.created_at DESC, pr.id DESC
     </select>
 

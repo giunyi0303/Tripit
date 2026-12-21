@@ -44,6 +44,31 @@
         FOR UPDATE
     </select>
 
+    <select id="lockParticipantRoom" resultType="long">
+        SELECT id FROM chat_rooms
+        WHERE id = #{roomId} AND (buyer_id = #{memberId} OR seller_id = #{memberId})
+        FOR UPDATE
+    </select>
+
+    <select id="lockLatestMessageId" resultType="long">
+        SELECT id FROM chat_messages WHERE room_id = #{roomId} ORDER BY id DESC LIMIT 1 FOR UPDATE
+    </select>
+
+    <insert id="saveReadCutoff">
+        INSERT INTO chat_room_read_cutoffs (room_id, member_id, through_message_id)
+        VALUES (#{roomId}, #{memberId}, #{throughMessageId})
+        ON DUPLICATE KEY UPDATE through_message_id = #{throughMessageId}
+    </insert>
+
+    <insert id="markDeparted">
+        INSERT INTO chat_room_departures (room_id, member_id) VALUES (#{roomId}, #{memberId})
+        ON DUPLICATE KEY UPDATE member_id = #{memberId}
+    </insert>
+
+    <delete id="clearDeparture">
+        DELETE FROM chat_room_departures WHERE room_id = #{roomId} AND member_id = #{memberId}
+    </delete>
+
     <select id="findRoomsByMemberId"
             resultType="com.tripit.chat.ChatRoomSummaryResponse">
         SELECT r.id AS room_id,
@@ -60,9 +85,12 @@
         WHERE unread.room_id = r.id
         AND unread.sender_id &lt;&gt; #{memberId}
         AND unread.read_at IS NULL
+        AND unread.id &gt; COALESCE(read_cutoff.through_message_id, 0)
         ) AS unread_count
         FROM chat_rooms r
         JOIN products p ON p.id = r.product_id
+        LEFT JOIN chat_room_read_cutoffs read_cutoff
+        ON read_cutoff.room_id = r.id AND read_cutoff.member_id = #{memberId}
         JOIN members other_member
         ON other_member.id = CASE
         WHEN r.buyer_id = #{memberId} THEN r.seller_id
@@ -76,7 +104,10 @@
         ORDER BY msg.id DESC
         LIMIT 1
         )
-        WHERE r.buyer_id = #{memberId}
+        WHERE NOT EXISTS (
+            SELECT 1 FROM chat_room_departures d WHERE d.room_id = r.id AND d.member_id = #{memberId}
+        )
+        AND (r.buyer_id = #{memberId}
         OR (
         r.seller_id = #{memberId}
         AND EXISTS (
@@ -84,6 +115,7 @@
         FROM chat_messages msg
         WHERE msg.room_id = r.id
         AND msg.sender_id = r.buyer_id
+        )
         )
         )
         ORDER BY COALESCE(last_msg.created_at, r.created_at) DESC, r.id DESC

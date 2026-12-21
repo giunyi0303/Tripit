@@ -8,6 +8,17 @@ import java.util.List;
 @Mapper
 public interface ChatRoomMapper {
 
+    Long lockParticipantRoom(@Param("roomId") long roomId, @Param("memberId") long memberId);
+
+    Long lockLatestMessageId(@Param("roomId") long roomId);
+
+    void saveReadCutoff(@Param("roomId") long roomId, @Param("memberId") long memberId,
+                        @Param("throughMessageId") long throughMessageId);
+
+    void markDeparted(@Param("roomId") long roomId, @Param("memberId") long memberId);
+
+    void clearDeparture(@Param("roomId") long roomId, @Param("memberId") long memberId);
+
     // 채팅방이 있는지 확인
     Long findRoomIdByProductAndBuyer(
             @Param("productId") long productId,

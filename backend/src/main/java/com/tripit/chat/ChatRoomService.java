@@ -42,6 +42,8 @@ public class ChatRoomService {
 
         Long existingRoomId = chatRoomMapper.findRoomIdByProductAndBuyer(productId, buyerId);
         if (existingRoomId != null) {
+            chatRoomMapper.lockParticipantRoom(existingRoomId, buyerId);
+            chatRoomMapper.clearDeparture(existingRoomId, buyerId);
             return new ChatRoomResponse(existingRoomId);
         }
 
@@ -55,8 +57,23 @@ public class ChatRoomService {
         return new ChatRoomResponse(roomId);
     }
 
+    @Transactional
+    public void leaveRoom(long roomId, String loginId) {
+        long memberId = requireActiveMember(loginId);
+        if (chatRoomMapper.lockParticipantRoom(roomId, memberId) == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "채팅방을 찾을 수 없어요.");
+        }
+        Long latestMessageId = chatRoomMapper.lockLatestMessageId(roomId);
+        chatRoomMapper.saveReadCutoff(roomId, memberId, latestMessageId == null ? 0L : latestMessageId);
+        chatRoomMapper.markDeparted(roomId, memberId);
+    }
+
     @Transactional(readOnly = true)
     public List<ChatRoomSummaryResponse> getMyRooms(String loginId) {
+        return chatRoomMapper.findRoomsByMemberId(requireActiveMember(loginId));
+    }
+
+    private long requireActiveMember(String loginId) {
         MemberLoginInfo member = memberMapper.findByLoginId(loginId);
 
         if (member == null || !"ACTIVE".equals(member.getStatus())) {
@@ -66,7 +83,7 @@ public class ChatRoomService {
             );
         }
 
-        return chatRoomMapper.findRoomsByMemberId(member.getId());
+        return member.getId();
     }
 
 }

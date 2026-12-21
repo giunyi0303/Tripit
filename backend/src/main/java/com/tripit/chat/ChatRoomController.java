@@ -4,6 +4,8 @@ import java.security.Principal;
 import java.util.List;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -21,6 +23,12 @@ public class ChatRoomController {
             Principal principal
     ) {
         return chatRoomService.openRoom(productId, principal.getName());
+    }
+
+    @PostMapping("/api/chat/rooms/{roomId}/leave")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void leaveRoom(@PathVariable("roomId") long roomId, Principal principal) {
+        chatRoomService.leaveRoom(roomId, principal.getName());
     }
 
     @GetMapping("/api/chat/rooms")

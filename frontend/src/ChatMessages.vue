@@ -15,6 +15,8 @@ const status = ref('loading');
 const sending = ref(false);
 const draft = ref('');
 const sendError = ref('');
+const leaving = ref(false);
+const leaveError = ref('');
 const timeline = ref(null);
 const lifetime = new AbortController();
 const endpoint = `/api/chat/rooms/${props.roomId}/messages`;
@@ -85,7 +87,7 @@ async function loadMessages() {
 
 async function sendMessage() {
   const body = draft.value.trim();
-  if (sending.value || status.value !== 'ready' || !body) return;
+  if (sending.value || leaving.value || status.value !== 'ready' || !body) return;
 
   sending.value = true;
   sendError.value = '';
@@ -108,6 +110,23 @@ async function sendMessage() {
   }
 }
 
+async function leaveRoom() {
+  if (leaving.value || sending.value || !window.confirm('채팅방이 내 목록에서 사라져요. 상대방이 새 메시지를 보내면 다시 표시돼요. 나갈까요?')) return;
+  leaving.value = true;
+  leaveError.value = '';
+  try {
+    const response = await sessionPost(`/api/chat/rooms/${props.roomId}/leave`, { signal: lifetime.signal });
+    if (lifetime.signal.aborted) return;
+    if (response.status !== 204) throw new Error('Could not leave chat');
+    window.location.hash = '#/chat';
+    emit('messages-read');
+  } catch {
+    if (!lifetime.signal.aborted) leaveError.value = '채팅방에서 나가지 못했어요. 다시 시도해 주세요.';
+  } finally {
+    leaving.value = false;
+  }
+}
+
 onMounted(loadMessages);
 watch([() => props.chatEvent, () => props.socketVersion], ([event, version], [, previousVersion]) => {
   if (version !== previousVersion || event?.roomId === props.roomId) void loadMessages();
@@ -127,10 +146,12 @@ onUnmounted(() => lifetime.abort());
       </div>
       <div class="room-actions">
         <a v-if="room" :href="`#/products/${room.productId}`">상품 상세</a>
-        <button v-if="status === 'ready'" type="button" :disabled="sending" @click="loadMessages">새로고침</button>
+        <button v-if="status === 'ready'" type="button" :disabled="sending || leaving" @click="loadMessages">새로고침</button>
+        <button v-if="status === 'ready'" type="button" :disabled="sending || leaving" @click="leaveRoom">나가기</button>
       </div>
     </header>
 
+    <p v-if="leaveError" class="signup-error" role="alert">{{ leaveError }}</p>
     <div v-if="status === 'loading'" class="market-empty" role="status">메시지를 불러오는 중이에요.</div>
     <div v-else-if="status === 'login'" class="market-empty">
       <p>대화를 보려면 로그인해 주세요.</p>

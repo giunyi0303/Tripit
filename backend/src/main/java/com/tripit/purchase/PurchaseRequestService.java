@@ -21,13 +21,21 @@ public class PurchaseRequestService {
     private final PurchaseNotifications purchaseNotifications;
 
     @Transactional(readOnly = true)
-    public List<SentPurchaseRequestResponse> getSentRequests(String loginId) {
-        return purchaseRequestMapper.findSentRequests(requireActiveMemberId(loginId));
+    public List<SentPurchaseRequestResponse> getSentRequests(String loginId, boolean hidden) {
+        return purchaseRequestMapper.findSentRequests(requireActiveMemberId(loginId), hidden);
     }
 
     @Transactional(readOnly = true)
-    public List<ReceivedPurchaseRequestResponse> getReceivedRequests(String loginId) {
-        return purchaseRequestMapper.findReceivedRequests(requireActiveMemberId(loginId));
+    public List<ReceivedPurchaseRequestResponse> getReceivedRequests(String loginId, boolean hidden) {
+        return purchaseRequestMapper.findReceivedRequests(requireActiveMemberId(loginId), hidden);
+    }
+
+    @Transactional
+    public void hideRequest(long requestId, String loginId) {
+        long memberId = requireActiveMemberId(loginId);
+        if (purchaseRequestMapper.hideFinishedRequest(requestId, memberId) == 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "종료된 내 거래만 목록에서 숨길 수 있어요.");
+        }
     }
 
     private long requireActiveMemberId(String loginId) {

@@ -10,9 +10,11 @@ import org.apache.ibatis.annotations.Param;
 @Mapper
 public interface PurchaseRequestMapper {
 
-    List<SentPurchaseRequestResponse> findSentRequests(@Param("buyerId") long buyerId);
+    int hideFinishedRequest(@Param("requestId") long requestId, @Param("memberId") long memberId);
 
-    List<ReceivedPurchaseRequestResponse> findReceivedRequests(@Param("sellerId") long sellerId);
+    List<SentPurchaseRequestResponse> findSentRequests(@Param("buyerId") long buyerId, @Param("hidden") boolean hidden);
+
+    List<ReceivedPurchaseRequestResponse> findReceivedRequests(@Param("sellerId") long sellerId, @Param("hidden") boolean hidden);
 
     Long findRequestedProductId(@Param("requestId") long requestId, @Param("sellerId") long sellerId);
 

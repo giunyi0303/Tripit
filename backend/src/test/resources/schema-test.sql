@@ -264,3 +264,54 @@ CREATE TABLE IF NOT EXISTS purchase_issue_evidence (
     INDEX idx_purchase_issue_evidence_request (request_id, id),
     FOREIGN KEY (request_id) REFERENCES purchase_issue_reports(request_id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS hidden_purchase_requests (
+    request_id BIGINT NOT NULL,
+    member_id BIGINT NOT NULL,
+    hidden_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (request_id, member_id),
+    FOREIGN KEY (request_id) REFERENCES purchase_requests(id) ON DELETE CASCADE,
+    FOREIGN KEY (member_id) REFERENCES members(id)
+);
+
+CREATE TABLE IF NOT EXISTS chat_rooms (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    product_id BIGINT NOT NULL,
+    buyer_id BIGINT NOT NULL,
+    seller_id BIGINT NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    UNIQUE (product_id, buyer_id),
+    CHECK (buyer_id <> seller_id),
+    FOREIGN KEY (product_id) REFERENCES products(id),
+    FOREIGN KEY (buyer_id) REFERENCES members(id),
+    FOREIGN KEY (seller_id) REFERENCES members(id)
+);
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    room_id BIGINT NOT NULL,
+    sender_id BIGINT NOT NULL,
+    body VARCHAR(1000) NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    read_at DATETIME(6),
+    INDEX idx_chat_messages_room (room_id, id),
+    FOREIGN KEY (room_id) REFERENCES chat_rooms(id),
+    FOREIGN KEY (sender_id) REFERENCES members(id)
+);
+
+CREATE TABLE IF NOT EXISTS chat_room_departures (
+    room_id BIGINT NOT NULL,
+    member_id BIGINT NOT NULL,
+    PRIMARY KEY (room_id, member_id),
+    FOREIGN KEY (room_id) REFERENCES chat_rooms(id) ON DELETE CASCADE,
+    FOREIGN KEY (member_id) REFERENCES members(id)
+);
+
+CREATE TABLE IF NOT EXISTS chat_room_read_cutoffs (
+    room_id BIGINT NOT NULL,
+    member_id BIGINT NOT NULL,
+    through_message_id BIGINT NOT NULL,
+    PRIMARY KEY (room_id, member_id),
+    FOREIGN KEY (room_id) REFERENCES chat_rooms(id) ON DELETE CASCADE,
+    FOREIGN KEY (member_id) REFERENCES members(id)
+);

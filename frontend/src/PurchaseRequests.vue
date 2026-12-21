@@ -10,6 +10,7 @@ const requests = ref([]);
 const status = ref('loading');
 const submitting = ref(false);
 const actionError = ref('');
+const showingHidden = ref(false);
 const paymentNotice = ref('');
 const receiptNotice = ref('');
 const cancellationNotice = ref('');
@@ -325,6 +326,33 @@ async function submitSellerResponse(request) {
   }
 }
 
+function canHideRequest(request) {
+  return !showingHidden.value && ['REJECTED', 'EXPIRED', 'WITHDRAWN', 'CANCELED', 'COMPLETED'].includes(request.status)
+    && !['SUBMITTED', 'IN_REVIEW', 'RESOLVED', 'REFUND_APPROVED'].includes(request.issueStatus);
+}
+
+async function hideRequest(request) {
+  if (submitting.value || !canHideRequest(request)) return;
+  submitting.value = true;
+  actionError.value = '';
+  try {
+    const response = await sessionPost(`/api/me/purchase-requests/${request.id}/hide`, { signal: lifetime.signal });
+    if (lifetime.signal.aborted) return;
+    if (response.status !== 204) throw new Error('Could not hide purchase request');
+    await loadRequests();
+  } catch {
+    if (!lifetime.signal.aborted) actionError.value = '거래를 숨기지 못했어요. 현재 상태를 확인해 주세요.';
+  } finally {
+    submitting.value = false;
+  }
+}
+
+function toggleHidden() {
+  showingHidden.value = !showingHidden.value;
+  actionError.value = '';
+  void loadRequests();
+}
+
 async function loadRequests() {
   closeIssueReport();
   closeTransfer();
@@ -332,7 +360,7 @@ async function loadRequests() {
   status.value = 'loading';
   try {
     const direction = props.sent ? 'sent' : 'received';
-    const response = await fetch(`/api/me/purchase-requests/${direction}`, {
+    const response = await fetch(`/api/me/purchase-requests/${direction}?hidden=${showingHidden.value}`, {
       cache: 'no-store',
       signal: lifetime.signal,
     });
@@ -603,6 +631,10 @@ onUnmounted(() => {
   <section class="market-panel received-requests" aria-labelledby="received-requests-title">
     <div class="received-heading">
       <h2 id="received-requests-title">{{ sent ? '보낸 구매 요청' : '받은 구매 요청' }}</h2>
+      <button v-if="status === 'ready'" type="button" class="received-reject" :disabled="submitting"
+              :aria-pressed="showingHidden" @click="toggleHidden">
+        {{ showingHidden ? '기본 목록 보기' : '숨긴 거래 보기' }}
+      </button>
       <button v-if="status === 'ready'" type="button" :disabled="submitting || transferLoading || loadingTicketId !== null" @click="loadRequests">새로고침</button>
     </div>
     <p v-if="paymentNotice" role="status">{{ paymentNotice }}</p>
@@ -616,7 +648,9 @@ onUnmounted(() => {
       <p>구매 요청을 불러오지 못했어요.</p>
       <button type="button" @click="loadRequests">다시 시도</button>
     </div>
-    <p v-else-if="requests.length === 0">아직 {{ sent ? '보낸' : '받은' }} 구매 요청이 없어요.</p>
+    <p v-else-if="requests.length === 0">
+      {{ showingHidden ? '숨긴 거래가 없어요.' : sent ? '아직 보낸 구매 요청이 없어요.' : '아직 받은 구매 요청이 없어요.' }}
+    </p>
     <div v-else class="received-groups">
       <section v-for="group in productGroups" :key="group.productId"
                class="received-group" :aria-labelledby="`request-product-${group.productId}`">
@@ -724,6 +758,10 @@ onUnmounted(() => {
                 <button type="button" :disabled="submitting || transferLoading" @click="openTransfer(request)">
                   양도 정보 등록
                 </button>
+              </div>
+              <div v-if="canHideRequest(request)" class="received-actions">
+                <button type="button" class="received-reject" :disabled="submitting"
+                        @click="hideRequest(request)">목록에서 숨기기</button>
               </div>
               <div v-if="canSubmitSellerResponse(request)" class="received-actions">
                 <button type="button" class="received-reject" :disabled="submitting"
