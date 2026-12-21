@@ -17,6 +17,10 @@ public interface MemberMapper {
     MemberLoginInfo findByLoginId(@Param("loginId") String loginId);
 
     Long lockActiveMemberId(@Param("loginId") String loginId);
+
+    Long lockActiveTradeMemberId(@Param("memberId") long memberId);
+
+    boolean hasOngoingPurchase(@Param("memberId") long memberId);
     // 마이페이지에 표시할 조회 기능
     MemberProfileResponse findProfileByLoginId(@Param("loginId") String loginId);
     // 가입된 회원 닉네임 변경

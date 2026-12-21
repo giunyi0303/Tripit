@@ -45,6 +45,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.http.MediaType;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:purchase-request;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
@@ -105,6 +106,119 @@ class PurchaseRequestApiTest {
                         TIMESTAMP '2099-02-02 00:00:00', 2, 'ON_SALE',
                         TIMESTAMP '2099-01-01 00:00:00', CURRENT_TIMESTAMP, 1)
                 """);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ACCEPTED", "PAID", "TRANSFERRED"})
+    void 진행_중인_거래가_있으면_구매자와_판매자_모두_탈퇴할_수_없다(String purchaseStatus) throws Exception {
+        탈퇴용_비밀번호를_설정한다();
+        요청을_저장한다(10, 2);
+        jdbc.update("UPDATE purchase_requests SET status = ? WHERE id = 10", purchaseStatus);
+        jdbc.update("UPDATE products SET status = 'RESERVED' WHERE id = 1");
+
+        for (String loginId : new String[]{"buyer", "seller"}) {
+            mvc.perform(회원_탈퇴_요청(loginId, true))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("ONGOING_PURCHASE"));
+            assertThat(회원_상태를_조회한다(loginId)).isEqualTo("ACTIVE");
+        }
+        assertThat(구매_요청_상태를_조회한다(10)).isEqualTo(purchaseStatus);
+        assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class)).isEqualTo("RESERVED");
+    }
+
+    @Test
+    void 결제_취소가_처리_중인_동안에도_탈퇴를_막는다() throws Exception {
+        탈퇴용_비밀번호를_설정한다();
+        요청을_저장한다(10, 2);
+        jdbc.update("""
+                UPDATE purchase_requests SET status = 'PAID', cancellation_requested_at = CURRENT_TIMESTAMP
+                WHERE id = 10
+                """);
+
+        mvc.perform(회원_탈퇴_요청("buyer", false))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ONGOING_PURCHASE"));
+        assertThat(회원_상태를_조회한다("buyer")).isEqualTo("ACTIVE");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"REQUESTED", "COMPLETED", "CANCELED", "REJECTED", "EXPIRED"})
+    void 수락_전이거나_종료된_요청만_있으면_탈퇴할_수_있다(String purchaseStatus) throws Exception {
+        탈퇴용_비밀번호를_설정한다();
+        요청을_저장한다(10, 2);
+        jdbc.update("UPDATE purchase_requests SET status = ? WHERE id = 10", purchaseStatus);
+
+        mvc.perform(회원_탈퇴_요청("buyer", false)).andExpect(status().isNoContent());
+        assertThat(회원_상태를_조회한다("buyer")).isEqualTo("WITHDRAWN");
+        assertThat(구매_요청_상태를_조회한다(10)).isEqualTo(purchaseStatus);
+    }
+
+    @Test
+    void 구매자가_먼저_탈퇴하면_판매자는_남아_있는_요청을_수락할_수_없다() throws Exception {
+        탈퇴용_비밀번호를_설정한다();
+        요청을_저장한다(10, 2);
+        mvc.perform(회원_탈퇴_요청("buyer", false)).andExpect(status().isNoContent());
+
+        mvc.perform(post("/api/me/purchase-requests/10/accept").with(user("seller")).with(csrf()))
+                .andExpect(status().isConflict());
+        assertThat(구매_요청_상태를_조회한다(10)).isEqualTo("REQUESTED");
+        assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class)).isEqualTo("ON_SALE");
+    }
+
+    @Test
+    void 진행_중인_거래가_없는_판매자의_매물_내림_확인은_유지한다() throws Exception {
+        탈퇴용_비밀번호를_설정한다();
+        mvc.perform(회원_탈퇴_요청("seller", false)).andExpect(status().isConflict());
+        assertThat(회원_상태를_조회한다("seller")).isEqualTo("ACTIVE");
+
+        mvc.perform(회원_탈퇴_요청("seller", true)).andExpect(status().isNoContent());
+        assertThat(회원_상태를_조회한다("seller")).isEqualTo("WITHDRAWN");
+        assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class)).isEqualTo("STOPPED");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"buyer", "seller"})
+    void 탈퇴와_구매_수락이_동시에_들어오면_한_쪽만_성공한다(String loginId) throws Exception {
+        탈퇴용_비밀번호를_설정한다();
+        요청을_저장한다(10, 2);
+        CyclicBarrier start = new CyclicBarrier(2);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Integer> withdrawal = executor.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return mvc.perform(회원_탈퇴_요청(loginId, true)).andReturn().getResponse().getStatus();
+            });
+            Future<Integer> acceptance = executor.submit(() -> 동시에_수락한다(start, 10));
+            int withdrawalStatus = withdrawal.get(10, TimeUnit.SECONDS);
+            int acceptanceStatus = acceptance.get(10, TimeUnit.SECONDS);
+            if (withdrawalStatus == 204) {
+                assertThat(acceptanceStatus).isIn(403, 409);
+                assertThat(회원_상태를_조회한다(loginId)).isEqualTo("WITHDRAWN");
+                assertThat(구매_요청_상태를_조회한다(10)).isEqualTo("REQUESTED");
+            } else {
+                assertThat(withdrawalStatus).isEqualTo(409);
+                assertThat(acceptanceStatus).isEqualTo(204);
+                assertThat(회원_상태를_조회한다(loginId)).isEqualTo("ACTIVE");
+                assertThat(구매_요청_상태를_조회한다(10)).isEqualTo("ACCEPTED");
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private void 탈퇴용_비밀번호를_설정한다() {
+        jdbc.update("UPDATE members SET password_hash = '{noop}test-password'");
+    }
+
+    private MockHttpServletRequestBuilder 회원_탈퇴_요청(String loginId, boolean confirmListingClosure) {
+        return post("/api/me/withdrawal").with(user(loginId)).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"currentPassword":"test-password","confirmListingClosure":%s}
+                        """.formatted(confirmListingClosure));
+    }
+
+    private String 회원_상태를_조회한다(String loginId) {
+        return jdbc.queryForObject("SELECT status FROM members WHERE login_id = ?", String.class, loginId);
     }
 
     @Test

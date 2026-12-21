@@ -152,6 +152,11 @@ public class MemberService {
             );
         }
 
+        // The account update holds the same member row lock as purchase acceptance.
+        if (memberMapper.hasOngoingPurchase(memberId)) {
+            throw new OngoingPurchaseException();
+        }
+
         if (productMapper.countActiveBySellerId(memberId) > 0 && !request.isConfirmListingClosure()) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT, "판매 중인 매물의 판매 중지에 동의해 주세요."
@@ -160,6 +165,8 @@ public class MemberService {
 
         productMapper.stopActiveBySellerId(memberId);
     }
+
+    static final class OngoingPurchaseException extends RuntimeException {}
 
     private void validateNewPassword(String password) {
         if (password == null || password.isBlank()) {

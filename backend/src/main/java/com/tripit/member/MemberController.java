@@ -1,10 +1,10 @@
 package com.tripit.member;
 
 import java.security.Principal;
-import java.util.Map;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.*;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -59,4 +59,11 @@ public class MemberController {
                 .logout(httpRequest, httpResponse, authentication);
     }
 
+    @ExceptionHandler(MemberService.OngoingPurchaseException.class)
+    public ProblemDetail ongoingPurchase() {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "진행 중인 거래가 있어요. 거래를 마친 뒤 탈퇴해 주세요.");
+        problem.setProperty("code", "ONGOING_PURCHASE");
+        return problem;
+    }
 }

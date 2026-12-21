@@ -23,6 +23,24 @@
         FOR UPDATE
     </select>
 
+    <select id="lockActiveTradeMemberId" resultType="java.lang.Long">
+        SELECT id FROM members
+        WHERE id = #{memberId} AND status = 'ACTIVE'
+        FOR UPDATE
+    </select>
+
+    <select id="hasOngoingPurchase" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM purchase_requests
+            WHERE buyer_id = #{memberId}
+              AND status IN ('ACCEPTED', 'PAID', 'TRANSFERRED')
+        ) OR EXISTS (
+            SELECT 1 FROM purchase_requests
+            WHERE seller_id = #{memberId}
+              AND status IN ('ACCEPTED', 'PAID', 'TRANSFERRED')
+        )
+    </select>
+
     <select id="findProfileByLoginId"
             resultType="com.tripit.member.MemberProfileResponse">
         SELECT login_id, nickname

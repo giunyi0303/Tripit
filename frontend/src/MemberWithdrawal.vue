@@ -28,11 +28,17 @@ async function withdraw(confirmListingClosure) {
     currentPassword.value = '';
     emit('withdrawn');
   } else if (response.status === 409) {
+    const problem = await response.json().catch(() => null);
+    if (problem?.code === 'ONGOING_PURCHASE') {
+      activeCount.value = null;
+      error.value = '진행 중인 거래가 있어요. 내 거래에서 거래를 마친 뒤 다시 시도해 주세요.';
+      return;
+    }
     const count = await fetchActiveCount();
     activeCount.value = count > 0 ? count : null;
-    error.value = count > 0
-      ? '판매 중인 매물 수를 다시 확인해 주세요.'
-      : '계정 상태가 바뀌었어요. 내용을 확인하고 다시 시도해 주세요.';
+    if (count === 0) {
+      error.value = '계정 상태가 바뀌었어요. 내용을 확인하고 다시 시도해 주세요.';
+    }
   } else {
     activeCount.value = null;
     error.value = response.status === 400
@@ -46,17 +52,7 @@ async function submit() {
   busy.value = true;
   error.value = '';
   try {
-    if (activeCount.value !== null) {
-      await withdraw(true);
-      return;
-    }
-
-    const count = await fetchActiveCount();
-    if (count > 0) {
-      activeCount.value = count;
-    } else {
-      await withdraw(false);
-    }
+    await withdraw(activeCount.value !== null);
   } catch {
     error.value = '요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.';
   } finally {

@@ -53,7 +53,16 @@ public class PurchaseRequestService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "구매 요청을 찾을 수 없습니다.");
         }
 
-        // Keep the lock order consistent with request creation: product first, request second.
+        long buyerId = purchaseRequestMapper.findBuyerId(requestId);
+        if (accept) {
+            // Lock both members in ID order before a request can become an active purchase.
+            Long first = memberMapper.lockActiveTradeMemberId(Math.min(buyerId, sellerId));
+            if (first == null || memberMapper.lockActiveTradeMemberId(Math.max(buyerId, sellerId)) == null) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "탈퇴한 회원의 구매 요청은 수락할 수 없어요.");
+            }
+        }
+
+        // Keep the product and request locks in the same order as the other purchase actions.
         ProductForPurchase product = purchaseRequestMapper.lockProduct(productId);
         if (product == null || product.getSellerId() == null || product.getSellerId() != sellerId) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "구매 요청을 찾을 수 없습니다.");
@@ -74,7 +83,6 @@ public class PurchaseRequestService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "구매 요청을 처리할 수 없습니다.");
         }
 
-        long buyerId = purchaseRequestMapper.findBuyerId(requestId);
         purchaseNotifications.store(buyerId, productId, requestId,
                 accept ? Kind.PURCHASE_ACCEPTED : Kind.PURCHASE_REJECTED);
     }
