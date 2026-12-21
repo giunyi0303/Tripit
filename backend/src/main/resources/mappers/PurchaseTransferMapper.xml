@@ -79,7 +79,8 @@
     </insert>
 
     <select id="findIssueReports" resultType="com.tripit.purchase.PurchaseTransferMapper$IssueReportForReview">
-        SELECT issue.request_id, p.title AS product_title, issue.reason, issue.description, issue.status, issue.created_at
+        SELECT issue.request_id, p.title AS product_title, issue.reason, issue.description,
+               issue.status, issue.created_at, issue.decision_reason
         FROM purchase_issue_reports issue
         JOIN purchase_requests pr ON pr.id = issue.request_id
         JOIN products p ON p.id = pr.product_id
@@ -87,13 +88,13 @@
         LIMIT #{limit} OFFSET #{offset}
     </select>
 
-    <select id="findIssueStatus" resultType="string">
-        SELECT status FROM purchase_issue_reports WHERE request_id = #{requestId}
+    <select id="findIssueModeration" resultType="com.tripit.purchase.PurchaseTransferMapper$IssueModeration">
+        SELECT status, decision_reason FROM purchase_issue_reports WHERE request_id = #{requestId}
     </select>
 
     <update id="updateIssueStatus">
         UPDATE purchase_issue_reports
-        SET status = #{status}
+        SET status = #{status}, decision_reason = #{decisionReason,jdbcType=VARCHAR}
         WHERE request_id = #{requestId} AND status = #{previousStatus}
     </update>
 

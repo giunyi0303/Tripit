@@ -29,10 +29,10 @@ public interface PurchaseTransferMapper {
 
     List<IssueReportForReview> findIssueReports(@Param("offset") long offset, @Param("limit") int limit);
 
-    String findIssueStatus(@Param("requestId") long requestId);
+    IssueModeration findIssueModeration(@Param("requestId") long requestId);
 
     int updateIssueStatus(@Param("requestId") long requestId, @Param("previousStatus") String previousStatus,
-                          @Param("status") String status);
+                          @Param("status") String status, @Param("decisionReason") String decisionReason);
 
     int markCompleted(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
 
@@ -47,7 +47,9 @@ public interface PurchaseTransferMapper {
     int markReminderSent(@Param("requestId") long requestId);
 
     record IssueReportForReview(String requestId, String productTitle, String reason, String description,
-                                String status, LocalDateTime createdAt) {}
+                                String status, LocalDateTime createdAt, String decisionReason) {}
+
+    record IssueModeration(String status, String decisionReason) {}
 
     record ReminderCandidate(long requestId, long productId, long sellerId) {}
 

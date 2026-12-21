@@ -19,6 +19,7 @@ public class SentPurchaseRequestResponse {
     private int priceSnapshot;
     private String status;
     private String issueStatus;
+    private String issueDecisionReason;
     private boolean electronicTicketAvailable;
     private boolean canRequestAgain;
     private OffsetDateTime createdAt;

@@ -558,6 +558,12 @@ onUnmounted(() => {
                 <span v-if="request.issueStatus" class="received-status issue-status" role="status">
                   {{ issueStatusLabels[request.issueStatus] ?? request.issueStatus }}
                 </span>
+                <p v-if="request.issueDecisionReason" class="received-guidance issue-decision-reason">
+                  <strong>처리 사유</strong> {{ request.issueDecisionReason }}
+                </p>
+                <p v-if="request.issueStatus === 'REFUND_APPROVED'" class="received-guidance">
+                  결제 취소는 아직 진행되지 않았어요.
+                </p>
                 <span v-if="request.status === 'ACCEPTED' && request.paymentDueAt" class="received-deadline">
                   {{ paymentDeadlinePassed(request) ? "결제 기한이 지났어요." : "결제 기한" }}
                   <time :datetime="request.paymentDueAt">{{ clock.format(new Date(request.paymentDueAt)) }}</time>
@@ -790,6 +796,7 @@ onUnmounted(() => {
 .transfer-form label { font-weight: 700; }
 .issue-field { display: grid; gap: 6px; }
 .issue-status { background: #fff0ca; color: #6e4515; }
+.issue-decision-reason { white-space: pre-wrap; overflow-wrap: anywhere; }
 .transfer-form textarea {
   width: 100%;
   box-sizing: border-box;

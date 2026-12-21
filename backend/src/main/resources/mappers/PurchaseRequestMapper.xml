@@ -37,6 +37,7 @@
                pr.price_snapshot,
                <include refid="displayStatus"/> AS status,
                issue.status AS issue_status,
+               issue.decision_reason AS issue_decision_reason,
                CASE WHEN pr.status = 'ACCEPTED' THEN <include refid="reservationDeadline"/>
                     ELSE pr.reservation_expires_at END AS payment_due_at_utc,
                pr.transfer_due_at AS transfer_due_at_utc,
@@ -60,6 +61,7 @@
                pr.price_snapshot,
                <include refid="displayStatus"/> AS status,
                issue.status AS issue_status,
+               issue.decision_reason AS issue_decision_reason,
                CASE WHEN pr.status = 'ACCEPTED' THEN <include refid="reservationDeadline"/>
                     ELSE pr.reservation_expires_at END AS payment_due_at_utc,
                pr.transfer_due_at AS transfer_due_at_utc,

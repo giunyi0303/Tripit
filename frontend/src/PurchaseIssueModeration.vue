@@ -1,7 +1,7 @@
 <script setup>
 import { onMounted, onUnmounted, ref } from 'vue';
 import { sessionRequest } from './security.js';
-import { issueReasonLabels, issueStatusLabels } from './purchaseIssues.js';
+import { issueDecisionLabels, issueReasonLabels, issueStatusLabels } from './purchaseIssues.js';
 
 const props = defineProps({ signedInAs: String, checkingSession: Boolean });
 const endpoint = '/api/admin/purchase-issues';
@@ -16,6 +16,10 @@ const notice = ref('');
 const dateTime = new Intl.DateTimeFormat('ko-KR', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Seoul',
 });
+
+function isDecision(status) {
+  return Object.hasOwn(issueDecisionLabels, status);
+}
 
 async function loadIssues(nextPage = 0) {
   loading.value = true;
@@ -32,7 +36,7 @@ async function loadIssues(nextPage = 0) {
     }
     if (!response.ok) throw new Error('Issue list request failed');
     const data = await response.json();
-    issues.value = data.issues.map(issue => ({ ...issue, selectedStatus: issue.status }));
+    issues.value = data.issues.map(issue => ({ ...issue, selectedStatus: '', reasonDraft: '' }));
     hasNext.value = data.hasNext;
     page.value = nextPage;
   } catch {
@@ -43,6 +47,9 @@ async function loadIssues(nextPage = 0) {
 }
 
 async function saveStatus(issue) {
+  const status = issue.selectedStatus;
+  const decisionReason = isDecision(status) ? issue.reasonDraft.trim() : null;
+  if (!status || decisionReason === '') return;
   saving.value = true;
   error.value = '';
   notice.value = '';
@@ -50,7 +57,7 @@ async function saveStatus(issue) {
     const response = await sessionRequest(`${endpoint}/${issue.requestId}/status`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ previousStatus: issue.status, status: issue.selectedStatus }),
+      body: JSON.stringify({ previousStatus: issue.status, status, decisionReason }),
       signal: lifetime.signal,
     });
     if (response.status === 409) {
@@ -63,8 +70,11 @@ async function saveStatus(issue) {
       return;
     }
     if (!response.ok) throw new Error('Issue status update failed');
-    issue.status = issue.selectedStatus;
-    notice.value = '신고 처리 상태를 저장했어요.';
+    issue.status = status;
+    issue.decisionReason = decisionReason;
+    issue.selectedStatus = '';
+    issue.reasonDraft = '';
+    notice.value = decisionReason ? '신고 처리 결과를 저장했어요.' : '검토 중으로 변경했어요.';
   } catch {
     if (!lifetime.signal.aborted) error.value = '처리 상태를 저장하지 못했어요.';
   } finally {
@@ -96,13 +106,28 @@ onUnmounted(() => lifetime.abort());
           <dt>신고 사유</dt><dd>{{ issueReasonLabels[issue.reason] ?? issue.reason }}</dd>
           <dt>신고 내용</dt><dd class="issue-description">{{ issue.description }}</dd>
           <dt>현재 상태</dt><dd>{{ issueStatusLabels[issue.status] ?? issue.status }}</dd>
+          <template v-if="issue.decisionReason">
+            <dt>처리 사유</dt><dd class="issue-description">{{ issue.decisionReason }}</dd>
+          </template>
         </dl>
-        <form class="issue-actions" @submit.prevent="saveStatus(issue)">
-          <label :for="'issue-status-' + issue.requestId">처리 상태</label>
-          <select :id="'issue-status-' + issue.requestId" v-model="issue.selectedStatus" :disabled="saving">
-            <option v-for="(label, value) in issueStatusLabels" :key="value" :value="value">{{ label }}</option>
+        <p v-if="issue.status === 'REFUND_APPROVED'">결제 취소는 아직 진행되지 않았어요.</p>
+        <form v-if="!isDecision(issue.status)" class="issue-form" @submit.prevent="saveStatus(issue)">
+          <label :for="'issue-status-' + issue.requestId">처리 결과</label>
+          <select :id="'issue-status-' + issue.requestId" v-model="issue.selectedStatus" :disabled="saving" required>
+            <option value="" disabled>처리 결과 선택</option>
+            <option v-if="issue.status === 'SUBMITTED'" value="IN_REVIEW">검토 중</option>
+            <option v-for="(label, value) in issueDecisionLabels" :key="value" :value="value">{{ label }}</option>
           </select>
-          <button type="submit" :disabled="saving || issue.status === issue.selectedStatus">저장</button>
+          <template v-if="isDecision(issue.selectedStatus)">
+            <label :for="'issue-reason-' + issue.requestId">처리 사유</label>
+            <textarea :id="'issue-reason-' + issue.requestId" v-model="issue.reasonDraft" rows="3" maxlength="500"
+                      :disabled="saving" required />
+            <p>처리 사유는 구매자와 판매자에게 표시돼요.</p>
+          </template>
+          <button type="submit"
+                  :disabled="saving || !issue.selectedStatus || (isDecision(issue.selectedStatus) && !issue.reasonDraft.trim())">
+            저장
+          </button>
         </form>
       </article>
       <nav v-if="page > 0 || hasNext" class="issue-actions" aria-label="신고 목록 페이지">
@@ -119,5 +144,8 @@ onUnmounted(() => lifetime.abort());
 .issue-card dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; }
 .issue-card dd { margin: 0; }
 .issue-description { white-space: pre-wrap; overflow-wrap: anywhere; }
+.issue-form { display: grid; gap: 8px; max-width: 36rem; }
+.issue-form textarea { font: inherit; resize: vertical; }
+.issue-form button { justify-self: start; }
 .issue-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 </style>

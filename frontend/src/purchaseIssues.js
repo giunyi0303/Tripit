@@ -5,8 +5,14 @@ export const issueReasonLabels = {
   OTHER: '기타',
 };
 
+export const issueDecisionLabels = {
+  REFUND_APPROVED: '전액 취소 승인',
+  REJECTED: '기각',
+};
+
 export const issueStatusLabels = {
   SUBMITTED: '문제 접수됨',
   IN_REVIEW: '검토 중',
   RESOLVED: '처리 완료',
+  ...issueDecisionLabels,
 };

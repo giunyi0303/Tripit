@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.tripit.config.NotificationWebSocketHandler;
+import com.tripit.support.TestFixtures;
 
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
@@ -40,6 +41,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -1043,6 +1045,8 @@ class PurchaseRequestApiTest {
             mvc.perform(get(url).with(user(loginId).roles("ADMIN"))).andExpect(status().isForbidden());
             mvc.perform(신고_상태_변경_요청(10, "SUBMITTED", "IN_REVIEW").with(user(loginId)))
                     .andExpect(status().isForbidden());
+            mvc.perform(신고_결정_요청(10, "SUBMITTED", "REFUND_APPROVED", "구매 문제 확인").with(user(loginId)))
+                    .andExpect(status().isForbidden());
         }
         MockHttpSession operator = 운영자로_로그인한다();
         mvc.perform(get(url + "/access").session(operator))
@@ -1080,22 +1084,16 @@ class PurchaseRequestApiTest {
     void 운영자가_바꾼_신고_상태를_구매자와_판매자가_확인할_수_있다() throws Exception {
         운영_테스트용_신고를_접수한다();
         MockHttpSession operator = 운영자로_로그인한다();
-        String previousStatus = "SUBMITTED";
-        for (String issueStatus : new String[]{"IN_REVIEW", "RESOLVED"}) {
-            mvc.perform(신고_상태_변경_요청(10, previousStatus, issueStatus).session(operator))
-                    .andExpect(status().isNoContent());
-            mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
-                    .andExpect(jsonPath("$[0].status").value("COMPLETED"))
-                    .andExpect(jsonPath("$[0].issueStatus").value(issueStatus))
-                    .andExpect(jsonPath("$[0].reason").doesNotExist())
-                    .andExpect(jsonPath("$[0].description").doesNotExist());
-            mvc.perform(get("/api/me/purchase-requests/received").with(user("seller")))
-                    .andExpect(jsonPath("$[0].status").value("COMPLETED"))
-                    .andExpect(jsonPath("$[0].issueStatus").value(issueStatus))
-                    .andExpect(jsonPath("$[0].reason").doesNotExist())
-                    .andExpect(jsonPath("$[0].description").doesNotExist());
-            previousStatus = issueStatus;
-        }
+        mvc.perform(신고_상태_변경_요청(10, "SUBMITTED", "IN_REVIEW").session(operator))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
+                .andExpect(jsonPath("$[0].status").value("COMPLETED"))
+                .andExpect(jsonPath("$[0].issueStatus").value("IN_REVIEW"))
+                .andExpect(jsonPath("$[0].issueDecisionReason").doesNotExist());
+        mvc.perform(get("/api/me/purchase-requests/received").with(user("seller")))
+                .andExpect(jsonPath("$[0].status").value("COMPLETED"))
+                .andExpect(jsonPath("$[0].issueStatus").value("IN_REVIEW"))
+                .andExpect(jsonPath("$[0].issueDecisionReason").doesNotExist());
         assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class)).isEqualTo("SOLD");
         verifyNoInteractions(toss);
     }
@@ -1107,7 +1105,7 @@ class PurchaseRequestApiTest {
         var update = 신고_상태_변경_요청(10, "SUBMITTED", "IN_REVIEW").session(operator);
         mvc.perform(update).andExpect(status().isNoContent());
         mvc.perform(update).andExpect(status().isNoContent());
-        mvc.perform(신고_상태_변경_요청(10, "SUBMITTED", "RESOLVED").session(operator))
+        mvc.perform(신고_결정_요청(10, "SUBMITTED", "REFUND_APPROVED", "다른 운영자의 결정").session(operator))
                 .andExpect(status().isConflict());
         mvc.perform(신고_상태_변경_요청(10, "IN_REVIEW", "UNKNOWN").session(operator))
                 .andExpect(status().isBadRequest());
@@ -1115,6 +1113,85 @@ class PurchaseRequestApiTest {
                 .andExpect(status().isNotFound());
         assertThat(jdbc.queryForObject("SELECT status FROM purchase_issue_reports WHERE request_id = 10", String.class))
                 .isEqualTo("IN_REVIEW");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"SUBMITTED, REFUND_APPROVED", "IN_REVIEW, REJECTED", "RESOLVED, REFUND_APPROVED"})
+    void 운영자가_결과와_사유를_저장하면_양쪽_거래_내역에_표시된다(String previousStatus, String result) throws Exception {
+        운영_테스트용_신고를_접수한다();
+        MockHttpSession operator = 운영자로_로그인한다();
+        if ("IN_REVIEW".equals(previousStatus)) {
+            mvc.perform(신고_상태_변경_요청(10, "SUBMITTED", "IN_REVIEW").session(operator))
+                    .andExpect(status().isNoContent());
+        } else if ("RESOLVED".equals(previousStatus)) {
+            jdbc.update("UPDATE purchase_issue_reports SET status = 'RESOLVED' WHERE request_id = 10");
+            mvc.perform(get("/api/admin/purchase-issues").session(operator))
+                    .andExpect(jsonPath("$.issues[0].status").value("RESOLVED"))
+                    .andExpect(jsonPath("$.issues[0].decisionReason").doesNotExist());
+        }
+        jdbc.update("""
+                INSERT INTO purchase_payments (request_id, order_id, amount, payment_key, approved_at)
+                VALUES (10, 'issue-order', 12000, 'issue-payment', CURRENT_TIMESTAMP)
+                """);
+
+        String reason = "예약 내역을 확인해 판단했어요.";
+        mvc.perform(신고_결정_요청(10, previousStatus, result, "  " + reason + "  ").session(operator))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/admin/purchase-issues").session(operator))
+                .andExpect(jsonPath("$.issues[0].status").value(result))
+                .andExpect(jsonPath("$.issues[0].decisionReason").value(reason));
+        mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
+                .andExpect(jsonPath("$[0].status").value("COMPLETED"))
+                .andExpect(jsonPath("$[0].issueStatus").value(result))
+                .andExpect(jsonPath("$[0].issueDecisionReason").value(reason))
+                .andExpect(jsonPath("$[0].description").doesNotExist())
+                .andExpect(jsonPath("$[0].reason").doesNotExist());
+        mvc.perform(get("/api/me/purchase-requests/received").with(user("seller")))
+                .andExpect(jsonPath("$[0].status").value("COMPLETED"))
+                .andExpect(jsonPath("$[0].issueStatus").value(result))
+                .andExpect(jsonPath("$[0].issueDecisionReason").value(reason))
+                .andExpect(jsonPath("$[0].description").doesNotExist())
+                .andExpect(jsonPath("$[0].reason").doesNotExist());
+        mvc.perform(get("/api/me/purchase-requests/sent").with(user("seller")))
+                .andExpect(jsonPath("$").isEmpty());
+        assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class)).isEqualTo("SOLD");
+        assertThat(jdbc.queryForObject("SELECT payment_key FROM purchase_payments WHERE request_id = 10", String.class))
+                .isEqualTo("issue-payment");
+        verifyNoInteractions(toss);
+    }
+
+    @Test
+    void 승인이나_기각에는_유효한_처리_사유가_필요하다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        MockHttpSession operator = 운영자로_로그인한다();
+
+        for (String result : new String[]{"REFUND_APPROVED", "REJECTED"}) {
+            mvc.perform(신고_상태_변경_요청(10, "SUBMITTED", result).session(operator))
+                    .andExpect(status().isBadRequest());
+            mvc.perform(신고_결정_요청(10, "SUBMITTED", result, "   ").session(operator))
+                    .andExpect(status().isBadRequest());
+            mvc.perform(신고_결정_요청(10, "SUBMITTED", result, "가".repeat(501)).session(operator))
+                    .andExpect(status().isBadRequest());
+        }
+        assertThat(jdbc.queryForObject("SELECT status FROM purchase_issue_reports WHERE request_id = 10", String.class))
+                .isEqualTo("SUBMITTED");
+    }
+
+    @Test
+    void 같은_결정은_재시도할_수_있고_확정된_결과나_사유는_덮어쓸_수_없다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        MockHttpSession operator = 운영자로_로그인한다();
+        String reason = "사용을 확인할 수 없어요.";
+        mvc.perform(신고_결정_요청(10, "SUBMITTED", "REFUND_APPROVED", reason).session(operator))
+                .andExpect(status().isNoContent());
+        mvc.perform(신고_결정_요청(10, "SUBMITTED", "REFUND_APPROVED", reason).session(operator))
+                .andExpect(status().isNoContent());
+        mvc.perform(신고_결정_요청(10, "SUBMITTED", "REFUND_APPROVED", "다른 처리 사유").session(operator))
+                .andExpect(status().isConflict());
+        mvc.perform(신고_결정_요청(10, "REFUND_APPROVED", "REJECTED", "결과 변경").session(operator))
+                .andExpect(status().isConflict());
+        assertThat(jdbc.queryForObject("SELECT decision_reason FROM purchase_issue_reports WHERE request_id = 10",
+                String.class)).isEqualTo(reason);
     }
 
     private void 운영_테스트용_신고를_접수한다() throws Exception {
@@ -1143,6 +1220,15 @@ class PurchaseRequestApiTest {
                 .contentType(MediaType.APPLICATION_JSON).content("""
                         {"previousStatus":"%s","status":"%s"}
                         """.formatted(previousStatus, issueStatus));
+    }
+
+    private MockHttpServletRequestBuilder 신고_결정_요청(long requestId, String previousStatus, String issueStatus,
+                                                       String decisionReason) {
+        return patch("/api/admin/purchase-issues/{requestId}/status", requestId).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(TestFixtures.OBJECT_MAPPER.writeValueAsString(
+                        Map.of("previousStatus", previousStatus, "status", issueStatus,
+                                "decisionReason", decisionReason)));
     }
 
     private void 완료된_구매_거래를_저장한다() {

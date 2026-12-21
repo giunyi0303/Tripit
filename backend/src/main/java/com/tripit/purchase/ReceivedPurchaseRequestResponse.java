@@ -19,6 +19,7 @@ public class ReceivedPurchaseRequestResponse {
     private int priceSnapshot;
     private String status;
     private String issueStatus;
+    private String issueDecisionReason;
     private OffsetDateTime createdAt;
     private OffsetDateTime transferDueAt;
     private OffsetDateTime paymentDueAt;
