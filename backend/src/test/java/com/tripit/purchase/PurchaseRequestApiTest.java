@@ -883,6 +883,63 @@ class PurchaseRequestApiTest {
     }
 
     @Test
+    void 예약_중에는_대기_요청을_유지하고_판매_완료_뒤에는_다른_요청을_종료한다() throws Exception {
+        jdbc.update("""
+                INSERT INTO members (id, login_id, password_hash, email, nickname, created_at)
+                VALUES (3, 'waiting-buyer', 'unused', 'waiting@example.com', 'Waiting', CURRENT_TIMESTAMP),
+                       (4, 'rejected-buyer', 'unused', 'rejected@example.com', 'Rejected', CURRENT_TIMESTAMP),
+                       (5, 'withdrawn-buyer', 'unused', 'withdrawn@example.com', 'Withdrawn', CURRENT_TIMESTAMP)
+                """);
+        요청을_저장한다(10, 2);
+        요청을_저장한다(11, 3);
+        요청을_저장한다(12, 4);
+        요청을_저장한다(13, 5);
+        jdbc.update("UPDATE purchase_requests SET status = 'REJECTED' WHERE id = 12");
+        jdbc.update("UPDATE purchase_requests SET status = 'CANCELED' WHERE id = 13");
+        jdbc.update("""
+                INSERT INTO products (id, title, type, price, usage_start_at, usage_end_at, capacity,
+                                      status, sale_ends_at, created_at, seller_id)
+                SELECT 2, 'Another stay', type, price, usage_start_at, usage_end_at, capacity,
+                       status, sale_ends_at, created_at, seller_id
+                FROM products WHERE id = 1
+                """);
+        mvc.perform(post("/api/products/2/purchase-requests").with(user("waiting-buyer")).with(csrf()))
+                .andExpect(status().isOk());
+
+        mvc.perform(post("/api/me/purchase-requests/10/accept").with(user("seller")).with(csrf()))
+                .andExpect(status().isNoContent());
+        assertThat(구매_요청_상태를_조회한다(11)).isEqualTo("REQUESTED");
+        jdbc.update("UPDATE purchase_requests SET status = 'TRANSFERRED' WHERE id = 10");
+        assertThat(구매_요청_상태를_조회한다(11)).isEqualTo("REQUESTED");
+
+        String confirmReceipt = "/api/me/purchase-requests/10/confirm-receipt";
+        mvc.perform(post(confirmReceipt).with(user("buyer")).with(csrf())).andExpect(status().isNoContent());
+
+        assertThat(구매_요청_상태를_조회한다(10)).isEqualTo("COMPLETED");
+        assertThat(구매_요청_상태를_조회한다(11)).isEqualTo("SOLD_TO_OTHER");
+        assertThat(구매_요청_상태를_조회한다(12)).isEqualTo("REJECTED");
+        assertThat(구매_요청_상태를_조회한다(13)).isEqualTo("CANCELED");
+        assertThat(jdbc.queryForObject("SELECT status FROM purchase_requests WHERE product_id = 2", String.class))
+                .isEqualTo("REQUESTED");
+        assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class)).isEqualTo("SOLD");
+
+        mvc.perform(get("/api/me/purchase-requests/sent").with(user("waiting-buyer")))
+                .andExpect(jsonPath("$[?(@.id == 11)].status", containsInAnyOrder("SOLD_TO_OTHER")));
+        mvc.perform(get("/api/me/purchase-requests/received").with(user("seller")))
+                .andExpect(jsonPath("$[?(@.id == 11)].status", containsInAnyOrder("SOLD_TO_OTHER")));
+        mvc.perform(post("/api/me/purchase-requests/11/accept").with(user("seller")).with(csrf()))
+                .andExpect(status().isConflict());
+        mvc.perform(post("/api/me/purchase-requests/11/withdraw").with(user("waiting-buyer")).with(csrf()))
+                .andExpect(status().isConflict());
+
+        LocalDateTime closedAt = jdbc.queryForObject("SELECT updated_at FROM purchase_requests WHERE id = 11",
+                LocalDateTime.class);
+        mvc.perform(post(confirmReceipt).with(user("buyer")).with(csrf())).andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject("SELECT updated_at FROM purchase_requests WHERE id = 11", LocalDateTime.class))
+                .isEqualTo(closedAt);
+    }
+
+    @Test
     void 해당_구매자만_인수_확인할_수_있고_재시도해도_거래는_한_번만_완료된다() throws Exception {
         요청을_저장한다(10, 2);
         jdbc.update("UPDATE products SET status = 'RESERVED' WHERE id = 1");
@@ -915,6 +972,11 @@ class PurchaseRequestApiTest {
     @Test
     void 양도_전에는_인수_확인을_거절하고_상품을_판매_완료할_수_없으면_거래도_되돌린다() throws Exception {
         요청을_저장한다(10, 2);
+        jdbc.update("""
+                INSERT INTO members (id, login_id, password_hash, email, nickname, created_at)
+                VALUES (3, 'waiting-buyer', 'unused', 'waiting@example.com', 'Waiting', CURRENT_TIMESTAMP)
+                """);
+        요청을_저장한다(11, 3);
         jdbc.update("UPDATE products SET status = 'RESERVED' WHERE id = 1");
         jdbc.update("UPDATE purchase_requests SET status = 'PAID' WHERE id = 10");
         String url = "/api/me/purchase-requests/10/confirm-receipt";
@@ -929,6 +991,7 @@ class PurchaseRequestApiTest {
                 .isEqualTo("TRANSFERRED");
         assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class))
                 .isEqualTo("ON_SALE");
+        assertThat(구매_요청_상태를_조회한다(11)).isEqualTo("REQUESTED");
     }
 
     @Test

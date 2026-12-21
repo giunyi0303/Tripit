@@ -120,7 +120,7 @@ CREATE TABLE IF NOT EXISTS purchase_requests (
     CONSTRAINT chk_purchase_requests_status
         CHECK (status IN (
             'REQUESTED', 'ACCEPTED', 'PAID', 'TRANSFERRED', 'COMPLETED',
-            'REJECTED', 'CANCELED', 'EXPIRED'
+            'REJECTED', 'CANCELED', 'EXPIRED', 'SOLD_TO_OTHER'
         )),
 
     INDEX idx_purchase_requests_buyer (buyer_id, created_at, id),

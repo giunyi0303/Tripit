@@ -25,6 +25,8 @@ public interface PurchaseTransferMapper {
 
     int markProductSold(@Param("productId") long productId);
 
+    void closePendingRequestsForSoldProduct(@Param("productId") long productId);
+
     String findBuyerTransfer(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
 
     List<ReminderCandidate> findUpcomingTransfers();

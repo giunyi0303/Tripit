@@ -52,6 +52,7 @@ const statusLabels = {
   CANCELED: '취소 완료',
   WITHDRAWN: '요청 철회',
   EXPIRED: '기한 만료',
+  SOLD_TO_OTHER: '다른 구매자에게 판매 완료',
 };
 const productStatusLabels = {
   ON_SALE: '판매 중',
@@ -689,7 +690,8 @@ onUnmounted(() => {
   font-weight: 700;
 }
 .received-status[data-status="COMPLETED"] { background: #e6f3e9; color: #1f5c39; }
-.received-status[data-status="CANCELED"], .received-status[data-status="WITHDRAWN"], .received-status[data-status="EXPIRED"],
+.received-status[data-status="CANCELED"], .received-status[data-status="WITHDRAWN"],
+.received-status[data-status="EXPIRED"], .received-status[data-status="SOLD_TO_OTHER"],
 .received-status[data-status="REJECTED"] { background: #eceef1; color: #465468; }
 .received-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .received-actions button { min-height: 38px; margin: 0; padding: 6px 12px; font-size: 13px; }

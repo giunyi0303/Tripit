@@ -143,6 +143,10 @@ async function requestPurchase() {
       purchaseNotice.value = '이미 철회한 구매 요청이에요.';
       return;
     }
+    if (result.status === 'SOLD_TO_OTHER') {
+      purchaseNotice.value = '이미 다른 구매자에게 판매된 상품이에요.';
+      return;
+    }
     purchaseNotice.value = result.status === 'REQUESTED'
       ? `구매 요청 #${result.id}이 접수됐어요. 판매자 응답을 기다려 주세요.`
       : `이미 접수된 구매 요청 #${result.id}이 있어요.`;

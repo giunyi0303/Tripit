@@ -81,6 +81,12 @@
         WHERE id = #{productId} AND status = 'RESERVED'
     </update>
 
+    <update id="closePendingRequestsForSoldProduct">
+        UPDATE purchase_requests
+        SET status = 'SOLD_TO_OTHER', updated_at = UTC_TIMESTAMP(6)
+        WHERE product_id = #{productId} AND status = 'REQUESTED'
+    </update>
+
     <select id="findBuyerTransfer" resultType="string">
         SELECT pt.transfer_details
         FROM purchase_transfers pt

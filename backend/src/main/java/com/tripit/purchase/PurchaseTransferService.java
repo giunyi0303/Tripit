@@ -37,6 +37,7 @@ public class PurchaseTransferService {
         if (transfers.markCompleted(requestId, buyerId) != 1 || transfers.markProductSold(productId) != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "거래를 완료할 수 없는 상태입니다.");
         }
+        transfers.closePendingRequestsForSoldProduct(productId);
     }
 
     @Transactional
