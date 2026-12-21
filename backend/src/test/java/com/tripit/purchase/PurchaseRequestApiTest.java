@@ -9,6 +9,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -34,6 +35,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
@@ -1024,6 +1026,123 @@ class PurchaseRequestApiTest {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void 활성_운영자만_신고를_조회하거나_처리할_수_있다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        String url = "/api/admin/purchase-issues";
+
+        mvc.perform(get(url)).andExpect(status().isUnauthorized());
+        mvc.perform(get(url + "/access")).andExpect(status().isUnauthorized());
+        mvc.perform(patch(url + "/10/status").with(csrf())).andExpect(status().isUnauthorized());
+        for (String loginId : new String[]{"buyer", "seller", "inactive-operator"}) {
+            mvc.perform(get(url + "/access").with(user(loginId)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.canManageIssues").value(false));
+            mvc.perform(get(url).with(user(loginId).roles("ADMIN"))).andExpect(status().isForbidden());
+            mvc.perform(신고_상태_변경_요청(10, "SUBMITTED", "IN_REVIEW").with(user(loginId)))
+                    .andExpect(status().isForbidden());
+        }
+        MockHttpSession operator = 운영자로_로그인한다();
+        mvc.perform(get(url + "/access").session(operator))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.canManageIssues").value(true));
+        mvc.perform(get(url).session(operator))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.issues[0].requestId").value("10"))
+                .andExpect(jsonPath("$.issues[0].productTitle").value("Test stay"))
+                .andExpect(jsonPath("$.issues[0].reason").value("INVALID_RESERVATION"))
+                .andExpect(jsonPath("$.issues[0].description").value("예약을 확인할 수 없어요."))
+                .andExpect(jsonPath("$.issues[0].status").value("SUBMITTED"))
+                .andExpect(jsonPath("$.issues[0].createdAt").isString())
+                .andExpect(jsonPath("$.hasNext").value(false));
+    }
+
+    @Test
+    void 운영자_권한을_회수하면_기존_세션도_신고에_접근할_수_없다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        MockHttpSession operator = 운영자로_로그인한다();
+        String url = "/api/admin/purchase-issues";
+        mvc.perform(get(url).session(operator)).andExpect(status().isOk());
+
+        jdbc.update("UPDATE members SET member_role = 'USER' WHERE login_id = 'operator'");
+
+        mvc.perform(get(url + "/access").session(operator))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.canManageIssues").value(false));
+        mvc.perform(get(url).session(operator)).andExpect(status().isForbidden());
+        mvc.perform(신고_상태_변경_요청(10, "SUBMITTED", "IN_REVIEW").session(operator))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void 운영자가_바꾼_신고_상태를_구매자와_판매자가_확인할_수_있다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        MockHttpSession operator = 운영자로_로그인한다();
+        String previousStatus = "SUBMITTED";
+        for (String issueStatus : new String[]{"IN_REVIEW", "RESOLVED"}) {
+            mvc.perform(신고_상태_변경_요청(10, previousStatus, issueStatus).session(operator))
+                    .andExpect(status().isNoContent());
+            mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
+                    .andExpect(jsonPath("$[0].status").value("COMPLETED"))
+                    .andExpect(jsonPath("$[0].issueStatus").value(issueStatus))
+                    .andExpect(jsonPath("$[0].reason").doesNotExist())
+                    .andExpect(jsonPath("$[0].description").doesNotExist());
+            mvc.perform(get("/api/me/purchase-requests/received").with(user("seller")))
+                    .andExpect(jsonPath("$[0].status").value("COMPLETED"))
+                    .andExpect(jsonPath("$[0].issueStatus").value(issueStatus))
+                    .andExpect(jsonPath("$[0].reason").doesNotExist())
+                    .andExpect(jsonPath("$[0].description").doesNotExist());
+            previousStatus = issueStatus;
+        }
+        assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class)).isEqualTo("SOLD");
+        verifyNoInteractions(toss);
+    }
+
+    @Test
+    void 신고_상태를_중복_저장해도_되고_오래된_상태로_새_변경을_덮어쓸_수_없다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        MockHttpSession operator = 운영자로_로그인한다();
+        var update = 신고_상태_변경_요청(10, "SUBMITTED", "IN_REVIEW").session(operator);
+        mvc.perform(update).andExpect(status().isNoContent());
+        mvc.perform(update).andExpect(status().isNoContent());
+        mvc.perform(신고_상태_변경_요청(10, "SUBMITTED", "RESOLVED").session(operator))
+                .andExpect(status().isConflict());
+        mvc.perform(신고_상태_변경_요청(10, "IN_REVIEW", "UNKNOWN").session(operator))
+                .andExpect(status().isBadRequest());
+        mvc.perform(신고_상태_변경_요청(99, "SUBMITTED", "IN_REVIEW").session(operator))
+                .andExpect(status().isNotFound());
+        assertThat(jdbc.queryForObject("SELECT status FROM purchase_issue_reports WHERE request_id = 10", String.class))
+                .isEqualTo("IN_REVIEW");
+    }
+
+    private void 운영_테스트용_신고를_접수한다() throws Exception {
+        jdbc.update("""
+                INSERT INTO members (id, login_id, password_hash, email, nickname, status, member_role, created_at)
+                VALUES (3, 'operator', '{noop}purchase-issue-test', 'operator@example.com', 'Operator',
+                           'ACTIVE', 'ADMIN', CURRENT_TIMESTAMP),
+                       (4, 'inactive-operator', 'unused', 'inactive@example.com', 'Inactive',
+                           'WITHDRAWN', 'ADMIN', CURRENT_TIMESTAMP)
+                """);
+        완료된_구매_거래를_저장한다();
+        mvc.perform(문제_신고_요청("buyer", "INVALID_RESERVATION", "예약을 확인할 수 없어요."))
+                .andExpect(status().isNoContent());
+    }
+
+    private MockHttpSession 운영자로_로그인한다() throws Exception {
+        return (MockHttpSession) mvc.perform(post("/api/login").with(csrf())
+                        .param("loginId", "operator")
+                        .param("password", "purchase-issue-test"))
+                .andExpect(status().isNoContent())
+                .andReturn().getRequest().getSession(false);
+    }
+
+    private MockHttpServletRequestBuilder 신고_상태_변경_요청(long requestId, String previousStatus, String issueStatus) {
+        return patch("/api/admin/purchase-issues/{requestId}/status", requestId).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"previousStatus":"%s","status":"%s"}
+                        """.formatted(previousStatus, issueStatus));
     }
 
     private void 완료된_구매_거래를_저장한다() {

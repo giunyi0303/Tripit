@@ -70,6 +70,22 @@ npm run dev
 
 Vite가 표시한 주소(기본 `http://localhost:5173`)로 접속한다. Vue의 `/api` 요청은 Spring의 `8080` 포트로 전달된다.
 
+### 거래 문제 신고 운영자 설정
+
+기존 DB에서는 서비스가 사용하는 스키마를 선택한 뒤 [회원 권한 추가 SQL](backend/db/mysql-member-role.sql)을 실행한다. 앱의 회원가입 화면에서 운영용 계정을 만들고, 다음 SQL의 `operator_login`을 실제 로그인 아이디로 바꿔 실행한다.
+
+```sql
+UPDATE members
+SET member_role = 'ADMIN'
+WHERE login_id = 'operator_login' AND status = 'ACTIVE';
+
+SELECT login_id, status, member_role
+FROM members
+WHERE member_role = 'ADMIN';
+```
+
+조회 결과에 지정한 계정 한 개가 있는지 확인한다. 운영 계정으로 로그인하면 프로필 메뉴에 **거래 문제 관리**가 나타난다. 권한을 회수할 때는 해당 계정의 `member_role`을 `USER`로 되돌린다. 신고 API는 각 요청에서 활성 계정의 DB 권한을 확인한다.
+
 ### 3. 시연 계정 확인
 
 | 테스트 아이디 | 비밀번호 | 내 판매 매물 |

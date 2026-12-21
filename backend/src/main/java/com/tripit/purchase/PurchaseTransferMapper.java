@@ -1,5 +1,6 @@
 package com.tripit.purchase;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 import org.apache.ibatis.annotations.Mapper;
@@ -26,6 +27,13 @@ public interface PurchaseTransferMapper {
     void insertIssueReport(@Param("requestId") long requestId, @Param("reason") String reason,
                            @Param("description") String description);
 
+    List<IssueReportForReview> findIssueReports(@Param("offset") long offset, @Param("limit") int limit);
+
+    String findIssueStatus(@Param("requestId") long requestId);
+
+    int updateIssueStatus(@Param("requestId") long requestId, @Param("previousStatus") String previousStatus,
+                          @Param("status") String status);
+
     int markCompleted(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
 
     int markProductSold(@Param("productId") long productId);
@@ -37,6 +45,9 @@ public interface PurchaseTransferMapper {
     List<ReminderCandidate> findUpcomingTransfers();
 
     int markReminderSent(@Param("requestId") long requestId);
+
+    record IssueReportForReview(String requestId, String productTitle, String reason, String description,
+                                String status, LocalDateTime createdAt) {}
 
     record ReminderCandidate(long requestId, long productId, long sellerId) {}
 

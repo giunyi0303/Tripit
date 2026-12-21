@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { sessionPost } from './security.js';
 import { openCardPayment } from './tossPayment.js';
+import { issueReasonLabels as issueReasons, issueStatusLabels } from './purchaseIssues.js';
 
 const props = defineProps({ sent: Boolean });
 const requests = ref([]);
@@ -63,12 +64,6 @@ const productStatusLabels = {
   RESERVED: '예약 중',
   SOLD: '판매 완료',
   EXPIRED: '판매 마감',
-};
-const issueReasons = {
-  INVALID_RESERVATION: '예약 확인 불가',
-  ALREADY_USED: '이미 사용된 티켓',
-  DIFFERENT_TERMS: '안내와 다른 이용 조건',
-  OTHER: '기타',
 };
 const won = new Intl.NumberFormat('ko-KR');
 const clock = new Intl.DateTimeFormat('ko-KR', {
@@ -560,8 +555,8 @@ onUnmounted(() => {
             <div class="received-next">
               <div class="received-summary">
                 <span class="received-status" :data-status="request.status">{{ statusLabels[request.status] ?? request.status }}</span>
-                <span v-if="request.issueStatus === 'SUBMITTED'" class="received-status issue-status" role="status">
-                  문제 접수됨
+                <span v-if="request.issueStatus" class="received-status issue-status" role="status">
+                  {{ issueStatusLabels[request.issueStatus] ?? request.issueStatus }}
                 </span>
                 <span v-if="request.status === 'ACCEPTED' && request.paymentDueAt" class="received-deadline">
                   {{ paymentDeadlinePassed(request) ? "결제 기한이 지났어요." : "결제 기한" }}

@@ -15,6 +15,7 @@ import TripHeader from './TripHeader.vue';
 import CourseRecommend from './CourseRecommend.vue';
 import SavedCourses from './SavedCourses.vue';
 import LlmDashboard from './LlmDashboard.vue';
+import PurchaseIssueModeration from './PurchaseIssueModeration.vue';
 import CourseAlerts from './CourseAlerts.vue';
 import PreviewTab from './PreviewTab.vue';
 import { sessionPost } from './security.js';
@@ -54,6 +55,7 @@ function accountWithdrawn() {
   showAccountNotice('회원탈퇴가 완료됐어요.', '#/');
 }
 const signedInAs = ref('');
+const canManagePurchaseIssues = ref(false);
 const nickname = ref('');
 const loggingOut = ref(false);
 const authFeedback = ref('');
@@ -71,6 +73,21 @@ const tradeViewVersion = ref(0);
 let openPurchaseNotification;
 let refreshChatNotifications;
 const socketVersion = ref(0);
+
+watch(signedInAs, async (loginId, _previous, onCleanup) => {
+  canManagePurchaseIssues.value = false;
+  if (!loginId) return;
+  const request = new AbortController();
+  onCleanup(() => request.abort());
+  try {
+    const response = await fetch('/api/admin/purchase-issues/access', { cache: 'no-store', signal: request.signal });
+    if (!response.ok) return;
+    const access = await response.json();
+    if (!request.signal.aborted) canManagePurchaseIssues.value = access.canManageIssues === true;
+  } catch {
+    // Keep the operator menu hidden until access can be verified.
+  }
+});
 
 watch(signedInAs, (loginId, _previous, onCleanup) => {
   chatEvent.value = null;
@@ -303,6 +320,7 @@ onUnmounted(() => {
   <TripHeader :current-hash="currentHash" :signed-in-as="signedInAs" :nickname="nickname"
                :checking-session="checkingSession" :logging-out="loggingOut"
               :chat-notifications="chatNotifications" :purchase-notifications="purchaseNotifications"
+              :can-manage-purchase-issues="canManagePurchaseIssues"
               @purchase-notification-opened="openPurchaseNotification?.($event)" @logout="logout" />
   <div v-if="accountNotice" class="profile-toast" role="status">{{ accountNotice }}</div>
   <p v-if="authFeedback" class="container signup-error" role="alert">{{ authFeedback }}</p>
@@ -334,6 +352,8 @@ onUnmounted(() => {
   <SavedCourses v-else-if="currentHash === '#/courses/saved'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
   <CourseAlerts v-else-if="currentHash === '#/courses/alerts'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
   <LlmDashboard v-else-if="currentHash === '#/dev/llm'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
+  <PurchaseIssueModeration v-else-if="currentHash === '#/admin/purchase-issues'" :key="signedInAs"
+                           :signed-in-as="signedInAs" :checking-session="checkingSession" />
   <PreviewTab v-else-if="chatRoomId || ['#/courses', '#/courses/saved', '#/chat', '#/trades', '#/trades/sales'].includes(currentHash)"
               :key="`${signedInAs}:${currentHash}:${currentHash.startsWith('#/trades') ? tradeViewVersion : 0}`" :route="chatRoomId ? '#/chat' : currentHash" :room="currentRoom"
               :room-id="chatRoomId" :chat-event="chatEvent" :socket-version="socketVersion"
