@@ -29,17 +29,21 @@ const salesHash = '#/my/sales';
 const profileHash = '#/my/profile';
 const passwordHash = '#/my/profile/password';
 const withdrawalHash = '#/my/profile/withdrawal';
-const accountNotice = ref('');
+const toastNotice = ref('');
 const openedRoom = ref(null);
 const listingView = ref({ page: 0, type: '', query: '' });
-let accountNoticeTimeout;
+let toastTimeout;
 
 function showAccountNotice(message, destination) {
   window.location.hash = destination;
   window.scrollTo(0, 0);
-  accountNotice.value = message;
-  clearTimeout(accountNoticeTimeout);
-  accountNoticeTimeout = setTimeout(() => { accountNotice.value = ''; }, 4500);
+  showToast(message);
+}
+
+function showToast(message) {
+  toastNotice.value = message;
+  clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => { toastNotice.value = ''; }, 4500);
 }
 
 function passwordChanged() {
@@ -314,7 +318,7 @@ onMounted(() => {
 });
 onUnmounted(() => {
   window.removeEventListener('hashchange', syncLocation);
-  clearTimeout(accountNoticeTimeout);
+  clearTimeout(toastTimeout);
   sessionRequest?.abort();
 });
 </script>
@@ -325,7 +329,7 @@ onUnmounted(() => {
               :chat-notifications="chatNotifications" :purchase-notifications="purchaseNotifications"
               :can-manage-purchase-issues="canManagePurchaseIssues"
               @purchase-notification-opened="openPurchaseNotification?.($event)" @logout="logout" />
-  <div v-if="accountNotice" class="profile-toast" role="status">{{ accountNotice }}</div>
+  <div v-if="toastNotice" class="profile-toast" role="status">{{ toastNotice }}</div>
   <p v-if="authFeedback" class="container signup-error" role="alert">{{ authFeedback }}</p>
   <SellListing v-if="currentHash === sellHash" />
   <PostBoard v-else-if="currentHash === boardHash" />
@@ -363,6 +367,6 @@ onUnmounted(() => {
               @messages-read="refreshAfterRead" />
   <ProductDetail v-else-if="publicProductId" :key="publicProductId" :product-id="publicProductId"
                  :signed-in="Boolean(signedInAs)" :checking-session="checkingSession"
-                 @chat-opened="openChatRoom" />
+                 @chat-opened="openChatRoom" @purchase-notice="showToast" />
   <ListingHome v-else v-model:view="listingView" />
 </template>

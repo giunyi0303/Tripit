@@ -10,12 +10,11 @@ const props = defineProps({
   checkingSession: Boolean,
 });
 
-const emit = defineEmits(['chat-opened']);
+const emit = defineEmits(['chat-opened', 'purchase-notice']);
 const product = ref(null);
 const openingChat = ref(false);
 const chatError = ref('');
 const submittingPurchase = ref(false);
-const purchaseNotice = ref('');
 const purchaseError = ref('');
 let purchaseRequest;
 let chatRequest;
@@ -111,7 +110,6 @@ async function requestPurchase() {
 
   submittingPurchase.value = true;
   purchaseError.value = '';
-  purchaseNotice.value = '';
   const controller = new AbortController();
   purchaseRequest = controller;
 
@@ -140,12 +138,12 @@ async function requestPurchase() {
     const result = await response.json();
     if (controller.signal.aborted) return;
     if (result.status === 'SOLD_TO_OTHER') {
-      purchaseNotice.value = '이미 다른 구매자에게 판매된 상품이에요.';
+      purchaseError.value = '이미 다른 구매자에게 판매된 상품이에요.';
       return;
     }
-    purchaseNotice.value = result.status === 'REQUESTED'
-      ? `구매 요청 #${result.id}이 접수됐어요. 판매자 응답을 기다려 주세요.`
-      : `이미 접수된 구매 요청 #${result.id}이 있어요.`;
+    emit('purchase-notice', result.status === 'REQUESTED'
+      ? '구매 요청이 접수됐어요.'
+      : '이미 접수된 구매 요청이 있어요.');
   } catch {
     if (!controller.signal.aborted) purchaseError.value = '구매 요청을 보내지 못했어요. 다시 시도해 주세요.';
   } finally {
@@ -289,7 +287,7 @@ onUnmounted(() => {
           <p v-if="chatError" class="signup-error" role="alert">{{ chatError }}</p>
           <p v-if="purchaseError" class="signup-error" role="alert">{{ purchaseError }}</p>
           <p id="purchase-actions-status" class="detail-actions-status" role="status">
-            {{ purchaseNotice || (product.status === 'RESERVED' ? '거래 상태는 내 거래에서 확인할 수 있어요.' : '판매자에게 구매 요청을 보내요.') }}
+            {{ product.status === 'RESERVED' ? '거래 상태는 내 거래에서 확인할 수 있어요.' : '판매자에게 구매 요청을 보내요.' }}
           </p>
           <a v-if="product.status === 'ON_SALE'" :href="`#/courses?product=${productId}`" class="detail-course">이 매물로 AI 여행 코스 만들기</a>
         </section>
