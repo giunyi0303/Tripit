@@ -6,6 +6,7 @@ import { openCardPayment } from './tossPayment.js';
 import { issueReasonLabels as issueReasons, issueStatusLabels } from './purchaseIssues.js';
 
 const props = defineProps({ sent: Boolean });
+const emit = defineEmits(['purchase-notice']);
 const requests = ref([]);
 const status = ref('loading');
 const submitting = ref(false);
@@ -450,6 +451,8 @@ async function submitRequestAction(request, action) {
         : '이미 처리됐거나 예약할 수 없는 요청이에요.';
     } else if (response.status !== 204) {
       throw new Error('Purchase request action failed');
+    } else if (!paying) {
+      emit('purchase-notice', action === 'accept' ? '구매 요청을 수락했어요.' : '구매 요청을 거절했어요.');
     }
     await loadRequests();
   } catch {

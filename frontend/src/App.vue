@@ -364,7 +364,7 @@ onUnmounted(() => {
   <PreviewTab v-else-if="chatRoomId || ['#/courses', '#/courses/saved', '#/chat', '#/trades', '#/trades/sales'].includes(currentHash)"
               :key="`${signedInAs}:${currentHash}:${currentHash.startsWith('#/trades') ? tradeViewVersion : 0}`" :route="chatRoomId ? '#/chat' : currentHash" :room="currentRoom"
               :room-id="chatRoomId" :chat-event="chatEvent" :socket-version="socketVersion"
-              @messages-read="refreshAfterRead" />
+              @messages-read="refreshAfterRead" @purchase-notice="showToast" />
   <ProductDetail v-else-if="publicProductId" :key="publicProductId" :product-id="publicProductId"
                  :signed-in="Boolean(signedInAs)" :checking-session="checkingSession"
                  @chat-opened="openChatRoom" @purchase-notice="showToast" />

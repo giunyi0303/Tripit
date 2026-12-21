@@ -11,7 +11,7 @@ const props = defineProps({
   chatEvent: Object,
   socketVersion: Number,
 });
-const emit = defineEmits(['messages-read']);
+const emit = defineEmits(['messages-read', 'purchase-notice']);
 const courses = computed(() => props.route.startsWith('#/courses'));
 const saved = computed(() => props.route === '#/courses/saved');
 
@@ -153,7 +153,8 @@ onUnmounted(() => lifetime.abort());
       <a href="#/trades" :aria-current="route === '#/trades' ? 'page' : undefined">구매 내역</a>
       <a href="#/trades/sales" :aria-current="route === '#/trades/sales' ? 'page' : undefined">판매 내역</a>
     </nav>
-    <PurchaseRequests :key="route" :sent="route === '#/trades'" />
+    <PurchaseRequests :key="route" :sent="route === '#/trades'"
+                      @purchase-notice="emit('purchase-notice', $event)" />
   </main>
 </template>
 
