@@ -64,18 +64,25 @@ public class PurchaseTransferService {
             for (var image : images) {
                 evidence.insert(requestId, image);
             }
+            var target = transfers.findIssueParticipants(requestId);
+            notifications.store(target.sellerId(), target.productId(), requestId,
+                    PurchaseNotifications.Kind.PURCHASE_ISSUE_SUBMITTED);
         }
     }
 
     @Transactional
     public void respondToIssue(long requestId, String loginId, String description) {
         long sellerId = requireActiveMember(loginId);
-        if (transfers.findTransferRecipient(requestId, sellerId) == null
-                || transfers.lockIssueStatus(requestId) == null) {
+        var recipient = transfers.findTransferRecipient(requestId, sellerId);
+        if (recipient == null || transfers.lockIssueStatus(requestId) == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "신고를 찾을 수 없어요.");
         }
         if (transfers.saveSellerIssueResponse(requestId, description.strip()) != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 소명을 제출했거나 신고 처리가 종료됐어요.");
+        }
+        for (long operatorId : members.findActiveAdminIds()) {
+            notifications.store(operatorId, recipient.productId(), requestId,
+                    PurchaseNotifications.Kind.PURCHASE_ISSUE_RESPONSE);
         }
     }
 

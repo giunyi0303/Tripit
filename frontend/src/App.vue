@@ -68,7 +68,7 @@ const purchaseNotifications = ref([]);
 const sellerPurchaseNotificationTypes = new Set([
   'PURCHASE_REQUESTED', 'PURCHASE_PAID', 'PURCHASE_TRANSFER_DUE', 'PURCHASE_CANCEL_REQUESTED',
   'PURCHASE_WITHDRAWN', 'PURCHASE_COMPLETED', 'PURCHASE_SALE_CANCELED',
-  'PURCHASE_SALE_ISSUE_REJECTED', 'PURCHASE_SALE_ISSUE_REFUNDED',
+  'PURCHASE_ISSUE_SUBMITTED', 'PURCHASE_SALE_ISSUE_REJECTED', 'PURCHASE_SALE_ISSUE_REFUNDED',
 ]);
 const tradeViewVersion = ref(0);
 let openPurchaseNotification;
@@ -134,7 +134,9 @@ watch(signedInAs, (loginId, _previous, onCleanup) => {
       if (!stopped && request === purchaseNotificationRequest && Array.isArray(notifications)) {
         purchaseNotifications.value = notifications.map(notification => ({
           ...notification,
-          destination: sellerPurchaseNotificationTypes.has(notification.type) ? '#/trades/sales' : '#/trades',
+          destination: notification.type === 'PURCHASE_ISSUE_RESPONSE'
+            ? '#/admin/purchase-issues'
+            : sellerPurchaseNotificationTypes.has(notification.type) ? '#/trades/sales' : '#/trades',
         }));
       }
     } catch {

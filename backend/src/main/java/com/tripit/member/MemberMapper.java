@@ -1,5 +1,7 @@
 package com.tripit.member;
 
+import java.util.List;
+
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -17,6 +19,8 @@ public interface MemberMapper {
     MemberLoginInfo findByLoginId(@Param("loginId") String loginId);
 
     boolean isActiveAdmin(@Param("loginId") String loginId);
+
+    List<Long> findActiveAdminIds();
 
     Long lockActiveMemberId(@Param("loginId") String loginId);
 

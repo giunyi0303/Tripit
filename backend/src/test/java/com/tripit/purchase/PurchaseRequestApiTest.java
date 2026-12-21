@@ -6,6 +6,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -1342,7 +1343,7 @@ class PurchaseRequestApiTest {
     }
 
     @Test
-    void 해당_판매자만_소명을_한_번_제출하고_운영자는_신고와_함께_조회한다() throws Exception {
+    void 해당_판매자가_소명을_재시도해도_활성_운영자에게만_한_번_알린다() throws Exception {
         운영_테스트용_신고를_접수한다();
         String url = "/api/me/purchase-requests/10/issue-report/seller-response";
         mvc.perform(get("/api/me/purchase-requests/received").with(user("seller")))
@@ -1374,6 +1375,27 @@ class PurchaseRequestApiTest {
                 .andExpect(jsonPath("$.issues[0].sellerResponse").value("발급처에서 유효한 티켓으로 확인했어요."));
         mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
                 .andExpect(jsonPath("$[0].sellerResponse").doesNotExist());
+        assertThat(jdbc.queryForList("SELECT CONCAT(member_id, ':', type) FROM notifications", String.class))
+                .containsExactly("3:PURCHASE_ISSUE_RESPONSE");
+        mvc.perform(get("/api/me/purchase-notifications").session(운영자로_로그인한다()))
+                .andExpect(jsonPath("$[0].type").value("PURCHASE_ISSUE_RESPONSE"));
+        verify(socketHandler).sendPurchaseNotification("operator", 10L);
+        verifyNoMoreInteractions(socketHandler);
+    }
+
+    @Test
+    void 구매자가_신고를_재전송해도_해당_판매자에게만_한_번_알린다() throws Exception {
+        완료된_구매_거래를_저장한다();
+        var request = 문제_신고_요청("buyer", "INVALID_RESERVATION", "예약 확인이 필요해요.");
+        mvc.perform(request).andExpect(status().isNoContent());
+        mvc.perform(request).andExpect(status().isNoContent());
+
+        assertThat(jdbc.queryForList("SELECT CONCAT(member_id, ':', type) FROM notifications", String.class))
+                .containsExactly("1:PURCHASE_ISSUE_SUBMITTED");
+        mvc.perform(get("/api/me/purchase-notifications").with(user("seller")))
+                .andExpect(jsonPath("$[0].type").value("PURCHASE_ISSUE_SUBMITTED"));
+        verify(socketHandler).sendPurchaseNotification("seller", 10L);
+        verifyNoMoreInteractions(socketHandler);
     }
 
     @Test
@@ -1466,8 +1488,10 @@ class PurchaseRequestApiTest {
                            'WITHDRAWN', 'ADMIN', CURRENT_TIMESTAMP)
                 """);
         완료된_구매_거래를_저장한다();
-        mvc.perform(문제_신고_요청("buyer", "INVALID_RESERVATION", "예약을 확인할 수 없어요."))
-                .andExpect(status().isNoContent());
+        jdbc.update("""
+                INSERT INTO purchase_issue_reports (request_id, reason, description, created_at)
+                VALUES (10, 'INVALID_RESERVATION', '예약을 확인할 수 없어요.', CURRENT_TIMESTAMP)
+                """);
     }
 
     private MockHttpSession 운영자로_로그인한다() throws Exception {

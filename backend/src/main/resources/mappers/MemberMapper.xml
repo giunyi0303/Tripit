@@ -22,6 +22,9 @@
             WHERE login_id = #{loginId} AND status = 'ACTIVE' AND member_role = 'ADMIN'
         )
     </select>
+    <select id="findActiveAdminIds" resultType="long">
+        SELECT id FROM members WHERE status = 'ACTIVE' AND member_role = 'ADMIN' ORDER BY id
+    </select>
     <select id="lockActiveMemberId" resultType="java.lang.Long">
         SELECT id
         FROM members

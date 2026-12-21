@@ -45,6 +45,8 @@ public class PurchaseNotifications {
         PURCHASE_COMPLETED("구매자가 인수를 확인해 거래가 완료됐어요."),
         PURCHASE_CANCELED("결제 전액 취소가 완료됐어요."),
         PURCHASE_SALE_CANCELED("결제 전액 취소가 완료됐어요."),
+        PURCHASE_ISSUE_SUBMITTED("구매자가 거래 문제를 신고했어요."),
+        PURCHASE_ISSUE_RESPONSE("판매자가 거래 문제 신고에 소명을 제출했어요."),
         PURCHASE_ISSUE_REJECTED("운영자가 거래 문제 신고를 기각했어요."),
         PURCHASE_SALE_ISSUE_REJECTED("운영자가 거래 문제 신고를 기각했어요."),
         PURCHASE_ISSUE_REFUNDED("거래 문제 신고에 따른 전액 환불이 완료됐어요."),
