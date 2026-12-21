@@ -6,6 +6,7 @@ import com.tripit.member.MemberLoginInfo;
 import com.tripit.member.MemberMapper;
 import com.tripit.product.ElectronicTicketMapper;
 import com.tripit.purchase.PurchasePaymentMapper.PaymentOrder;
+import com.tripit.purchase.PurchaseRequestMapper.ExpiredReservation;
 import com.tripit.purchase.PurchaseRequestMapper.ProductForPurchase;
 import com.tripit.purchase.TossCardPaymentClient.Approval;
 import com.tripit.purchase.TossCardPaymentClient.Confirmation;
@@ -60,14 +61,57 @@ public class PurchasePaymentService {
 
         requirePayable(requestId, buyerId, product);
         Approval approval = toss.confirm(confirmation);
-        if (approval == null || !"DONE".equals(approval.status()) || !"KRW".equals(approval.currency())
-                || !confirmation.paymentKey().equals(approval.paymentKey())
-                || !order.getOrderId().equals(approval.orderId())
-                || approval.totalAmount() == null || approval.totalAmount() != order.getAmount()) {
+        if (!matchesOrder(order, approval) || !"DONE".equals(approval.status())
+                || !confirmation.paymentKey().equals(approval.paymentKey())) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "결제사 승인 결과가 주문과 일치하지 않습니다.");
         }
 
+        storeApproval(requestId, buyerId, product, approval);
+    }
+
+    @Transactional
+    public void expireReservation(ExpiredReservation reservation) {
+        long requestId = reservation.requestId();
+        ProductForPurchase product = requests.lockProduct(reservation.productId());
+        if (product == null || !"RESERVED".equals(product.getStatus())
+                || !Boolean.TRUE.equals(requests.lockExpiredReservation(requestId))) {
+            return;
+        }
+
+        PaymentOrder order = payments.lockOrder(requestId);
+        if (order != null) {
+            if (order.getPaymentKey() != null) return;
+
+            // A successful approval may have reached Toss before the local transaction failed.
+            Approval payment = toss.findPaymentByOrderId(order.getOrderId()).orElse(null);
+            if (payment != null) {
+                if (!matchesOrder(order, payment)) return;
+                switch (payment.status()) {
+                    case "DONE" -> {
+                        storeApproval(requestId, reservation.buyerId(), product, payment);
+                        return;
+                    }
+                    case "ABORTED", "EXPIRED", "CANCELED" -> { }
+                    default -> { return; }
+                }
+            }
+        }
+
+        if (requests.expireRequest(requestId) != 1 || requests.releaseReservation(product.getId()) != 1) {
+            throw new IllegalStateException("Could not expire unpaid reservation " + requestId);
+        }
+    }
+
+    private boolean matchesOrder(PaymentOrder order, Approval payment) {
+        return payment != null && payment.paymentKey() != null && !payment.paymentKey().isBlank()
+                && payment.status() != null && "KRW".equals(payment.currency())
+                && order.getOrderId().equals(payment.orderId())
+                && Integer.valueOf(order.getAmount()).equals(payment.totalAmount());
+    }
+
+    private void storeApproval(long requestId, long buyerId, ProductForPurchase product, Approval approval) {
         boolean electronicDelivery = electronicTickets.existsForProduct(product.getId());
+
         if (requests.markPaid(requestId, buyerId, !electronicDelivery) != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "결제 결과를 저장할 수 없습니다.");
         }
@@ -112,7 +156,7 @@ public class PurchasePaymentService {
         if (transfers.markCanceled(requestId, buyerId) != 1) {
             throw new IllegalStateException("결제 취소 결과를 저장할 수 없습니다.");
         }
-        requests.releaseCanceledReservation(target.productId());
+        requests.releaseReservation(target.productId());
     }
 
     private long requireActiveBuyer(String loginId) {

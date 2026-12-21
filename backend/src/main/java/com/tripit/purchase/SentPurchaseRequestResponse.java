@@ -21,6 +21,11 @@ public class SentPurchaseRequestResponse {
     private boolean electronicTicketAvailable;
     private OffsetDateTime createdAt;
     private OffsetDateTime transferDueAt;
+    private OffsetDateTime paymentDueAt;
+
+    public void setPaymentDueAtUtc(LocalDateTime paymentDueAtUtc) {
+        paymentDueAt = paymentDueAtUtc == null ? null : paymentDueAtUtc.atOffset(ZoneOffset.UTC);
+    }
 
     public void setTransferDueAtUtc(LocalDateTime transferDueAtUtc) {
         transferDueAt = transferDueAtUtc == null ? null : transferDueAtUtc.atOffset(ZoneOffset.UTC);

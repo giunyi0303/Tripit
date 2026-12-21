@@ -38,6 +38,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.Optional;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -47,7 +48,8 @@ import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:purchase-request;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
-        "tripit.purchase.transfer-reminder-cron=-"
+        "tripit.purchase.transfer-reminder-cron=-",
+        "tripit.purchase.reservation-expiration-cron=-"
 })
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -67,6 +69,9 @@ class PurchaseRequestApiTest {
 
     @Autowired
     PurchaseTransferReminder transferReminder;
+
+    @Autowired
+    PurchaseReservationExpiration reservationExpiration;
 
     @Autowired
     TransactionTemplate transactionTemplate;
@@ -100,6 +105,117 @@ class PurchaseRequestApiTest {
                         TIMESTAMP '2099-02-02 00:00:00', 2, 'ON_SALE',
                         TIMESTAMP '2099-01-01 00:00:00', CURRENT_TIMESTAMP, 1)
                 """);
+    }
+
+    @Test
+    void 수락하면_결제_기한을_저장하고_다시_수락해도_기한이_늘어나지_않는다() throws Exception {
+        long id = 새_구매_요청을_수락한다();
+        LocalDateTime acceptedAt = jdbc.queryForObject("SELECT updated_at FROM purchase_requests WHERE id = ?",
+                LocalDateTime.class, id);
+        LocalDateTime deadline = 결제_기한을_조회한다(id);
+        assertThat(deadline).isEqualTo(acceptedAt.plusHours(24));
+        mvc.perform(post("/api/me/purchase-requests/{id}/accept", id).with(user("seller")).with(csrf()))
+                .andExpect(status().isNoContent());
+        assertThat(결제_기한을_조회한다(id)).isEqualTo(deadline);
+        mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].paymentDueAt").isString());
+        mvc.perform(get("/api/me/purchase-requests/received").with(user("seller")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].paymentDueAt").isString());
+    }
+
+    @Test
+    void 결제_기한은_판매_마감보다_늦을_수_없다() throws Exception {
+        LocalDateTime saleDeadline = LocalDateTime.now(ZoneOffset.UTC).plusHours(2).withNano(0);
+        jdbc.update("UPDATE products SET sale_ends_at = ? WHERE id = 1", saleDeadline);
+        long id = 새_구매_요청을_수락한다();
+        assertThat(결제_기한을_조회한다(id)).isEqualTo(saleDeadline);
+        reservationExpiration.expireUnpaidReservations();
+        assertThat(구매_요청_상태를_조회한다(id)).isEqualTo("ACCEPTED");
+    }
+
+    @Test
+    void 미결제_예약이_만료되면_결제를_막고_상품을_한_번만_다시_판매한다() throws Exception {
+        long id = 새_구매_요청을_수락한다();
+        결제_기한을_과거로_설정한다(id);
+
+        mvc.perform(post("/api/me/purchase-requests/{id}/payment/prepare", id).with(user("buyer")).with(csrf()))
+                .andExpect(status().isConflict());
+        reservationExpiration.expireUnpaidReservations();
+        reservationExpiration.expireUnpaidReservations();
+
+        assertThat(구매_요청_상태를_조회한다(id)).isEqualTo("EXPIRED");
+        assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class)).isEqualTo("ON_SALE");
+        assertThat(jdbc.queryForObject("SELECT version FROM products WHERE id = 1", Integer.class)).isEqualTo(2);
+        mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
+                .andExpect(jsonPath("$[0].status").value("EXPIRED"));
+    }
+
+    @Test
+    void 결제_기한이_없는_기존_예약도_판매_마감이_지나면_만료된다() throws Exception {
+        long id = 새_구매_요청을_수락한다();
+        jdbc.update("UPDATE purchase_requests SET reservation_expires_at = NULL WHERE id = ?", id);
+        jdbc.update("UPDATE products SET sale_ends_at = ? WHERE id = 1", LocalDateTime.now(ZoneOffset.UTC).minusMinutes(5));
+
+        reservationExpiration.expireUnpaidReservations();
+
+        assertThat(구매_요청_상태를_조회한다(id)).isEqualTo("EXPIRED");
+        assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class)).isEqualTo("EXPIRED");
+    }
+
+    @Test
+    void 토스에서_승인된_결제를_복구하고_예약을_유지한다() throws Exception {
+        long id = 새_구매_요청을_수락한다();
+        jdbc.update("INSERT INTO purchase_payments (request_id, order_id, amount) VALUES (?, 'test-order', 12000)", id);
+        결제_기한을_과거로_설정한다(id);
+        when(toss.findPaymentByOrderId("test-order")).thenReturn(Optional.of(
+                new TossCardPaymentClient.Approval("payment-key", "test-order", 12000, "KRW", "DONE")));
+
+        reservationExpiration.expireUnpaidReservations();
+        reservationExpiration.expireUnpaidReservations();
+
+        assertThat(구매_요청_상태를_조회한다(id)).isEqualTo("PAID");
+        assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class)).isEqualTo("RESERVED");
+        assertThat(jdbc.queryForObject("SELECT payment_key FROM purchase_payments WHERE request_id = ?",
+                String.class, id)).isEqualTo("payment-key");
+        verify(toss).findPaymentByOrderId("test-order");
+    }
+
+    @Test
+    void 결제_상태가_불확실하면_예약_해제_전에_다시_확인한다() throws Exception {
+        long id = 새_구매_요청을_수락한다();
+        jdbc.update("INSERT INTO purchase_payments (request_id, order_id, amount) VALUES (?, 'test-order', 12000)", id);
+        결제_기한을_과거로_설정한다(id);
+        when(toss.findPaymentByOrderId("test-order"))
+                .thenReturn(Optional.of(new TossCardPaymentClient.Approval("payment-key", "test-order", 12000, "KRW", "IN_PROGRESS")))
+                .thenReturn(Optional.empty());
+
+        reservationExpiration.expireUnpaidReservations();
+        assertThat(구매_요청_상태를_조회한다(id)).isEqualTo("ACCEPTED");
+        reservationExpiration.expireUnpaidReservations();
+        assertThat(구매_요청_상태를_조회한다(id)).isEqualTo("EXPIRED");
+        assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class)).isEqualTo("ON_SALE");
+    }
+
+    private long 새_구매_요청을_수락한다() throws Exception {
+        mvc.perform(post("/api/products/1/purchase-requests").with(user("buyer")).with(csrf()))
+                .andExpect(status().isOk());
+        long id = jdbc.queryForObject("SELECT id FROM purchase_requests", Long.class);
+        mvc.perform(post("/api/me/purchase-requests/{id}/accept", id).with(user("seller")).with(csrf()))
+                .andExpect(status().isNoContent());
+        return id;
+    }
+
+    private LocalDateTime 결제_기한을_조회한다(long id) {
+        return jdbc.queryForObject("SELECT reservation_expires_at FROM purchase_requests WHERE id = ?", LocalDateTime.class, id);
+    }
+
+    private void 결제_기한을_과거로_설정한다(long id) {
+        jdbc.update("UPDATE purchase_requests SET reservation_expires_at = ? WHERE id = ?",
+                LocalDateTime.now(ZoneOffset.UTC).minusMinutes(5), id);
+    }
+
+    private String 구매_요청_상태를_조회한다(long id) {
+        return jdbc.queryForObject("SELECT status FROM purchase_requests WHERE id = ?", String.class, id);
     }
 
     @Test

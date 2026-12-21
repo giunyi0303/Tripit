@@ -260,6 +260,10 @@ async function submitRequestAction(request, action) {
   }
 }
 
+function paymentDeadlinePassed(request) {
+  return request.paymentDueAt && Date.parse(request.paymentDueAt) <= currentTime.value;
+}
+
 function canRequestCancellation(request) {
   return props.sent && request.status === 'PAID'
     && Date.parse(request.transferDueAt) <= currentTime.value;
@@ -465,7 +469,11 @@ onUnmounted(() => {
             <div class="received-next">
               <div class="received-summary">
                 <span class="received-status" :data-status="request.status">{{ statusLabels[request.status] ?? request.status }}</span>
-                <span v-if="request.status === 'PAID' && request.transferDueAt" class="received-deadline">
+                <span v-if="request.status === 'ACCEPTED' && request.paymentDueAt" class="received-deadline">
+                  {{ paymentDeadlinePassed(request) ? "결제 기한이 지났어요." : "결제 기한" }}
+                  <time :datetime="request.paymentDueAt">{{ clock.format(new Date(request.paymentDueAt)) }}</time>
+                </span>
+                <span v-else-if="request.status === 'PAID' && request.transferDueAt" class="received-deadline">
                   전달 기한 <time :datetime="request.transferDueAt">{{ clock.format(new Date(request.transferDueAt)) }}</time>
                 </span>
                 <p v-if="sent && request.status === 'REQUESTED'" class="received-guidance">판매자의 수락을 기다리고 있어요.</p>
@@ -479,7 +487,7 @@ onUnmounted(() => {
                         @click="submitRequestAction(request, 'accept')">수락</button>
               </div>
               <div v-else-if="sent && request.status === 'ACCEPTED'" class="received-actions">
-                <button type="button" :disabled="submitting" @click="submitRequestAction(request, 'payment')">
+                <button type="button" :disabled="submitting || paymentDeadlinePassed(request)" @click="submitRequestAction(request, 'payment')">
                   결제하기
                 </button>
               </div>
