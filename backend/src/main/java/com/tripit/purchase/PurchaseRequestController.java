@@ -7,6 +7,7 @@ import com.tripit.product.ElectronicTicketMapper;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
@@ -118,6 +119,16 @@ public class PurchaseRequestController {
     public void confirmReceipt(@PathVariable("requestId") long requestId, Principal principal) {
         transferService.confirmReceipt(requestId, principal.getName());
     }
+
+    @PostMapping("/api/me/purchase-requests/{requestId}/issue-report")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void reportIssue(@PathVariable("requestId") long requestId, Principal principal,
+                            @Valid @RequestBody IssueReport request) {
+        transferService.reportIssue(requestId, principal.getName(), request.reason(), request.description());
+    }
+
+    public record IssueReport(@NotNull PurchaseTransferService.IssueReason reason,
+                              @NotBlank @Size(max = 1000) String description) {}
 
     @PostMapping("/api/me/purchase-requests/{requestId}/cancel-request")
     @ResponseStatus(HttpStatus.NO_CONTENT)

@@ -16,6 +16,12 @@
         FROM members
         WHERE login_id = #{loginId}
     </select>
+    <select id="isActiveAdmin" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM members
+            WHERE login_id = #{loginId} AND status = 'ACTIVE' AND member_role = 'ADMIN'
+        )
+    </select>
     <select id="lockActiveMemberId" resultType="java.lang.Long">
         SELECT id
         FROM members

@@ -4,6 +4,8 @@ import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.Optional;
 
+import com.tripit.purchase.PurchasePaymentMapper.PaymentOrder;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -85,13 +87,21 @@ public class TossCardPaymentClient {
     private record PaymentError(String code) {}
 
     public Cancellation cancel(String paymentKey, String orderId) {
+        return cancel(paymentKey, orderId, "전달 기한 초과");
+    }
+
+    public Cancellation cancelForReportedPurchase(String paymentKey, String orderId) {
+        return cancel(paymentKey, orderId, "거래 문제 신고 승인");
+    }
+
+    private Cancellation cancel(String paymentKey, String orderId, String reason) {
         testClientKey();
         try {
             return client.post()
                     .uri("/v1/payments/{paymentKey}/cancel", paymentKey)
                     .headers(headers -> headers.setBasicAuth(secretKey, ""))
                     .header("Idempotency-Key", "tripit-cancel-" + orderId)
-                    .body(new CancelRequest("전달 기한 초과"))
+                    .body(new CancelRequest(reason))
                     .retrieve()
                     .body(Cancellation.class);
         } catch (RestClientException exception) {
@@ -111,7 +121,13 @@ public class TossCardPaymentClient {
     private record CancelRequest(String cancelReason) {}
 
     public record Cancellation(String paymentKey, String orderId, Integer totalAmount, Integer balanceAmount,
-                               String currency, String status) {}
+                               String currency, String status) {
+        boolean confirmsFullCancellation(PaymentOrder order) {
+            return "CANCELED".equals(status) && "KRW".equals(currency)
+                    && order.getPaymentKey().equals(paymentKey) && order.getOrderId().equals(orderId)
+                    && Integer.valueOf(order.getAmount()).equals(totalAmount) && Integer.valueOf(0).equals(balanceAmount);
+        }
+    }
 
     public record Confirmation(String paymentKey, String orderId, int amount) {}
 

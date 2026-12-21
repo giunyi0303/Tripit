@@ -16,6 +16,8 @@ public interface MemberMapper {
     // 로그인 조회
     MemberLoginInfo findByLoginId(@Param("loginId") String loginId);
 
+    boolean isActiveAdmin(@Param("loginId") String loginId);
+
     Long lockActiveMemberId(@Param("loginId") String loginId);
 
     Long lockActiveTradeMemberId(@Param("memberId") long memberId);

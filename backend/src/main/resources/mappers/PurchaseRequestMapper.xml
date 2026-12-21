@@ -36,6 +36,8 @@
                    )) AS can_request_again,
                pr.price_snapshot,
                <include refid="displayStatus"/> AS status,
+               issue.status AS issue_status,
+               issue.decision_reason AS issue_decision_reason,
                CASE WHEN pr.status = 'ACCEPTED' THEN <include refid="reservationDeadline"/>
                     ELSE pr.reservation_expires_at END AS payment_due_at_utc,
                pr.transfer_due_at AS transfer_due_at_utc,
@@ -43,6 +45,7 @@
         FROM purchase_requests pr
         JOIN products p ON p.id = pr.product_id
         JOIN members seller ON seller.id = pr.seller_id
+        LEFT JOIN purchase_issue_reports issue ON issue.request_id = pr.id
         LEFT JOIN electronic_tickets et ON et.product_id = pr.product_id
         LEFT JOIN purchase_payments pp ON pp.request_id = pr.id
         WHERE pr.buyer_id = #{buyerId}
@@ -57,6 +60,8 @@
                buyer.nickname AS buyer_nickname,
                pr.price_snapshot,
                <include refid="displayStatus"/> AS status,
+               issue.status AS issue_status,
+               issue.decision_reason AS issue_decision_reason,
                CASE WHEN pr.status = 'ACCEPTED' THEN <include refid="reservationDeadline"/>
                     ELSE pr.reservation_expires_at END AS payment_due_at_utc,
                pr.transfer_due_at AS transfer_due_at_utc,
@@ -64,6 +69,7 @@
         FROM purchase_requests pr
         JOIN products p ON p.id = pr.product_id
         JOIN members buyer ON buyer.id = pr.buyer_id
+        LEFT JOIN purchase_issue_reports issue ON issue.request_id = pr.id
         WHERE pr.seller_id = #{sellerId}
         ORDER BY pr.created_at DESC, pr.id DESC
     </select>
@@ -72,6 +78,10 @@
         SELECT product_id
         FROM purchase_requests
         WHERE id = #{requestId} AND seller_id = #{sellerId}
+    </select>
+
+    <select id="findProductIdForRequest" resultType="long">
+        SELECT product_id FROM purchase_requests WHERE id = #{requestId}
     </select>
 
     <select id="findBuyerId" resultType="long">

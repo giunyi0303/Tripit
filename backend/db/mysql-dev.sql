@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS members (
     email VARCHAR(254) NOT NULL UNIQUE,
     nickname VARCHAR(50) NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    member_role VARCHAR(20) NOT NULL DEFAULT 'USER',
     created_at DATETIME(6) NOT NULL
 );
 

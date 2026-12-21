@@ -42,6 +42,25 @@ public class PurchaseTransferService {
     }
 
     @Transactional
+    public void reportIssue(long requestId, String loginId, IssueReason reason, String description) {
+        long buyerId = requireActiveMember(loginId);
+        String status = transfers.lockBuyerRequestStatus(requestId, buyerId);
+        if (status == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "구매 요청을 찾을 수 없습니다.");
+        }
+        if (!"COMPLETED".equals(status)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "완료된 거래만 문제를 신고할 수 있어요.");
+        }
+        if (!Boolean.TRUE.equals(transfers.lockIssueReportExists(requestId))) {
+            transfers.insertIssueReport(requestId, reason.name(), description.strip());
+        }
+    }
+
+    public enum IssueReason {
+        INVALID_RESERVATION, ALREADY_USED, DIFFERENT_TERMS, OTHER
+    }
+
+    @Transactional
     public void requestCancellation(long requestId, String loginId) {
         long buyerId = requireActiveMember(loginId);
         var target = transfers.lockBuyerCancellationTarget(requestId, buyerId);

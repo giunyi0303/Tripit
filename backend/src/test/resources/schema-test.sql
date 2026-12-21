@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS members (
     email VARCHAR(254) NOT NULL UNIQUE,
     nickname VARCHAR(50) NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    member_role VARCHAR(20) NOT NULL DEFAULT 'USER',
     created_at DATETIME(6) NOT NULL
 );
 
@@ -130,6 +131,19 @@ CREATE TABLE IF NOT EXISTS purchase_requests (
     INDEX idx_purchase_requests_buyer (buyer_id, created_at, id),
     INDEX idx_purchase_requests_seller (seller_id, created_at, id),
     INDEX idx_purchase_transfer_reminder (status, transfer_reminded_at, transfer_due_at, id)
+);
+
+CREATE TABLE IF NOT EXISTS purchase_issue_reports (
+    request_id BIGINT NOT NULL PRIMARY KEY,
+    reason VARCHAR(24) NOT NULL,
+    description VARCHAR(1000) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'SUBMITTED',
+    created_at DATETIME(6) NOT NULL,
+    decision_reason VARCHAR(500) NULL,
+    CONSTRAINT fk_purchase_issue_reports_request
+        FOREIGN KEY (request_id) REFERENCES purchase_requests(id),
+    CONSTRAINT chk_purchase_issue_reports_reason
+        CHECK (reason IN ('INVALID_RESERVATION', 'ALREADY_USED', 'DIFFERENT_TERMS', 'OTHER'))
 );
 
 CREATE TABLE IF NOT EXISTS product_evidence_reviews (

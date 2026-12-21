@@ -1,11 +1,14 @@
 package com.tripit.config;
 
+import com.tripit.purchase.PurchaseIssueAccess;
+
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
 
@@ -13,7 +16,8 @@ import org.springframework.security.web.SecurityFilterChain;
 public class SecurityConfig {
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, PurchaseIssueAccess purchaseIssueAccess)
+            throws Exception {
         http
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
@@ -31,6 +35,10 @@ public class SecurityConfig {
                                 "/api/courses/replace", "/api/courses/reasons", "/api/courses/tradeoffs",
                                 "/api/courses/edit", "/api/courses/anchor")
                         .permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/admin/purchase-issues/access").authenticated()
+                        .requestMatchers("/api/admin/purchase-issues", "/api/admin/purchase-issues/**")
+                        .access((authentication, context) ->
+                                new AuthorizationDecision(purchaseIssueAccess.canManage(authentication.get())))
                         .anyRequest().authenticated()
                 )
                 .formLogin(login -> login

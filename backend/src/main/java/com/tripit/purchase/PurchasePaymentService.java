@@ -9,6 +9,7 @@ import com.tripit.purchase.PurchasePaymentMapper.PaymentOrder;
 import com.tripit.purchase.PurchaseRequestMapper.ExpiredReservation;
 import com.tripit.purchase.PurchaseRequestMapper.ProductForPurchase;
 import com.tripit.purchase.TossCardPaymentClient.Approval;
+import com.tripit.purchase.TossCardPaymentClient.Cancellation;
 import com.tripit.purchase.TossCardPaymentClient.Confirmation;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -179,10 +180,7 @@ public class PurchasePaymentService {
         }
 
         var result = toss.cancel(order.getPaymentKey(), order.getOrderId());
-        if (result == null || !"CANCELED".equals(result.status()) || !"KRW".equals(result.currency())
-                || !order.getPaymentKey().equals(result.paymentKey()) || !order.getOrderId().equals(result.orderId())
-                || !Integer.valueOf(order.getAmount()).equals(result.totalAmount())
-                || !Integer.valueOf(0).equals(result.balanceAmount())) {
+        if (result == null || !result.confirmsFullCancellation(order)) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "결제사의 전액 취소를 확인하지 못했습니다.");
         }
         if (transfers.markCanceled(requestId, buyerId) != 1) {
@@ -192,6 +190,47 @@ public class PurchasePaymentService {
         notifications.store(buyerId, target.productId(), requestId, PurchaseNotifications.Kind.PURCHASE_CANCELED);
         notifications.store(target.sellerId(), target.productId(), requestId,
                 PurchaseNotifications.Kind.PURCHASE_SALE_CANCELED);
+    }
+
+    @Transactional
+    public boolean refundReportedPurchase(long requestId) {
+        Long productId = requests.findProductIdForRequest(requestId);
+        // Keep the product and purchase lock order used by the other payment operations.
+        if (productId == null || requests.lockProduct(productId) == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        var target = transfers.lockIssueRefundTarget(requestId);
+        String issueStatus = transfers.lockIssueRefundStatus(requestId);
+        if (target == null || issueStatus == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        if ("REFUNDED".equals(issueStatus) && "CANCELED".equals(target.status())) {
+            return true;
+        }
+        if (!"REFUND_APPROVED".equals(issueStatus) || !"COMPLETED".equals(target.status())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+        PaymentOrder order = payments.lockApprovedOrder(requestId);
+        if (order == null) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "승인된 토스 결제 정보를 찾을 수 없어요.");
+        }
+
+        Cancellation result;
+        try {
+            result = toss.cancelForReportedPurchase(order.getPaymentKey(), order.getOrderId());
+        } catch (ResponseStatusException exception) {
+            return false;
+        }
+        if (result == null || !result.confirmsFullCancellation(order)) {
+            return false;
+        }
+
+        if (transfers.markIssueRefunded(requestId) != 1 || transfers.markDisputedPurchaseCanceled(requestId) != 1) {
+            throw new IllegalStateException("Could not store the confirmed issue refund " + requestId);
+        }
+        notifications.store(target.buyerId(), productId, requestId, PurchaseNotifications.Kind.PURCHASE_CANCELED);
+        notifications.store(target.sellerId(), productId, requestId, PurchaseNotifications.Kind.PURCHASE_SALE_CANCELED);
+        return true;
     }
 
     private long requireActiveBuyer(String loginId) {

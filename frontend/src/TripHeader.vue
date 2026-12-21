@@ -10,6 +10,7 @@ const props = defineProps({
   nickname: String,
   checkingSession: Boolean,
   loggingOut: Boolean,
+  canManagePurchaseIssues: Boolean,
   chatNotifications: { type: Array, default: () => [] },
   purchaseNotifications: { type: Array, default: () => [] },
 });
@@ -139,6 +140,7 @@ onUnmounted(() => {
             </div>
             <a href="#/my/profile" class="trip-panel-action" @click="closePanel">내 정보</a>
             <a href="#/my/sales" class="trip-panel-action" @click="closePanel">내 판매 내역</a>
+            <a v-if="canManagePurchaseIssues" href="#/admin/purchase-issues" class="trip-panel-action" @click="closePanel">거래 문제 관리</a>
             <button type="button" class="trip-panel-action" :disabled="loggingOut"
                     @click="$emit('logout')">로그아웃</button>
           </template>
