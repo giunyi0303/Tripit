@@ -45,6 +45,7 @@ mysql -u root -p --default-character-set=utf8mb4 < backend/db/mysql-demo-seed.sq
 
 기존 개발 DB를 사용한다면 [판매 완료 매물의 대기 요청 종료 SQL](backend/db/mysql-purchase-close-sold-requests.sql)을
 기존 스키마를 선택한 상태에서 실행한다. 이미 판매된 매물에 남은 대기 요청도 종료한다.
+같은 DB에 [구매 재요청 SQL](backend/db/mysql-purchase-request-retry.sql)도 실행해 종료 이력과 새 요청을 함께 보관할 수 있도록 한다.
 
 ### 2. 백엔드와 프론트 실행
 

@@ -27,6 +27,13 @@
                (et.product_id IS NOT NULL AND pp.approved_at IS NOT NULL
                    AND pp.payment_key IS NOT NULL AND pr.status IN ('TRANSFERRED', 'COMPLETED'))
                    AS electronic_ticket_available,
+               (p.status = 'ON_SALE' AND p.seller_id IS NOT NULL AND p.sale_ends_at &gt; UTC_TIMESTAMP(6)
+                   AND <include refid="withdrawalStatus"/> IN ('WITHDRAWN', 'EXPIRED')
+                   AND NOT EXISTS (
+                       SELECT 1 FROM purchase_requests newer
+                       WHERE newer.product_id = pr.product_id AND newer.buyer_id = pr.buyer_id
+                         AND newer.id &gt; pr.id
+                   )) AS can_request_again,
                pr.price_snapshot,
                <include refid="displayStatus"/> AS status,
                CASE WHEN pr.status = 'ACCEPTED' THEN <include refid="reservationDeadline"/>
@@ -184,12 +191,14 @@
         FOR UPDATE
     </select>
 
-    <select id="findExistingRequest"
+    <select id="findLatestRequest"
             resultType="com.tripit.purchase.PurchaseRequestResponse">
         SELECT pr.id, pr.product_id, pr.price_snapshot, <include refid="withdrawalStatus"/> AS status
         FROM purchase_requests pr
         WHERE pr.product_id = #{productId}
           AND pr.buyer_id = #{buyerId}
+        ORDER BY pr.id DESC
+        LIMIT 1
         FOR UPDATE
     </select>
 

@@ -532,6 +532,9 @@ onUnmounted(() => {
                   결제하기
                 </button>
               </div>
+              <div v-else-if="sent && request.canRequestAgain" class="received-actions">
+                <a :href="`#/products/${request.productId}`">다시 구매 요청</a>
+              </div>
               <div v-else-if="sent && ['TRANSFERRED', 'COMPLETED'].includes(request.status)" class="received-actions">
                 <button v-if="request.electronicTicketAvailable" type="button"
                         :class="{ 'received-reject': request.status === 'TRANSFERRED' }"
@@ -695,6 +698,7 @@ onUnmounted(() => {
 .received-status[data-status="REJECTED"] { background: #eceef1; color: #465468; }
 .received-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .received-actions button { min-height: 38px; margin: 0; padding: 6px 12px; font-size: 13px; }
+.received-actions a { align-self: center; color: #923919; font-size: 13px; font-weight: 700; }
 .received-actions .received-reject { background: white; color: #923919; border: 1px solid #dfc2b4; }
 .transfer-panel {
   grid-column: 1 / -1;

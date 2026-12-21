@@ -102,8 +102,9 @@ public class PurchaseRequestService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "상품을 찾을 수 없습니다.");
         }
 
-        PurchaseRequestResponse existing = purchaseRequestMapper.findExistingRequest(productId, buyerId);
-        if (existing != null) {
+        PurchaseRequestResponse existing = purchaseRequestMapper.findLatestRequest(productId, buyerId);
+        if (existing != null && !"WITHDRAWN".equals(existing.getStatus())
+                && !"EXPIRED".equals(existing.getStatus())) {
             return existing;
         }
 
@@ -116,7 +117,7 @@ public class PurchaseRequestService {
         }
 
         purchaseRequestMapper.insertRequest(productId, buyerId, sellerId, product.getPrice());
-        PurchaseRequestResponse created = purchaseRequestMapper.findExistingRequest(productId, buyerId);
+        PurchaseRequestResponse created = purchaseRequestMapper.findLatestRequest(productId, buyerId);
         purchaseNotifications.store(sellerId, productId, created.getId(), Kind.PURCHASE_REQUESTED);
         return created;
     }

@@ -189,6 +189,9 @@ public class PurchasePaymentService {
             throw new IllegalStateException("결제 취소 결과를 저장할 수 없습니다.");
         }
         requests.releaseReservation(target.productId());
+        notifications.store(buyerId, target.productId(), requestId, PurchaseNotifications.Kind.PURCHASE_CANCELED);
+        notifications.store(target.sellerId(), target.productId(), requestId,
+                PurchaseNotifications.Kind.PURCHASE_SALE_CANCELED);
     }
 
     private long requireActiveBuyer(String loginId) {

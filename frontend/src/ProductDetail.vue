@@ -139,10 +139,6 @@ async function requestPurchase() {
 
     const result = await response.json();
     if (controller.signal.aborted) return;
-    if (result.status === 'WITHDRAWN') {
-      purchaseNotice.value = '이미 철회한 구매 요청이에요.';
-      return;
-    }
     if (result.status === 'SOLD_TO_OTHER') {
       purchaseNotice.value = '이미 다른 구매자에게 판매된 상품이에요.';
       return;

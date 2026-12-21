@@ -63,6 +63,10 @@ let sessionRequest;
 const chatEvent = ref(null);
 const chatNotifications = ref([]);
 const purchaseNotifications = ref([]);
+const sellerPurchaseNotificationTypes = new Set([
+  'PURCHASE_REQUESTED', 'PURCHASE_PAID', 'PURCHASE_TRANSFER_DUE', 'PURCHASE_CANCEL_REQUESTED',
+  'PURCHASE_WITHDRAWN', 'PURCHASE_COMPLETED', 'PURCHASE_SALE_CANCELED',
+]);
 const tradeViewVersion = ref(0);
 let openPurchaseNotification;
 let refreshChatNotifications;
@@ -110,7 +114,10 @@ watch(signedInAs, (loginId, _previous, onCleanup) => {
       if (!response.ok) return;
       const notifications = await response.json();
       if (!stopped && request === purchaseNotificationRequest && Array.isArray(notifications)) {
-        purchaseNotifications.value = notifications;
+        purchaseNotifications.value = notifications.map(notification => ({
+          ...notification,
+          destination: sellerPurchaseNotificationTypes.has(notification.type) ? '#/trades/sales' : '#/trades',
+        }));
       }
     } catch {
       // A reconnect or the next notification can refresh the list.
@@ -118,8 +125,7 @@ watch(signedInAs, (loginId, _previous, onCleanup) => {
   }
 
   openPurchaseNotification = async (notification) => {
-    const sellerNotification = ['PURCHASE_REQUESTED', 'PURCHASE_PAID', 'PURCHASE_TRANSFER_DUE', 'PURCHASE_CANCEL_REQUESTED', 'PURCHASE_WITHDRAWN'].includes(notification.type);
-    const destination = sellerNotification ? '#/trades/sales' : '#/trades';
+    const { destination } = notification;
     if (window.location.hash === destination) tradeViewVersion.value += 1;
     else window.location.hash = destination;
 

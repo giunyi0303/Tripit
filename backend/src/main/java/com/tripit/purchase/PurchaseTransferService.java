@@ -38,6 +38,7 @@ public class PurchaseTransferService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "거래를 완료할 수 없는 상태입니다.");
         }
         transfers.closePendingRequestsForSoldProduct(productId);
+        notifications.store(product.getSellerId(), productId, requestId, PurchaseNotifications.Kind.PURCHASE_COMPLETED);
     }
 
     @Transactional

@@ -47,7 +47,7 @@ public interface PurchaseRequestMapper {
 
     ProductForPurchase lockProduct(@Param("productId") long productId);
 
-    PurchaseRequestResponse findExistingRequest(
+    PurchaseRequestResponse findLatestRequest(
             @Param("productId") long productId,
             @Param("buyerId") long buyerId
     );
