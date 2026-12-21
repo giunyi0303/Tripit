@@ -62,12 +62,16 @@ let sessionRequest;
 
 const chatEvent = ref(null);
 const chatNotifications = ref([]);
+const purchaseNotifications = ref([]);
+const tradeViewVersion = ref(0);
+let openPurchaseNotification;
 let refreshChatNotifications;
 const socketVersion = ref(0);
 
 watch(signedInAs, (loginId, _previous, onCleanup) => {
   chatEvent.value = null;
   chatNotifications.value = [];
+  purchaseNotifications.value = [];
   if (!loginId) return;
 
   let socket;
@@ -95,7 +99,44 @@ watch(signedInAs, (loginId, _previous, onCleanup) => {
     }
   }
 
+  let purchaseNotificationRequest = 0;
+  async function loadPurchaseNotifications() {
+    const request = ++purchaseNotificationRequest;
+    try {
+      const response = await fetch('/api/me/purchase-notifications', {
+        cache: 'no-store',
+        signal: lifetime.signal,
+      });
+      if (!response.ok) return;
+      const notifications = await response.json();
+      if (!stopped && request === purchaseNotificationRequest && Array.isArray(notifications)) {
+        purchaseNotifications.value = notifications;
+      }
+    } catch {
+      // A reconnect or the next notification can refresh the list.
+    }
+  }
+
+  openPurchaseNotification = async (notification) => {
+    const sellerNotification = ['PURCHASE_REQUESTED', 'PURCHASE_PAID', 'PURCHASE_TRANSFER_DUE', 'PURCHASE_CANCEL_REQUESTED'].includes(notification.type);
+    const destination = sellerNotification ? '#/trades/sales' : '#/trades';
+    if (window.location.hash === destination) tradeViewVersion.value += 1;
+    else window.location.hash = destination;
+
+    try {
+      const response = await sessionPost(`/api/me/purchase-notifications/${notification.id}/read`, {
+        signal: lifetime.signal,
+      });
+      if (!stopped && response.status === 204) {
+        void loadPurchaseNotifications();
+      }
+    } catch {
+      // The unread notification remains available if the update fails.
+    }
+  };
+
   refreshChatNotifications = loadNotifications;
+  void loadPurchaseNotifications();
   void loadNotifications();
   const url = new URL('/ws', window.location.href);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -106,6 +147,7 @@ watch(signedInAs, (loginId, _previous, onCleanup) => {
       if (stopped) return;
       retryDelay = 1000;
       socketVersion.value += 1;
+      void loadPurchaseNotifications();
       void loadNotifications();
     });
     socket.addEventListener('message', ({ data }) => {
@@ -117,6 +159,10 @@ watch(signedInAs, (loginId, _previous, onCleanup) => {
         return;
       }
 
+      if (event?.type === 'PURCHASE_NOTIFICATION') {
+        void loadPurchaseNotifications();
+        return;
+      }
       if (event?.type !== 'CHAT_MESSAGE' && event?.type !== 'CHAT_READ') return;
       const roomId = String(event.roomId);
       if (!/^[1-9][0-9]*$/.test(roomId)) return;
@@ -134,6 +180,7 @@ watch(signedInAs, (loginId, _previous, onCleanup) => {
   onCleanup(() => {
     stopped = true;
     refreshChatNotifications = undefined;
+    openPurchaseNotification = undefined;
     lifetime.abort();
     window.clearTimeout(reconnectTimer);
     socket?.close();
@@ -205,6 +252,9 @@ async function logout() {
     loggingOut.value = false;
   }
 }
+if (new URLSearchParams(window.location.search).has('paymentResult') && !window.location.hash) {
+  window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/trades`);
+}
 const currentHash = ref(window.location.hash);
 const publicProductId = computed(() => currentHash.value.match(/^#\/products\/([1-9][0-9]*)$/)?.[1]);
 const loginProductId = computed(() => currentHash.value.match(/^#\/login\?product=([1-9][0-9]*)$/)?.[1]);
@@ -246,7 +296,8 @@ onUnmounted(() => {
 <template>
   <TripHeader :current-hash="currentHash" :signed-in-as="signedInAs" :nickname="nickname"
                :checking-session="checkingSession" :logging-out="loggingOut"
-              :chat-notifications="chatNotifications" @logout="logout" />
+              :chat-notifications="chatNotifications" :purchase-notifications="purchaseNotifications"
+              @purchase-notification-opened="openPurchaseNotification?.($event)" @logout="logout" />
   <div v-if="accountNotice" class="profile-toast" role="status">{{ accountNotice }}</div>
   <p v-if="authFeedback" class="container signup-error" role="alert">{{ authFeedback }}</p>
   <SellListing v-if="currentHash === sellHash" />
@@ -277,8 +328,8 @@ onUnmounted(() => {
   <SavedCourses v-else-if="currentHash === '#/courses/saved'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
   <CourseAlerts v-else-if="currentHash === '#/courses/alerts'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
   <LlmDashboard v-else-if="currentHash === '#/dev/llm'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
-  <PreviewTab v-else-if="chatRoomId || ['#/courses', '#/courses/saved', '#/chat', '#/trades'].includes(currentHash)"
-              :key="`${signedInAs}:${currentHash}`" :route="chatRoomId ? '#/chat' : currentHash" :room="currentRoom"
+  <PreviewTab v-else-if="chatRoomId || ['#/courses', '#/courses/saved', '#/chat', '#/trades', '#/trades/sales'].includes(currentHash)"
+              :key="`${signedInAs}:${currentHash}:${currentHash.startsWith('#/trades') ? tradeViewVersion : 0}`" :route="chatRoomId ? '#/chat' : currentHash" :room="currentRoom"
               :room-id="chatRoomId" :chat-event="chatEvent" :socket-version="socketVersion"
               @messages-read="refreshAfterRead" />
   <ProductDetail v-else-if="publicProductId" :key="publicProductId" :product-id="publicProductId"

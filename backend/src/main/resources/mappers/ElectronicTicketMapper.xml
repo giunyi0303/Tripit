@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tripit.product.ElectronicTicketMapper">
+    <insert id="insert">
+        INSERT INTO electronic_tickets (product_id, contents, media_type)
+        VALUES (#{productId}, #{contents,jdbcType=BLOB}, #{mediaType})
+    </insert>
+
+    <select id="existsForProduct" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM electronic_tickets WHERE product_id = #{productId})
+    </select>
+
+    <resultMap id="ticketFile" type="com.tripit.product.ElectronicTicketMapper$TicketFile">
+        <constructor>
+            <arg column="contents" javaType="[B" jdbcType="BLOB"/>
+            <arg column="media_type" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findApprovedBuyerTicket" resultMap="ticketFile">
+        SELECT et.contents, et.media_type
+        FROM purchase_requests pr
+        JOIN members buyer ON buyer.id = pr.buyer_id
+        JOIN purchase_payments pp ON pp.request_id = pr.id
+        JOIN electronic_tickets et ON et.product_id = pr.product_id
+        WHERE pr.id = #{requestId}
+          AND buyer.login_id = #{loginId} AND buyer.status = 'ACTIVE'
+          AND pr.status IN ('TRANSFERRED', 'COMPLETED')
+          AND pp.approved_at IS NOT NULL AND pp.payment_key IS NOT NULL
+    </select>
+</mapper>

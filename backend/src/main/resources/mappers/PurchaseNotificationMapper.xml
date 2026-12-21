@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.tripit.purchase.PurchaseNotificationMapper">
+
+    <sql id="unreadPurchaseNotifications">
+        notifications.read_at IS NULL
+        AND notifications.type IN (
+            'PURCHASE_REQUESTED', 'PURCHASE_ACCEPTED', 'PURCHASE_REJECTED',
+            'PURCHASE_PAID', 'PURCHASE_TICKET_READY', 'PURCHASE_TRANSFERRED', 'PURCHASE_TRANSFER_DUE',
+            'PURCHASE_CANCEL_REQUESTED'
+        )
+        AND notifications.member_id = (
+            SELECT id FROM members WHERE login_id = #{loginId} AND status = 'ACTIVE'
+        )
+    </sql>
+
+    <select id="findUnread" resultType="com.tripit.purchase.PurchaseNotificationResponse">
+        SELECT notifications.id, notifications.type, notifications.title, products.title AS product_title
+        FROM notifications
+        LEFT JOIN products ON products.id = notifications.product_id
+        WHERE <include refid="unreadPurchaseNotifications"/>
+        ORDER BY notifications.created_at DESC, notifications.id DESC
+    </select>
+
+    <update id="markRead">
+        UPDATE notifications SET read_at = UTC_TIMESTAMP(6)
+        WHERE id = #{id} AND <include refid="unreadPurchaseNotifications"/>
+    </update>
+
+    <insert id="insert">
+        INSERT INTO notifications (member_id, product_id, type, title, created_at)
+        VALUES (#{memberId}, #{productId}, #{type}, #{title}, UTC_TIMESTAMP(6))
+    </insert>
+
+    <select id="findActiveLoginId" resultType="string">
+        SELECT login_id FROM members WHERE id = #{memberId} AND status = 'ACTIVE'
+    </select>
+</mapper>

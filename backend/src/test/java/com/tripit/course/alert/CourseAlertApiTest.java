@@ -91,6 +91,31 @@ class CourseAlertApiTest {
     }
 
     @Test
+    void courseInboxDoesNotReadPurchaseNotifications() throws Exception {
+        long memberId = jdbc.queryForObject("SELECT id FROM members WHERE login_id = 'waiter'", Long.class);
+        jdbc.update("""
+                INSERT INTO notifications (member_id, type, title, created_at)
+                VALUES (?, 'COURSE_ALERT', 'Course alert', CURRENT_TIMESTAMP),
+                       (?, 'PURCHASE_REQUESTED', 'Purchase request', CURRENT_TIMESTAMP)
+                """, memberId, memberId);
+        long purchaseNotificationId = jdbc.queryForObject(
+                "SELECT id FROM notifications WHERE type = 'PURCHASE_REQUESTED'", Long.class);
+
+        mvc.perform(get("/api/notifications").with(user("waiter")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unreadCount").value(1))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].type").value("COURSE_ALERT"));
+
+        send("waiter", "/api/notifications/" + purchaseNotificationId + "/read", "")
+                .andExpect(status().isNoContent());
+        send("waiter", "/api/notifications/read-all", "").andExpect(status().isNoContent());
+
+        assertThat(jdbc.queryForList("SELECT type FROM notifications WHERE read_at IS NULL", String.class))
+                .containsExactly("PURCHASE_REQUESTED");
+    }
+
+    @Test
     void 조건에_맞는_매물이_올라오면_코스_알림을_보낸다() throws Exception {
         String conditions = "{\"startDate\": \"%s\", \"endDate\": \"%s\", \"region\": \"GANGNEUNG\", \"budget\": 50000}".formatted(day1, day1);
         String created = send("waiter", "/api/course-alerts", conditions)

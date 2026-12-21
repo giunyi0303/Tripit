@@ -152,4 +152,10 @@ public final class TestFixtures {
                 .transferPrice(price)
                 .build();
     }
+
+    public static String utcDateFormat(java.time.LocalDateTime value, String pattern) {
+        return value == null ? null : value.format(
+                java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSSSSS'Z'")
+        );
+    }
 }

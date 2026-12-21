@@ -4,12 +4,23 @@ import LocationPicker from './LocationPicker.vue';
 import { discountPercent } from './productPrice.js';
 import { sessionPost } from './security.js';
 
-const form = ref({ type: '', scheduleMode: 'fixed', location: null });
+const form = ref({ type: '', deliveryMethod: '', scheduleMode: 'fixed', location: null });
+const requiresTicket = computed(() => form.value.deliveryMethod === 'ELECTRONIC_AUTO');
 const discount = computed(() => discountPercent(form.value.originalPrice, form.value.price));
 
 const saving = ref(false);
 const registered = ref(false);
 const feedback = ref('');
+const ticketInput = ref(null);
+const ticketFile = ref(null);
+const ticketError = ref('');
+const maxTicketSize = 5 * 1024 * 1024;
+const ticketTypes = new Map([
+  ['pdf', 'application/pdf'],
+  ['jpg', 'image/jpeg'],
+  ['jpeg', 'image/jpeg'],
+  ['png', 'image/png'],
+]);
 const hours = Array.from({ length: 24 }, (_, index) => String(index).padStart(2, '0'));
 const minutes = Array.from({ length: 60 }, (_, index) => String(index).padStart(2, '0'));
 const schedules = [
@@ -23,9 +34,44 @@ function dateTime(key) {
   return `${values[key + 'Date']}T${values[key + 'Hour']}:${values[key + 'Minute']}:00+09:00`;
 }
 
+function clearTicket() {
+  ticketFile.value = null;
+  ticketError.value = '';
+  if (ticketInput.value) ticketInput.value.value = '';
+}
+
+function selectTicket(event) {
+  const input = event.target;
+  const file = input.files[0];
+  ticketFile.value = null;
+  ticketError.value = '';
+  if (!file) return;
+
+  const extension = file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '';
+  const mediaType = ticketTypes.get(extension);
+
+  if (file.size > maxTicketSize) {
+    ticketError.value = '전자티켓은 최대 5MB까지 첨부할 수 있어요.';
+  } else if (!file.size || !mediaType || (file.type && file.type !== mediaType)) {
+    ticketError.value = '비어 있지 않은 PDF, JPG 또는 PNG 파일을 선택해 주세요.';
+  } else {
+    ticketFile.value = { file, mediaType };
+    return;
+  }
+  input.value = '';
+}
+
 async function submitListing() {
-  if (saving.value) return;
+  if (saving.value || ticketError.value) return;
   const values = form.value;
+  if (!values.deliveryMethod) {
+    feedback.value = '전달 방식을 선택해 주세요.';
+    return;
+  }
+  if (requiresTicket.value && !ticketFile.value) {
+    feedback.value = '전자티켓 자동 전달을 선택했다면 전자티켓을 첨부해 주세요.';
+    return;
+  }
   const validity = values.scheduleMode === 'validity';
   const title = values.title.trim();
   const usageStartAt = validity ? `${values.usageStartDate}T00:00:00+09:00` : dateTime('usageStart');
@@ -48,27 +94,36 @@ async function submitListing() {
   saving.value = true;
   feedback.value = '';
   try {
-    const response = await sessionPost('/api/products', {
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        title,
-        type: values.type,
-        price: values.price,
-        originalPrice: values.originalPrice || null,
-        capacity: values.capacity,
-        usageStartAt,
-        usageEndAt,
-        saleEndsAt,
-        region: values.location?.region ?? null,
-        latitude: values.location?.latitude ?? null,
-        longitude: values.location?.longitude ?? null,
-      }),
+    const product = JSON.stringify({
+      title,
+      type: values.type,
+      deliveryMethod: values.deliveryMethod,
+      price: values.price,
+      originalPrice: values.originalPrice || null,
+      capacity: values.capacity,
+      usageStartAt,
+      usageEndAt,
+      saleEndsAt,
+      region: values.location?.region ?? null,
+      latitude: values.location?.latitude ?? null,
+      longitude: values.location?.longitude ?? null,
     });
+    let options = { headers: { 'Content-Type': 'application/json' }, body: product };
+    if (requiresTicket.value) {
+      const body = new FormData();
+      body.append('product', new Blob([product], { type: 'application/json' }));
+      const { file, mediaType } = ticketFile.value;
+      body.append('ticket', file.slice(0, file.size, mediaType), file.name);
+      options = { body };
+    }
+    const response = await sessionPost('/api/products', options);
 
     if (response.status === 201) {
       registered.value = true;
+    } else if (response.status === 413) {
+      feedback.value = '전자티켓은 최대 5MB까지 첨부할 수 있어요.';
     } else if (response.status === 400) {
-      feedback.value = '입력값을 확인해 주세요.';
+      feedback.value = requiresTicket.value ? '상품 정보와 티켓 파일을 확인해 주세요.' : '입력값을 확인해 주세요.';
     } else {
       feedback.value = '매물을 등록하지 못했어요. 잠시 후 다시 시도해 주세요.';
     }
@@ -157,8 +212,36 @@ async function submitListing() {
         </div>
       </fieldset>
 
+      <fieldset :disabled="saving">
+        <legend>전달 방식</legend>
+        <div class="sell-fields">
+          <label class="sell-wide">구매자에게 전달하는 방법
+            <select v-model="form.deliveryMethod" required @change="clearTicket">
+              <option value="" disabled>전달 방식을 선택해 주세요</option>
+              <option value="ELECTRONIC_AUTO">전자티켓 자동 전달</option>
+              <option value="INSTRUCTIONS">예약번호·이용 안내</option>
+              <option value="PHYSICAL">실물 전달</option>
+            </select>
+          </label>
+          <div v-if="requiresTicket" class="sell-wide">
+            <p id="ticket-upload-help">PDF, JPG, PNG를 최대 5MB까지 첨부할 수 있어요. 결제 승인 후 해당 구매자에게만 제공돼요.</p>
+            <label for="listing-ticket">전자티켓 파일 (필수)</label>
+            <input id="listing-ticket" ref="ticketInput" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required
+                   aria-describedby="ticket-upload-help" :aria-invalid="Boolean(ticketError)" @change="selectTicket">
+            <button v-if="ticketFile" type="button" @click="clearTicket">첨부 취소</button>
+            <p v-if="ticketError" role="alert">{{ ticketError }}</p>
+          </div>
+          <p v-else-if="form.deliveryMethod === 'INSTRUCTIONS'" class="sell-wide">
+            결제 후 내 거래에서 구매자에게 예약번호와 이용 안내를 전달해 주세요.
+          </p>
+          <p v-else-if="form.deliveryMethod === 'PHYSICAL'" class="sell-wide">
+            결제 후 내 거래에서 직거래 또는 배송 안내를 등록해 주세요.
+          </p>
+        </div>
+      </fieldset>
+
       <p v-if="feedback" role="alert">{{ feedback }}</p>
-      <button :disabled="saving" type="submit">{{ saving ? '등록 중…' : '매물 등록' }}</button>
+      <button :disabled="saving || Boolean(ticketError)" type="submit">{{ saving ? '등록 중…' : '매물 등록' }}</button>
     </form>
   </main>
 </template>

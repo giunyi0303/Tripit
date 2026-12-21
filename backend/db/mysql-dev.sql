@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS products (
     id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
     title VARCHAR(150) NOT NULL,
     type VARCHAR(20) NOT NULL,
+    delivery_method VARCHAR(20) NULL,
     region VARCHAR(30) NULL,
     region_name VARCHAR(50) NULL,
     price INT NOT NULL,

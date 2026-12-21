@@ -14,17 +14,54 @@ const emit = defineEmits(['chat-opened']);
 const product = ref(null);
 const openingChat = ref(false);
 const chatError = ref('');
+const submittingPurchase = ref(false);
+const purchaseNotice = ref('');
+const purchaseError = ref('');
+let purchaseRequest;
 let chatRequest;
 const status = ref('loading');
 const imageFailed = ref(false);
 let request;
 
 const typeLabels = { STAY: '숙박권', EXPERIENCE: '체험권', TICKET: '이용권' };
+const deliveryMethods = {
+  ELECTRONIC_AUTO: {
+    label: '전자티켓 자동 전달',
+    description: '결제가 승인되면 내 거래 → 구매에서 전자티켓을 바로 받을 수 있어요.',
+  },
+  INSTRUCTIONS: {
+    label: '예약번호·이용 안내',
+    description: '결제 후 판매자가 예약번호와 이용 방법을 보내면 내 거래 → 구매에서 확인할 수 있어요.',
+  },
+  PHYSICAL: {
+    label: '실물 전달',
+    description: '결제 후 판매자가 직거래 또는 배송 방법을 안내해요.',
+  },
+  MANUAL: {
+    label: '수동 양도',
+    description: '결제 후 판매자가 양도 방법을 안내해요.',
+  },
+};
+const deliveryMethod = computed(() => {
+  const method = product.value?.deliveryMethod;
+  return deliveryMethods[method === 'PDF_AUTO' ? 'ELECTRONIC_AUTO' : method] ?? deliveryMethods.MANUAL;
+});
 const won = new Intl.NumberFormat('ko-KR');
 const koreanTime = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',
   dateStyle: 'medium',
   timeStyle: 'short',
+});
+const koreanDate = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  dateStyle: 'medium',
+});
+const usageDates = computed(() => {
+  const start = Date.parse(product.value?.usageStartAt);
+  const end = Date.parse(product.value?.usageEndAt);
+  if (Number.isNaN(start)) return '이용일 미정';
+  if (Number.isNaN(end) || end < start) return koreanDate.format(start);
+  return koreanDate.formatRange(start, end);
 });
 const discount = computed(() => discountPercent(product.value?.originalPrice, product.value?.price));
 const typeLabel = computed(() => typeLabels[product.value?.type] ?? product.value?.type);
@@ -63,6 +100,56 @@ async function loadProduct() {
 
 function goToLogin() {
   window.location.hash = `#/login?product=${props.productId}`;
+}
+
+async function requestPurchase() {
+  if (submittingPurchase.value || props.checkingSession) return;
+  if (!props.signedIn) {
+    goToLogin();
+    return;
+  }
+
+  submittingPurchase.value = true;
+  purchaseError.value = '';
+  purchaseNotice.value = '';
+  const controller = new AbortController();
+  purchaseRequest = controller;
+
+  try {
+    const response = await sessionPost(`/api/products/${props.productId}/purchase-requests`, {
+      signal: controller.signal,
+    });
+    if (controller.signal.aborted) return;
+    if (response.status === 401) {
+      goToLogin();
+      return;
+    }
+
+    const errors = {
+      400: '본인이 등록한 상품에는 구매를 요청할 수 없어요.',
+      403: '구매를 요청할 수 있는 계정인지 확인해 주세요.',
+      404: '상품을 찾을 수 없어요.',
+      409: '판매가 마감됐거나 지금은 구매를 요청할 수 없는 상품이에요.',
+    };
+    if (errors[response.status]) {
+      purchaseError.value = errors[response.status];
+      return;
+    }
+    if (!response.ok) throw new Error('Purchase request failed');
+
+    const result = await response.json();
+    if (controller.signal.aborted) return;
+    purchaseNotice.value = result.status === 'REQUESTED'
+      ? `구매 요청 #${result.id}이 접수됐어요. 판매자 응답을 기다려 주세요.`
+      : `이미 접수된 구매 요청 #${result.id}이 있어요.`;
+  } catch {
+    if (!controller.signal.aborted) purchaseError.value = '구매 요청을 보내지 못했어요. 다시 시도해 주세요.';
+  } finally {
+    if (purchaseRequest === controller) {
+      submittingPurchase.value = false;
+      purchaseRequest = undefined;
+    }
+  }
 }
 
 async function openChat() {
@@ -119,6 +206,7 @@ onMounted(loadProduct);
 onUnmounted(() => {
   request?.abort();
   chatRequest?.abort();
+  purchaseRequest?.abort();
 });
 </script>
 
@@ -137,25 +225,32 @@ onUnmounted(() => {
     </section>
 
     <div v-else class="detail-layout">
-      <div class="detail-media">
-        <img v-if="product.thumbnailUrl && !imageFailed" :src="product.thumbnailUrl" alt="" @error="imageFailed = true">
-        <small v-if="isTourPhoto(product.thumbnailUrl) && !imageFailed" class="detail-photo-credit">{{ tourPhotoCredit }} · 근처 장소 사진</small>
-        <div v-else class="detail-placeholder" aria-hidden="true">{{ typeLabel }}</div>
-      </div>
-
       <header class="detail-summary">
-        <p class="detail-category">
-          <span class="type">{{ typeLabel }}</span>
-          <span v-if="product.regionName"> · {{ product.regionName }}</span>
-        </p>
+        <span class="type detail-category">{{ typeLabel }}</span>
         <h1>{{ product.title }}</h1>
+        <ul class="detail-facts" aria-label="이용 정보 요약">
+          <li>{{ usageDates }}</li>
+          <li>{{ product.capacity }}명</li>
+          <li v-if="product.regionName">{{ product.regionName }}</li>
+        </ul>
       </header>
+
+      <div class="market-panel detail-gallery">
+        <div class="detail-media">
+          <template v-if="product.thumbnailUrl && !imageFailed">
+            <img :src="product.thumbnailUrl" alt="" @error="imageFailed = true">
+            <small v-if="isTourPhoto(product.thumbnailUrl)" class="detail-photo-credit">{{ tourPhotoCredit }} · 근처 장소 사진</small>
+          </template>
+          <div v-else class="detail-placeholder" aria-hidden="true">{{ typeLabel }}</div>
+        </div>
+      </div>
 
       <aside class="detail-purchase" aria-labelledby="price-title">
         <section class="market-panel detail-price-card">
           <div class="detail-price-heading">
             <h2 id="price-title">양도 판매가</h2>
             <span v-if="product.status === 'ON_SALE'" class="detail-on-sale">판매 중</span>
+            <span v-else-if="product.status === 'RESERVED'" class="detail-on-sale">예약 중</span>
           </div>
           <div class="market-price detail-price">
             <span v-if="discount !== null">{{ discount }}% 할인</span>
@@ -170,14 +265,28 @@ onUnmounted(() => {
             <dd>{{ formatTime(product.saleEndsAt) }}</dd>
           </dl>
 
+          <dl id="product-delivery" class="detail-delivery">
+            <dt>전달 방식</dt>
+            <dd>
+              <strong>{{ deliveryMethod.label }}</strong>
+              <p>{{ deliveryMethod.description }}</p>
+            </dd>
+          </dl>
+
           <div class="detail-actions">
-            <button type="button" class="detail-buy" aria-describedby="purchase-actions-status" disabled>구매하기</button>
-            <button type="button" class="detail-chat" :disabled="openingChat || checkingSession" @click="openChat">
+            <button type="button" class="detail-buy" aria-describedby="product-delivery purchase-actions-status"
+                    :disabled="submittingPurchase || checkingSession || product.status !== 'ON_SALE'" @click="requestPurchase">
+              {{ submittingPurchase ? '요청 중…' : '구매 요청' }}
+            </button>
+            <button type="button" class="detail-chat" :disabled="openingChat || checkingSession || product.status !== 'ON_SALE'" @click="openChat">
               {{ openingChat ? '채팅방 여는 중…' : '판매자와 채팅하기' }}
             </button>
           </div>
           <p v-if="chatError" class="signup-error" role="alert">{{ chatError }}</p>
-          <p id="purchase-actions-status" class="detail-actions-status">구매 기능은 준비 중이에요.</p>
+          <p v-if="purchaseError" class="signup-error" role="alert">{{ purchaseError }}</p>
+          <p id="purchase-actions-status" class="detail-actions-status" role="status">
+            {{ purchaseNotice || (product.status === 'RESERVED' ? '거래 상태는 내 거래에서 확인할 수 있어요.' : '판매자에게 구매 요청을 보내요.') }}
+          </p>
           <a v-if="product.status === 'ON_SALE'" :href="`#/courses?product=${productId}`" class="detail-course">이 매물로 AI 여행 코스 만들기</a>
         </section>
       </aside>
@@ -205,7 +314,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.product-detail { max-width: 1080px; }
+.product-detail { max-width: 1240px; }
 .detail-back {
   display: inline-block;
   margin-bottom: 20px;
@@ -216,17 +325,29 @@ onUnmounted(() => {
 .detail-back:hover { text-decoration: underline; }
 .detail-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(290px, 340px);
-  grid-template-areas: "media purchase" "summary purchase" "schedule purchase" "seller purchase";
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 36%);
+  grid-template-areas: "summary summary" "media purchase" "schedule purchase" "seller purchase";
   gap: 16px 24px;
 }
-.detail-media { position: relative; grid-area: media; overflow: hidden; border-radius: 18px; background: #faeee4; aspect-ratio: 3 / 2; }
+.detail-gallery { grid-area: media; padding: clamp(10px, 2vw, 18px); }
+.detail-media { position: relative; overflow: hidden; border-radius: 12px; background: #faeee4; aspect-ratio: 16 / 7; }
 .detail-media img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .detail-photo-credit { position: absolute; right: 10px; bottom: 10px; padding: 3px 8px; border-radius: 999px; background: #000000a0; color: white; font-size: 12px; }
 .detail-placeholder { display: grid; height: 100%; place-items: center; color: #795748; font-size: 22px; font-weight: 700; }
 .detail-summary { grid-area: summary; padding: 4px 0 6px; }
 .detail-summary h1 { margin: 5px 0 0; font-size: clamp(26px, 4vw, 38px); overflow-wrap: anywhere; }
-.detail-category { margin: 0; font-size: 14px; }
+.detail-category { font-size: 14px; }
+.detail-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  color: #526071;
+  font-size: 14px;
+}
+.detail-facts li + li::before { content: '·'; margin-inline-end: 10px; }
 .detail-purchase { grid-area: purchase; min-width: 0; }
 .detail-price-card { position: sticky; top: 20px; }
 .detail-price-heading, .detail-deadline { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
@@ -238,8 +359,18 @@ onUnmounted(() => {
 .detail-deadline { margin: 18px 0; padding-top: 16px; border-top: 1px solid #eee6df; font-size: 14px; }
 .detail-deadline dt, .detail-schedule dt { color: #526071; }
 .detail-deadline dd { margin: 0; font-weight: 650; }
-.detail-actions { display: grid; gap: 8px; }
-.detail-actions button { min-height: 44px; margin: 0; font-weight: 700; }
+.detail-delivery {
+  margin: 0 0 16px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #faf5f0;
+  font-size: 14px;
+}
+.detail-delivery dt, .detail-delivery p { color: #526071; }
+.detail-delivery dd { margin: 4px 0 0; }
+.detail-delivery p { margin: 4px 0 0; line-height: 1.5; }
+.detail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.detail-actions button { flex: 1 0 auto; min-height: 44px; margin: 0; font-weight: 700; }
 .detail-buy { background: #aa431f; color: #fff; }
 .detail-chat { border: 1px solid #ba7a60; background: white; color: #a53f1a; }
 .detail-actions-status { margin-top: 10px; font-size: 13px; text-align: center; }
@@ -253,7 +384,9 @@ onUnmounted(() => {
 .detail-seller p { margin: 3px 0 0; color: #19283a; font-weight: 700; overflow-wrap: anywhere; }
 .detail-avatar { display: grid; flex: 0 0 40px; height: 40px; place-items: center; border-radius: 50%; background: #fff0e5; color: #a53f1a; font-weight: 750; }
 @media (max-width: 740px) {
-  .detail-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "media" "summary" "purchase" "schedule" "seller"; }
+  .detail-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "summary" "media" "purchase" "schedule" "seller";
+  }
+  .detail-media { aspect-ratio: 3 / 2; }
   .detail-price-card { position: static; }
 }
 @media (max-width: 460px) {

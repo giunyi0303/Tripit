@@ -1,0 +1,62 @@
+package com.tripit.purchase;
+
+import java.util.List;
+
+import lombok.Getter;
+import lombok.Setter;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+
+@Mapper
+public interface PurchaseRequestMapper {
+
+    List<SentPurchaseRequestResponse> findSentRequests(@Param("buyerId") long buyerId);
+
+    List<ReceivedPurchaseRequestResponse> findReceivedRequests(@Param("sellerId") long sellerId);
+
+    Long findRequestedProductId(@Param("requestId") long requestId, @Param("sellerId") long sellerId);
+
+    long findBuyerId(@Param("requestId") long requestId);
+
+    String lockRequestStatus(@Param("requestId") long requestId, @Param("sellerId") long sellerId);
+
+    int releaseCanceledReservation(@Param("productId") long productId);
+
+    int reserveProduct(@Param("productId") long productId, @Param("sellerId") long sellerId);
+
+    int decideRequest(@Param("requestId") long requestId, @Param("sellerId") long sellerId,
+                      @Param("status") String status);
+
+    Long findBuyerProductId(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
+
+    Boolean lockPayableBuyerRequest(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
+
+    PurchaseRequestResponse findBuyerRequest(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
+
+    int markPaid(@Param("requestId") long requestId, @Param("buyerId") long buyerId,
+                 @Param("manualDelivery") boolean manualDelivery);
+
+    ProductForPurchase lockProduct(@Param("productId") long productId);
+
+    PurchaseRequestResponse findExistingRequest(
+            @Param("productId") long productId,
+            @Param("buyerId") long buyerId
+    );
+
+    void insertRequest(
+            @Param("productId") long productId,
+            @Param("buyerId") long buyerId,
+            @Param("sellerId") long sellerId,
+            @Param("priceSnapshot") int priceSnapshot
+    );
+
+    @Getter
+    @Setter
+    class ProductForPurchase {
+        private long id;
+        private Long sellerId;
+        private int price;
+        private String status;
+        private boolean available;
+    }
+}

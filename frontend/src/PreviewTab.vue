@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import './Market.css';
 import ChatMessages from './ChatMessages.vue';
+import PurchaseRequests from './PurchaseRequests.vue';
 
 const props = defineProps({
   route: { type: String, required: true },
@@ -148,14 +149,30 @@ onUnmounted(() => lifetime.abort());
       <h1>내 거래</h1>
       <a class="market-button" href="#/my/sales">내 판매 내역</a>
     </div>
-    <section class="market-panel market-empty">
-      <h2>거래 내역</h2>
-      <p>구매·판매 거래 내역 기능을 준비 중이에요.</p>
-    </section>
+    <nav class="trade-tabs" aria-label="거래 유형">
+      <a href="#/trades" :aria-current="route === '#/trades' ? 'page' : undefined">구매 내역</a>
+      <a href="#/trades/sales" :aria-current="route === '#/trades/sales' ? 'page' : undefined">판매 내역</a>
+    </nav>
+    <PurchaseRequests :key="route" :sent="route === '#/trades'" />
   </main>
 </template>
 
 <style scoped>
+.trade-tabs { display: flex; gap: 8px; margin: 0 0 18px; }
+.trade-tabs a {
+  padding: 9px 14px;
+  border: 1px solid #e8ddd3;
+  border-radius: 9px;
+  color: #526071;
+  text-decoration: none;
+  font-weight: 650;
+}
+.trade-tabs a[aria-current="page"] {
+  border-color: #dfbda8;
+  background: #fff0e5;
+  color: #923919;
+}
+
 .inbox-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 .inbox-heading h2, .inbox-heading button { margin: 0; }
 .inbox-heading button { padding: 5px 8px; font-size: 12px; }

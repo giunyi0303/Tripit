@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.tripit.purchase.PurchaseRequestMapper">
+
+    <select id="findSentRequests" resultType="com.tripit.purchase.SentPurchaseRequestResponse">
+        SELECT pr.id,
+               pr.product_id,
+               p.title AS product_title,
+               p.status AS product_status,
+               seller.nickname AS seller_nickname,
+               (et.product_id IS NOT NULL AND pp.approved_at IS NOT NULL
+                   AND pp.payment_key IS NOT NULL AND pr.status IN ('TRANSFERRED', 'COMPLETED'))
+                   AS electronic_ticket_available,
+               pr.price_snapshot,
+               CASE WHEN pr.status = 'PAID' AND pr.cancellation_requested_at IS NOT NULL
+                    THEN 'CANCEL_REQUESTED' ELSE pr.status END AS status,
+               pr.transfer_due_at AS transfer_due_at_utc,
+               pr.created_at AS created_at_utc
+        FROM purchase_requests pr
+        JOIN products p ON p.id = pr.product_id
+        JOIN members seller ON seller.id = pr.seller_id
+        LEFT JOIN electronic_tickets et ON et.product_id = pr.product_id
+        LEFT JOIN purchase_payments pp ON pp.request_id = pr.id
+        WHERE pr.buyer_id = #{buyerId}
+        ORDER BY pr.created_at DESC, pr.id DESC
+    </select>
+
+    <select id="findReceivedRequests" resultType="com.tripit.purchase.ReceivedPurchaseRequestResponse">
+        SELECT pr.id,
+               pr.product_id,
+               p.title AS product_title,
+               p.status AS product_status,
+               buyer.nickname AS buyer_nickname,
+               pr.price_snapshot,
+               CASE WHEN pr.status = 'PAID' AND pr.cancellation_requested_at IS NOT NULL
+                    THEN 'CANCEL_REQUESTED' ELSE pr.status END AS status,
+               pr.transfer_due_at AS transfer_due_at_utc,
+               pr.created_at AS created_at_utc
+        FROM purchase_requests pr
+        JOIN products p ON p.id = pr.product_id
+        JOIN members buyer ON buyer.id = pr.buyer_id
+        WHERE pr.seller_id = #{sellerId}
+        ORDER BY pr.created_at DESC, pr.id DESC
+    </select>
+
+    <select id="findRequestedProductId" resultType="long">
+        SELECT product_id
+        FROM purchase_requests
+        WHERE id = #{requestId} AND seller_id = #{sellerId}
+    </select>
+
+    <select id="findBuyerId" resultType="long">
+        SELECT buyer_id FROM purchase_requests WHERE id = #{requestId}
+    </select>
+
+    <select id="lockRequestStatus" resultType="string">
+        SELECT status
+        FROM purchase_requests
+        WHERE id = #{requestId} AND seller_id = #{sellerId}
+        FOR UPDATE
+    </select>
+
+    <update id="releaseCanceledReservation">
+        UPDATE products
+        SET status = CASE WHEN sale_ends_at &gt; UTC_TIMESTAMP(6) THEN 'ON_SALE' ELSE 'EXPIRED' END,
+            version = version + 1
+        WHERE id = #{productId} AND status = 'RESERVED'
+    </update>
+
+    <update id="reserveProduct">
+        UPDATE products
+        SET status = 'RESERVED', version = version + 1
+        WHERE id = #{productId}
+          AND seller_id = #{sellerId}
+          AND status = 'ON_SALE'
+          AND sale_ends_at &gt; UTC_TIMESTAMP(6)
+    </update>
+
+    <update id="decideRequest">
+        UPDATE purchase_requests
+        SET status = #{status}, updated_at = UTC_TIMESTAMP(6)
+        WHERE id = #{requestId} AND seller_id = #{sellerId} AND status = 'REQUESTED'
+    </update>
+
+    <select id="findBuyerProductId" resultType="long">
+        SELECT product_id FROM purchase_requests WHERE id = #{requestId} AND buyer_id = #{buyerId}
+    </select>
+
+    <select id="lockPayableBuyerRequest" resultType="boolean">
+        SELECT TRUE FROM purchase_requests
+        WHERE id = #{requestId} AND buyer_id = #{buyerId} AND status = 'ACCEPTED'
+          AND (reservation_expires_at IS NULL OR reservation_expires_at &gt; UTC_TIMESTAMP(6))
+        FOR UPDATE
+    </select>
+
+    <select id="findBuyerRequest" resultType="com.tripit.purchase.PurchaseRequestResponse">
+        SELECT id, product_id, price_snapshot, status FROM purchase_requests
+        WHERE id = #{requestId} AND buyer_id = #{buyerId}
+    </select>
+
+    <update id="markPaid">
+        UPDATE purchase_requests
+        SET status = 'PAID', updated_at = UTC_TIMESTAMP(6),
+            transfer_due_at = CASE WHEN #{manualDelivery} THEN LEAST(
+                TIMESTAMPADD(HOUR, 24, UTC_TIMESTAMP(6)),
+                (SELECT usage_start_at FROM products WHERE products.id = purchase_requests.product_id)
+            ) ELSE NULL END
+        WHERE id = #{requestId} AND buyer_id = #{buyerId} AND status = 'ACCEPTED'
+    </update>
+
+    <select id="lockProduct"
+            resultType="com.tripit.purchase.PurchaseRequestMapper$ProductForPurchase">
+        SELECT id, seller_id,
+               price,
+               status,
+               (status = 'ON_SALE' AND sale_ends_at &gt; UTC_TIMESTAMP(6)) AS available
+        FROM products
+        WHERE id = #{productId}
+        FOR UPDATE
+    </select>
+
+    <select id="findExistingRequest"
+            resultType="com.tripit.purchase.PurchaseRequestResponse">
+        SELECT id, product_id, price_snapshot, status
+        FROM purchase_requests
+        WHERE product_id = #{productId}
+          AND buyer_id = #{buyerId}
+        FOR UPDATE
+    </select>
+
+    <insert id="insertRequest">
+        INSERT INTO purchase_requests (
+            product_id, buyer_id, seller_id, price_snapshot,
+            status, created_at, updated_at
+        )
+        VALUES (
+            #{productId}, #{buyerId}, #{sellerId}, #{priceSnapshot},
+            'REQUESTED', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)
+        )
+    </insert>
+</mapper>

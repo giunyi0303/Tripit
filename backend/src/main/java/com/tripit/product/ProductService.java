@@ -25,6 +25,7 @@ public class ProductService {
     private final MemberMapper memberMapper;
     // 이용 장소의 지역 코드 확인
     private final RegionRegistry regionRegistry;
+    private final ElectronicTicketMapper electronicTickets;
 
     private final ApplicationEventPublisher eventPublisher;
 
@@ -93,22 +94,43 @@ public class ProductService {
 
     @Transactional
     public void createProduct(ProductCreateRequest request, String loginId) {
+        createProduct(request, loginId, null);
+    }
+
+    @Transactional
+    public void createProduct(ProductCreateRequest request, String loginId, ElectronicTicketMapper.TicketFile ticket) {
         OffsetDateTime saleEndsAt = request.getSaleEndsAt();
         validateProductDetails(
                 request.getTitle(), request.getPrice(), request.getCapacity(),
                 request.getUsageStartAt(), request.getUsageEndAt(), saleEndsAt
         );
         applyLocation(request);
+        DeliveryMethod deliveryMethod = request.getDeliveryMethod();
+        if (deliveryMethod == null) {
+            deliveryMethod = ticket == null ? DeliveryMethod.MANUAL : DeliveryMethod.ELECTRONIC_AUTO;
+        }
+        if (deliveryMethod == DeliveryMethod.PDF_AUTO) {
+            deliveryMethod = DeliveryMethod.ELECTRONIC_AUTO;
+        }
+        if ((deliveryMethod == DeliveryMethod.ELECTRONIC_AUTO) != (ticket != null)) {
+            throw new IllegalArgumentException("전자티켓 자동 전달에만 티켓 파일을 첨부해야 합니다.");
+        }
+        request.setDeliveryMethod(deliveryMethod);
 
         long sellerId = lockActiveSellerId(loginId);
 
+        var generated = new ProductMapper.GeneratedProductId();
         productMapper.insertProduct(
                 request,
                 toUtc(request.getUsageStartAt()),
                 toUtc(request.getUsageEndAt()),
                 toUtc(saleEndsAt),
-                sellerId
+                sellerId,
+                generated
         );
+        if (ticket != null) {
+            electronicTickets.insert(generated.getId(), ticket.contents(), ticket.mediaType());
+        }
         // 코스 알림이 이 매물로 완성되는 조건을 찾는다 (커밋 뒤 따로 실행)
         eventPublisher.publishEvent(new ProductRegisteredEvent(sellerId));
     }
@@ -190,8 +212,8 @@ public class ProductService {
     }
 
     @Transactional(readOnly = true)
-    public ProductDetailResponse getPublicProductDetail(long productId) {
-        ProductDetailResponse product = productMapper.findPublicDetailById(productId);
+    public ProductDetailResponse getPublicProductDetail(long productId, String loginId) {
+        ProductDetailResponse product = productMapper.findPublicDetailById(productId, loginId);
 
         if (product == null) {
             throw new ResponseStatusException(

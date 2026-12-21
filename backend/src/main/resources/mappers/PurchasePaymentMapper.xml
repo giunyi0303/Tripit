@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tripit.purchase.PurchasePaymentMapper">
+    <select id="lockOrder" resultType="com.tripit.purchase.PurchasePaymentMapper$PaymentOrder">
+        SELECT order_id, amount, payment_key FROM purchase_payments
+        WHERE request_id = #{requestId} FOR UPDATE
+    </select>
+    <select id="lockApprovedOrder" resultType="com.tripit.purchase.PurchasePaymentMapper$PaymentOrder">
+        SELECT order_id, amount, payment_key FROM purchase_payments
+        WHERE request_id = #{requestId} AND approved_at IS NOT NULL AND payment_key IS NOT NULL
+        FOR UPDATE
+    </select>
+    <insert id="insertOrder">
+        INSERT INTO purchase_payments (request_id, order_id, amount)
+        VALUES (#{requestId}, #{orderId}, #{amount})
+    </insert>
+    <update id="saveApproval">
+        UPDATE purchase_payments
+        SET payment_key = #{paymentKey}, approved_at = UTC_TIMESTAMP(6)
+        WHERE request_id = #{requestId}
+    </update>
+</mapper>
