@@ -1394,6 +1394,61 @@ class PurchaseRequestApiTest {
         return new TossCardPaymentClient.Cancellation("issue-payment", "issue-order", 12000, 0, "KRW", "CANCELED");
     }
 
+    @Test
+    void 신고에_증빙_여러_장을_한_번만_저장하고_해당_판매자와_운영자만_조회한다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        jdbc.update("DELETE FROM purchase_issue_reports");
+        byte[] png = 예제_전자티켓("png");
+        byte[] jpg = 예제_전자티켓("jpg");
+        var pngFile = new MockMultipartFile("images", "evidence.png", "image/png", png);
+        var jpgFile = new MockMultipartFile("images", "evidence.jpg", "image/jpeg", jpg);
+        mvc.perform(증빙_첨부_신고(pngFile, jpgFile)).andExpect(status().isNoContent());
+        mvc.perform(증빙_첨부_신고(pngFile, jpgFile)).andExpect(status().isNoContent());
+
+        var ids = jdbc.queryForList("SELECT id FROM purchase_issue_evidence ORDER BY id", Long.class);
+        assertThat(ids).hasSize(2);
+        String sellerUrl = "/api/me/purchase-requests/10/issue-report/evidence";
+        String adminUrl = "/api/admin/purchase-issues/10/evidence";
+        var operator = 운영자로_로그인한다();
+        mvc.perform(get(sellerUrl).with(user("seller")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+        mvc.perform(get(adminUrl).session(operator))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+        mvc.perform(get(sellerUrl + "/" + ids.get(0)).with(user("seller")))
+                .andExpect(status().isOk()).andExpect(content().bytes(png));
+        mvc.perform(get(adminUrl + "/" + ids.get(1)).session(operator))
+                .andExpect(status().isOk()).andExpect(content().bytes(jpg));
+        mvc.perform(get(sellerUrl + "/" + ids.get(0)).with(user("buyer")))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(adminUrl + "/" + ids.get(1)).with(user("seller")))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/purchase-issues/11/evidence/" + ids.get(0)).session(operator))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void 잘못된_증빙이나_첨부_개수_초과가_있으면_신고도_저장하지_않는다() throws Exception {
+        완료된_구매_거래를_저장한다();
+        var valid = new MockMultipartFile("images", "valid.png", "image/png", 예제_전자티켓("png"));
+        var invalid = new MockMultipartFile("images", "fake.png", "image/png", new byte[]{1});
+        mvc.perform(증빙_첨부_신고(valid, invalid)).andExpect(status().isBadRequest());
+        mvc.perform(증빙_첨부_신고(valid, valid, valid, valid, valid, valid))
+                .andExpect(status().isBadRequest());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM purchase_issue_reports", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM purchase_issue_evidence", Integer.class)).isZero();
+    }
+
+    private org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder 증빙_첨부_신고(MockMultipartFile... images) {
+        var request = multipart("/api/me/purchase-requests/10/issue-report")
+                .file(new MockMultipartFile("report", "", "application/json", """
+                        {"reason":"INVALID_RESERVATION","description":"예약 확인이 되지 않아요."}
+                        """.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        for (var image : images) {
+            request.file(image);
+        }
+        return request.with(user("buyer")).with(csrf());
+    }
+
     private void 운영_테스트용_신고를_접수한다() throws Exception {
         jdbc.update("""
                 INSERT INTO members (id, login_id, password_hash, email, nickname, status, member_role, created_at)

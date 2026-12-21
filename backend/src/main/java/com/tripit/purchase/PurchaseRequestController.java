@@ -1,5 +1,6 @@
 package com.tripit.purchase;
 
+import java.io.IOException;
 import java.security.Principal;
 import java.util.List;
 
@@ -22,6 +23,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
@@ -34,6 +37,7 @@ public class PurchaseRequestController {
     private final PurchasePaymentService paymentService;
     private final PurchaseTransferService transferService;
     private final ElectronicTicketMapper electronicTickets;
+    private final PurchaseIssueEvidence issueEvidence;
 
     @GetMapping("/api/me/purchase-requests/{requestId}/ticket")
     public ResponseEntity<byte[]> downloadTicket(@PathVariable("requestId") long requestId, Principal principal) {
@@ -120,11 +124,11 @@ public class PurchaseRequestController {
         transferService.confirmReceipt(requestId, principal.getName());
     }
 
-    @PostMapping("/api/me/purchase-requests/{requestId}/issue-report")
+    @PostMapping(value = "/api/me/purchase-requests/{requestId}/issue-report", consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void reportIssue(@PathVariable("requestId") long requestId, Principal principal,
                             @Valid @RequestBody IssueReport request) {
-        transferService.reportIssue(requestId, principal.getName(), request.reason(), request.description());
+        transferService.reportIssue(requestId, principal.getName(), request.reason(), request.description(), List.of());
     }
 
     @PostMapping("/api/me/purchase-requests/{requestId}/issue-report/seller-response")
@@ -132,6 +136,30 @@ public class PurchaseRequestController {
     public void submitSellerIssueResponse(@PathVariable("requestId") long requestId, Principal principal,
                                           @Valid @RequestBody SellerIssueResponse request) {
         transferService.respondToIssue(requestId, principal.getName(), request.description());
+    }
+
+    @PostMapping(value = "/api/me/purchase-requests/{requestId}/issue-report", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void reportIssueWithEvidence(@PathVariable long requestId, Principal principal,
+                                        @Valid @RequestPart("report") IssueReport request,
+                                        @RequestPart(value = "images", required = false) List<MultipartFile> images)
+            throws IOException {
+        transferService.reportIssue(requestId, principal.getName(), request.reason(), request.description(),
+                issueEvidence.readUploads(images));
+    }
+
+    @GetMapping("/api/me/purchase-requests/{requestId}/issue-report/evidence")
+    public List<PurchaseIssueEvidenceMapper.EvidenceItem> listIssueEvidence(@PathVariable long requestId,
+                                                                          Principal principal) {
+        transferService.requireIssueSeller(requestId, principal.getName());
+        return issueEvidence.list(requestId);
+    }
+
+    @GetMapping("/api/me/purchase-requests/{requestId}/issue-report/evidence/{evidenceId}")
+    public ResponseEntity<byte[]> issueEvidenceImage(@PathVariable long requestId, @PathVariable long evidenceId,
+                                                     Principal principal) {
+        transferService.requireIssueSeller(requestId, principal.getName());
+        return issueEvidence.image(requestId, evidenceId);
     }
 
     public record SellerIssueResponse(@NotBlank @Size(max = 1000) String description) {}

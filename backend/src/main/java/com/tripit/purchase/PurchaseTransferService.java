@@ -1,5 +1,7 @@
 package com.tripit.purchase;
 
+import java.util.List;
+
 import com.tripit.member.MemberLoginInfo;
 import com.tripit.member.MemberMapper;
 import lombok.RequiredArgsConstructor;
@@ -16,6 +18,7 @@ public class PurchaseTransferService {
     private final PurchaseTransferMapper transfers;
     private final PurchaseRequestMapper requests;
     private final PurchaseNotifications notifications;
+    private final PurchaseIssueEvidenceMapper evidence;
 
     @Transactional
     public void confirmReceipt(long requestId, String loginId) {
@@ -47,7 +50,7 @@ public class PurchaseTransferService {
     }
 
     @Transactional
-    public void reportIssue(long requestId, String loginId, IssueReason reason, String description) {
+    public void reportIssue(long requestId, String loginId, IssueReason reason, String description, List<PurchaseIssueEvidenceMapper.Image> images) {
         long buyerId = requireActiveMember(loginId);
         String status = transfers.lockBuyerRequestStatus(requestId, buyerId);
         if (status == null) {
@@ -58,6 +61,9 @@ public class PurchaseTransferService {
         }
         if (transfers.lockIssueStatus(requestId) == null) {
             transfers.insertIssueReport(requestId, reason.name(), description.strip());
+            for (var image : images) {
+                evidence.insert(requestId, image);
+            }
         }
     }
 
@@ -70,6 +76,13 @@ public class PurchaseTransferService {
         }
         if (transfers.saveSellerIssueResponse(requestId, description.strip()) != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 소명을 제출했거나 신고 처리가 종료됐어요.");
+        }
+    }
+
+    public void requireIssueSeller(long requestId, String loginId) {
+        long sellerId = requireActiveMember(loginId);
+        if (transfers.findTransferRecipient(requestId, sellerId) == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
     }
 

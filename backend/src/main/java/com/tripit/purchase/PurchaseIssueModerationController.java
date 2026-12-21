@@ -29,12 +29,14 @@ public class PurchaseIssueModerationController {
     private final PurchaseTransferMapper transfers;
     private final PurchaseIssueAccess purchaseIssueAccess;
     private final PurchasePaymentService payments;
+    private final PurchaseIssueEvidence issueEvidence;
 
     public PurchaseIssueModerationController(PurchaseTransferMapper transfers, PurchaseIssueAccess purchaseIssueAccess,
-                                             PurchasePaymentService payments) {
+                                             PurchasePaymentService payments, PurchaseIssueEvidence issueEvidence) {
         this.transfers = transfers;
         this.purchaseIssueAccess = purchaseIssueAccess;
         this.payments = payments;
+        this.issueEvidence = issueEvidence;
     }
 
     @GetMapping("/access")
@@ -50,6 +52,16 @@ public class PurchaseIssueModerationController {
         var issues = transfers.findIssueReports((long) page * PAGE_SIZE, PAGE_SIZE + 1);
         boolean hasNext = issues.size() > PAGE_SIZE;
         return new IssuePage(hasNext ? issues.subList(0, PAGE_SIZE) : issues, hasNext);
+    }
+
+    @GetMapping("/{requestId}/evidence")
+    public List<PurchaseIssueEvidenceMapper.EvidenceItem> listEvidence(@PathVariable long requestId) {
+        return issueEvidence.list(requestId);
+    }
+
+    @GetMapping("/{requestId}/evidence/{evidenceId}")
+    public ResponseEntity<byte[]> evidenceImage(@PathVariable long requestId, @PathVariable long evidenceId) {
+        return issueEvidence.image(requestId, evidenceId);
     }
 
     @PatchMapping("/{requestId}/status")

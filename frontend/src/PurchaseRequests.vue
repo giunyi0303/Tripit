@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue';
+import PurchaseIssueEvidence from './PurchaseIssueEvidence.vue';
 import { sessionPost } from './security.js';
 import { openCardPayment } from './tossPayment.js';
 import { issueReasonLabels as issueReasons, issueStatusLabels } from './purchaseIssues.js';
@@ -26,6 +27,10 @@ const issueRequestId = ref(null);
 const issueReason = ref('');
 const issueDescription = ref('');
 const issueError = ref('');
+const issueImages = ref([]);
+const issueImageError = ref('');
+const issueImageTypes = ['image/jpeg', 'image/png'];
+const mebibyte = 1024 * 1024;
 const transferLoading = ref(false);
 const transferFormId = computed(() => `transfer-details-${transferRequestId.value}`);
 const lifetime = new AbortController();
@@ -196,6 +201,32 @@ function closeIssueReport() {
   issueReason.value = '';
   issueDescription.value = '';
   issueError.value = '';
+  issueImages.value = [];
+  issueImageError.value = '';
+}
+
+function addIssueImages(event) {
+  const selected = Array.from(event.target.files);
+  event.target.value = '';
+  if (!selected.length) return;
+
+  const next = [...issueImages.value, ...selected];
+  if (next.length > 5) {
+    issueImageError.value = '증빙 이미지는 최대 5장까지 첨부할 수 있어요.';
+  } else if (selected.some(file => !issueImageTypes.includes(file.type) || !file.size)) {
+    issueImageError.value = '열 수 있는 JPG 또는 PNG 이미지를 선택해 주세요.';
+  } else if (selected.some(file => file.size > 2 * mebibyte)
+      || next.reduce((total, file) => total + file.size, 0) > 5 * mebibyte) {
+    issueImageError.value = '증빙은 한 장당 2MB, 전체 5MB까지 첨부할 수 있어요.';
+  } else {
+    issueImages.value = next;
+    issueImageError.value = '';
+  }
+}
+
+function removeIssueImage(index) {
+  issueImages.value.splice(index, 1);
+  issueImageError.value = '';
 }
 
 function canReportIssue(request) {
@@ -224,9 +255,13 @@ async function submitIssueReport(request) {
   submitting.value = true;
   issueError.value = '';
   try {
+    const report = JSON.stringify({ reason: issueReason.value, description: issueDescription.value.trim() });
+    const body = new FormData();
+    body.append('report', new Blob([report], { type: 'application/json' }));
+    for (const image of issueImages.value) body.append('images', image);
+
     const response = await sessionPost(`/api/me/purchase-requests/${request.id}/issue-report`, {
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reason: issueReason.value, description: issueDescription.value.trim() }),
+      body,
       signal: lifetime.signal,
     });
     if (lifetime.signal.aborted) return;
@@ -235,6 +270,14 @@ async function submitIssueReport(request) {
       return;
     }
     if (response.status !== 204) {
+      if (response.status === 413) {
+        issueError.value = '증빙은 한 장당 2MB, 전체 5MB까지 첨부할 수 있어요.';
+        return;
+      }
+      if (response.status === 400 && issueImages.value.length) {
+        issueError.value = '첨부한 이미지가 올바른 JPG 또는 PNG인지 확인해 주세요.';
+        return;
+      }
       issueError.value = response.status === 409 ? '양도가 끝난 거래만 문제를 신고할 수 있어요.'
         : '문제를 접수하지 못했어요. 다시 시도해 주세요.';
       return;
@@ -696,6 +739,8 @@ onUnmounted(() => {
                 <dt>구매자 신고 내용</dt>
                 <dd>{{ request.issueDescription || '내용 없음' }}</dd>
               </dl>
+              <PurchaseIssueEvidence v-if="!sent" :key="request.id"
+                :url="`/api/me/purchase-requests/${request.id}/issue-report/evidence`" />
               <label v-if="sent" class="issue-field">
                 신고 사유
                 <select v-model="issueReason" :disabled="submitting" required>
@@ -707,6 +752,22 @@ onUnmounted(() => {
                 {{ sent ? '문제 설명' : '소명 내용' }}
                 <textarea v-model="issueDescription" rows="4" maxlength="1000" :disabled="submitting" required />
               </label>
+              <div v-if="sent" class="issue-field">
+                <label class="issue-field">
+                  증빙 이미지 (선택)
+                  <input type="file" accept="image/jpeg,image/png" multiple :disabled="submitting"
+                         @change="addIssueImages">
+                </label>
+                <small>JPG·PNG 최대 5장 · 한 장당 2MB · 전체 5MB</small>
+                <ul v-if="issueImages.length" class="issue-image-list">
+                  <li v-for="(image, index) in issueImages" :key="index">
+                    <span>{{ image.name }}</span>
+                    <button type="button" class="received-reject" :disabled="submitting"
+                            :aria-label="`${image.name} 삭제`" @click="removeIssueImage(index)">삭제</button>
+                  </li>
+                </ul>
+                <p v-if="issueImageError" class="signup-error" role="alert">{{ issueImageError }}</p>
+              </div>
               <p v-if="issueError" class="signup-error" role="alert">{{ issueError }}</p>
               <div class="received-actions">
                 <button type="button" class="received-reject" :disabled="submitting" @click="closeIssueReport">닫기</button>
@@ -864,7 +925,10 @@ onUnmounted(() => {
 .issue-context dt { font-weight: 700; }
 .issue-context dd { margin: 4px 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .issue-context dd:last-child { margin-bottom: 0; }
-.issue-field { display: grid; gap: 6px; }
+.issue-field { display: grid; gap: 6px; min-width: 0; }
+.issue-image-list { margin: 0; padding: 0; list-style: none; }
+.issue-image-list li { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.issue-image-list span { overflow-wrap: anywhere; }
 .issue-status { background: #fff0ca; color: #6e4515; }
 .issue-decision-reason { white-space: pre-wrap; overflow-wrap: anywhere; }
 .transfer-form textarea {

@@ -1,5 +1,6 @@
 <script setup>
 import { onMounted, onUnmounted, ref } from 'vue';
+import PurchaseIssueEvidence from './PurchaseIssueEvidence.vue';
 import { sessionRequest } from './security.js';
 import { issueDecisionLabels, issueReasonLabels, issueStatusLabels } from './purchaseIssues.js';
 
@@ -13,6 +14,7 @@ const loading = ref(false);
 const saving = ref(false);
 const error = ref('');
 const notice = ref('');
+const expandedEvidenceId = ref(null);
 const dateTime = new Intl.DateTimeFormat('ko-KR', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Seoul',
 });
@@ -22,6 +24,7 @@ function isDecision(status) {
 }
 
 async function loadIssues(nextPage = 0) {
+  expandedEvidenceId.value = null;
   loading.value = true;
   error.value = '';
   try {
@@ -123,6 +126,18 @@ onUnmounted(() => lifetime.abort());
           <dd><time :datetime="issue.createdAt + 'Z'">{{ dateTime.format(new Date(issue.createdAt + 'Z')) }}</time></dd>
           <dt>신고 사유</dt><dd>{{ issueReasonLabels[issue.reason] ?? issue.reason }}</dd>
           <dt>구매자 신고 내용</dt><dd class="issue-description">{{ issue.description }}</dd>
+          <dt>구매자 증빙</dt>
+          <dd class="issue-evidence">
+            <button type="button" :aria-expanded="expandedEvidenceId === issue.requestId"
+                    :aria-controls="'issue-evidence-' + issue.requestId"
+                    @click="expandedEvidenceId = expandedEvidenceId === issue.requestId ? null : issue.requestId">
+              {{ expandedEvidenceId === issue.requestId ? '첨부 이미지 닫기' : '첨부 이미지 보기' }}
+            </button>
+            <div :id="'issue-evidence-' + issue.requestId">
+              <PurchaseIssueEvidence v-if="expandedEvidenceId === issue.requestId"
+                                     :url="`${endpoint}/${issue.requestId}/evidence`" />
+            </div>
+          </dd>
           <dt>판매자 소명</dt><dd class="issue-description">{{ issue.sellerResponse || '아직 제출되지 않았어요.' }}</dd>
           <dt>현재 상태</dt><dd>{{ issueStatusLabels[issue.status] ?? issue.status }}</dd>
           <template v-if="issue.decisionReason">
@@ -166,6 +181,7 @@ onUnmounted(() => lifetime.abort());
 .issue-card { margin-block: 16px; }
 .issue-card dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; }
 .issue-card dd { margin: 0; }
+.issue-evidence > button { margin-bottom: 8px; }
 .issue-description { white-space: pre-wrap; overflow-wrap: anywhere; }
 .issue-form { display: grid; gap: 8px; max-width: 36rem; }
 .issue-form textarea { font: inherit; resize: vertical; }
