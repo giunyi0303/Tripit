@@ -90,6 +90,7 @@ class PurchaseRequestApiTest {
         jdbc.update("DELETE FROM notifications");
         jdbc.update("DELETE FROM purchase_transfers");
         jdbc.update("DELETE FROM purchase_payments");
+        jdbc.update("DELETE FROM purchase_issue_reports");
         jdbc.update("DELETE FROM purchase_requests");
         jdbc.update("DELETE FROM electronic_tickets");
         jdbc.update("DELETE FROM products");
@@ -947,6 +948,95 @@ class PurchaseRequestApiTest {
         mvc.perform(post(confirmReceipt).with(user("buyer")).with(csrf())).andExpect(status().isNoContent());
         assertThat(jdbc.queryForObject("SELECT updated_at FROM purchase_requests WHERE id = 11", LocalDateTime.class))
                 .isEqualTo(closedAt);
+    }
+
+    @Test
+    void 완료_거래의_문제를_접수하면_구매자와_판매자가_접수_상태를_본다() throws Exception {
+        완료된_구매_거래를_저장한다();
+
+        mvc.perform(문제_신고_요청("buyer", "INVALID_RESERVATION", "  예약을 확인할 수 없어요.  "))
+                .andExpect(status().isNoContent());
+        mvc.perform(문제_신고_요청("buyer", "OTHER", "다시 보낸 설명"))
+                .andExpect(status().isNoContent());
+
+        assertThat(jdbc.queryForObject("SELECT reason FROM purchase_issue_reports WHERE request_id = 10", String.class))
+                .isEqualTo("INVALID_RESERVATION");
+        assertThat(jdbc.queryForObject("SELECT description FROM purchase_issue_reports WHERE request_id = 10", String.class))
+                .isEqualTo("예약을 확인할 수 없어요.");
+        mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
+                .andExpect(jsonPath("$[0].status").value("COMPLETED"))
+                .andExpect(jsonPath("$[0].issueStatus").value("SUBMITTED"))
+                .andExpect(jsonPath("$[0].description").doesNotExist());
+        mvc.perform(get("/api/me/purchase-requests/received").with(user("seller")))
+                .andExpect(jsonPath("$[0].status").value("COMPLETED"))
+                .andExpect(jsonPath("$[0].issueStatus").value("SUBMITTED"))
+                .andExpect(jsonPath("$[0].description").doesNotExist());
+        assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class)).isEqualTo("SOLD");
+        verifyNoInteractions(toss);
+    }
+
+    @Test
+    void 거래의_구매자만_문제를_신고할_수_있다() throws Exception {
+        완료된_구매_거래를_저장한다();
+        jdbc.update("""
+                INSERT INTO members (id, login_id, password_hash, email, nickname, created_at)
+                VALUES (3, 'other', 'unused', 'other@example.com', 'Other', CURRENT_TIMESTAMP)
+                """);
+
+        mvc.perform(post("/api/me/purchase-requests/10/issue-report").with(csrf()))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(문제_신고_요청("seller", "ALREADY_USED", "이미 사용됐어요."))
+                .andExpect(status().isNotFound());
+        mvc.perform(문제_신고_요청("other", "ALREADY_USED", "이미 사용됐어요."))
+                .andExpect(status().isNotFound());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM purchase_issue_reports", Integer.class)).isZero();
+    }
+
+    @Test
+    void 미완료_거래나_사유와_설명이_유효하지_않은_신고는_접수하지_않는다() throws Exception {
+        요청을_저장한다(10, 2);
+        mvc.perform(문제_신고_요청("buyer", "OTHER", "이용 문제"))
+                .andExpect(status().isConflict());
+        jdbc.update("UPDATE purchase_requests SET status = 'COMPLETED' WHERE id = 10");
+
+        mvc.perform(문제_신고_요청("buyer", "UNKNOWN", "이용 문제")).andExpect(status().isBadRequest());
+        mvc.perform(문제_신고_요청("buyer", "OTHER", "   ")).andExpect(status().isBadRequest());
+        mvc.perform(문제_신고_요청("buyer", "OTHER", "가".repeat(1001))).andExpect(status().isBadRequest());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM purchase_issue_reports", Integer.class)).isZero();
+    }
+
+    @Test
+    void 같은_완료_거래에_동시에_신고해도_한_건만_접수한다() throws Exception {
+        완료된_구매_거래를_저장한다();
+        CyclicBarrier start = new CyclicBarrier(2);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Callable<Integer> report = () -> {
+                start.await(5, TimeUnit.SECONDS);
+                return mvc.perform(문제_신고_요청("buyer", "DIFFERENT_TERMS", "예약 내용이 달라요."))
+                        .andReturn().getResponse().getStatus();
+            };
+            Future<Integer> first = executor.submit(report);
+            Future<Integer> second = executor.submit(report);
+            assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo(204);
+            assertThat(second.get(10, TimeUnit.SECONDS)).isEqualTo(204);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM purchase_issue_reports", Integer.class)).isEqualTo(1);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private void 완료된_구매_거래를_저장한다() {
+        요청을_저장한다(10, 2);
+        jdbc.update("UPDATE purchase_requests SET status = 'COMPLETED' WHERE id = 10");
+        jdbc.update("UPDATE products SET status = 'SOLD' WHERE id = 1");
+    }
+
+    private MockHttpServletRequestBuilder 문제_신고_요청(String loginId, String reason, String description) {
+        return post("/api/me/purchase-requests/10/issue-report").with(user(loginId)).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"reason":"%s","description":"%s"}
+                        """.formatted(reason, description));
     }
 
     @Test

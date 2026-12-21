@@ -47,6 +47,8 @@ mysql -u root -p --default-character-set=utf8mb4 < backend/db/mysql-demo-seed.sq
 기존 스키마를 선택한 상태에서 실행한다. 이미 판매된 매물에 남은 대기 요청도 종료한다.
 같은 DB에 [구매 재요청 SQL](backend/db/mysql-purchase-request-retry.sql)도 실행해 종료 이력과 새 요청을 함께 보관할 수 있도록 한다.
 
+완료된 거래의 문제 신고 기능을 사용하려면 기존 DB에 [문제 신고 테이블 SQL](backend/db/mysql-purchase-issue-reports.sql)도 실행한다.
+
 ### 2. 백엔드와 프론트 실행
 
 저장소 루트에서 `cp backend/.env.example backend/.env`를 실행하고 `backend/.env`에 본인의 MySQL 접속 정보를 넣는다. `backend/.env`는 Git에서 제외된다.

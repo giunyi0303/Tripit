@@ -69,6 +69,15 @@
         FOR UPDATE
     </select>
 
+    <select id="lockIssueReportExists" resultType="boolean">
+        SELECT TRUE FROM purchase_issue_reports WHERE request_id = #{requestId} FOR UPDATE
+    </select>
+
+    <insert id="insertIssueReport">
+        INSERT INTO purchase_issue_reports (request_id, reason, description, created_at)
+        VALUES (#{requestId}, #{reason}, #{description}, UTC_TIMESTAMP(6))
+    </insert>
+
     <update id="markCompleted">
         UPDATE purchase_requests
         SET status = 'COMPLETED', updated_at = UTC_TIMESTAMP(6)

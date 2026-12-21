@@ -21,6 +21,10 @@ const transferNotice = ref('');
 const transferRequestId = ref(null);
 const transferDetails = ref('');
 const transferError = ref('');
+const issueRequestId = ref(null);
+const issueReason = ref('');
+const issueDescription = ref('');
+const issueError = ref('');
 const transferLoading = ref(false);
 const transferFormId = computed(() => `transfer-details-${transferRequestId.value}`);
 const lifetime = new AbortController();
@@ -59,6 +63,12 @@ const productStatusLabels = {
   RESERVED: '예약 중',
   SOLD: '판매 완료',
   EXPIRED: '판매 마감',
+};
+const issueReasons = {
+  INVALID_RESERVATION: '예약 확인 불가',
+  ALREADY_USED: '이미 사용된 티켓',
+  DIFFERENT_TERMS: '안내와 다른 이용 조건',
+  OTHER: '기타',
 };
 const won = new Intl.NumberFormat('ko-KR');
 const clock = new Intl.DateTimeFormat('ko-KR', {
@@ -186,7 +196,51 @@ async function registerTransfer(request) {
   }
 }
 
+function closeIssueReport() {
+  issueRequestId.value = null;
+  issueReason.value = '';
+  issueDescription.value = '';
+  issueError.value = '';
+}
+
+function openIssueReport(request) {
+  closeIssueReport();
+  issueRequestId.value = request.id;
+}
+
+async function submitIssueReport(request) {
+  if (!props.sent || request.status !== 'COMPLETED' || request.issueStatus || submitting.value
+      || !issueReason.value || !issueDescription.value.trim()) return;
+
+  submitting.value = true;
+  issueError.value = '';
+  try {
+    const response = await sessionPost(`/api/me/purchase-requests/${request.id}/issue-report`, {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: issueReason.value, description: issueDescription.value.trim() }),
+      signal: lifetime.signal,
+    });
+    if (lifetime.signal.aborted) return;
+    if (response.status === 401) {
+      status.value = 'login';
+      return;
+    }
+    if (response.status !== 204) {
+      issueError.value = response.status === 409 ? '완료된 거래만 문제를 신고할 수 있어요.'
+        : '문제를 접수하지 못했어요. 다시 시도해 주세요.';
+      return;
+    }
+    request.issueStatus = 'SUBMITTED';
+    closeIssueReport();
+  } catch {
+    if (!lifetime.signal.aborted) issueError.value = '문제를 접수하지 못했어요. 다시 시도해 주세요.';
+  } finally {
+    submitting.value = false;
+  }
+}
+
 async function loadRequests() {
+  closeIssueReport();
   closeTransfer();
   closeTicket();
   status.value = 'loading';
@@ -506,6 +560,9 @@ onUnmounted(() => {
             <div class="received-next">
               <div class="received-summary">
                 <span class="received-status" :data-status="request.status">{{ statusLabels[request.status] ?? request.status }}</span>
+                <span v-if="request.issueStatus === 'SUBMITTED'" class="received-status issue-status" role="status">
+                  문제 접수됨
+                </span>
                 <span v-if="request.status === 'ACCEPTED' && request.paymentDueAt" class="received-deadline">
                   {{ paymentDeadlinePassed(request) ? "결제 기한이 지났어요." : "결제 기한" }}
                   <time :datetime="request.paymentDueAt">{{ clock.format(new Date(request.paymentDueAt)) }}</time>
@@ -550,6 +607,9 @@ onUnmounted(() => {
                         @click="confirmReceipt(request)">
                   {{ confirmingReceiptId === request.id ? '확인 중…' : '인수 확인' }}
                 </button>
+                <button v-if="request.status === 'COMPLETED' && !request.issueStatus"
+                        type="button" class="received-reject" :disabled="submitting"
+                        @click="openIssueReport(request)">문제 신고</button>
               </div>
               <div v-else-if="sent && request.status === 'CANCEL_REQUESTED'" class="received-actions">
                 <button type="button" class="received-reject" :disabled="submitting" @click="requestCancellation(request)">
@@ -567,6 +627,27 @@ onUnmounted(() => {
                 </button>
               </div>
             </div>
+            <form v-if="issueRequestId === request.id" class="transfer-panel transfer-form"
+                  aria-label="거래 문제 신고" @submit.prevent="submitIssueReport(request)">
+              <label class="issue-field">
+                신고 사유
+                <select v-model="issueReason" :disabled="submitting" required>
+                  <option disabled value="">사유를 선택해 주세요</option>
+                  <option v-for="(label, value) in issueReasons" :key="value" :value="value">{{ label }}</option>
+                </select>
+              </label>
+              <label class="issue-field">
+                문제 설명
+                <textarea v-model="issueDescription" rows="4" maxlength="1000" :disabled="submitting" required />
+              </label>
+              <p v-if="issueError" class="signup-error" role="alert">{{ issueError }}</p>
+              <div class="received-actions">
+                <button type="button" class="received-reject" :disabled="submitting" @click="closeIssueReport">닫기</button>
+                <button type="submit" :disabled="submitting || !issueReason || !issueDescription.trim()">
+                  {{ submitting ? '접수 중…' : '신고 접수' }}
+                </button>
+              </div>
+            </form>
             <div v-if="ticketPreview?.requestId === request.id" class="transfer-panel">
               <strong>전자티켓</strong>
               <img class="ticket-image" :src="ticketPreview.url" :alt="`${group.productTitle} 전자티켓`"
@@ -712,6 +793,8 @@ onUnmounted(() => {
 .ticket-image { display: block; max-width: 100%; height: auto; margin-inline: auto; }
 .transfer-form { display: grid; gap: 10px; }
 .transfer-form label { font-weight: 700; }
+.issue-field { display: grid; gap: 6px; }
+.issue-status { background: #fff0ca; color: #6e4515; }
 .transfer-form textarea {
   width: 100%;
   box-sizing: border-box;

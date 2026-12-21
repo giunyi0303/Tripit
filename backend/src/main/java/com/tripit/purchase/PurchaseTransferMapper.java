@@ -21,6 +21,11 @@ public interface PurchaseTransferMapper {
 
     String lockBuyerRequestStatus(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
 
+    Boolean lockIssueReportExists(@Param("requestId") long requestId);
+
+    void insertIssueReport(@Param("requestId") long requestId, @Param("reason") String reason,
+                           @Param("description") String description);
+
     int markCompleted(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
 
     int markProductSold(@Param("productId") long productId);
