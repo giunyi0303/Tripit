@@ -15,4 +15,6 @@ export const issueStatusLabels = {
   IN_REVIEW: '검토 중',
   RESOLVED: '처리 완료',
   ...issueDecisionLabels,
+  REFUND_APPROVED: '환불 처리 중',
+  REFUNDED: '환불 완료',
 };

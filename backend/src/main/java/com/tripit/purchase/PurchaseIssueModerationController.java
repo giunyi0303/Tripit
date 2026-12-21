@@ -8,14 +8,15 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -27,10 +28,13 @@ public class PurchaseIssueModerationController {
 
     private final PurchaseTransferMapper transfers;
     private final PurchaseIssueAccess purchaseIssueAccess;
+    private final PurchasePaymentService payments;
 
-    public PurchaseIssueModerationController(PurchaseTransferMapper transfers, PurchaseIssueAccess purchaseIssueAccess) {
+    public PurchaseIssueModerationController(PurchaseTransferMapper transfers, PurchaseIssueAccess purchaseIssueAccess,
+                                             PurchasePaymentService payments) {
         this.transfers = transfers;
         this.purchaseIssueAccess = purchaseIssueAccess;
+        this.payments = payments;
     }
 
     @GetMapping("/access")
@@ -49,8 +53,7 @@ public class PurchaseIssueModerationController {
     }
 
     @PatchMapping("/{requestId}/status")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void updateStatus(@PathVariable long requestId, @Valid @RequestBody StatusUpdate update) {
+    public ResponseEntity<Void> updateStatus(@PathVariable long requestId, @Valid @RequestBody StatusUpdate update) {
         IssueStatus newStatus = update.status();
         String decisionReason = update.decisionReason() == null ? null : update.decisionReason().strip();
         if (newStatus.isDecision() && (decisionReason == null || decisionReason.isEmpty())) {
@@ -62,16 +65,26 @@ public class PurchaseIssueModerationController {
         if (!update.previousStatus().canChangeTo(newStatus)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
-        if (transfers.updateIssueStatus(requestId, update.previousStatus().name(), newStatus.name(), decisionReason) > 0) {
-            return;
+        boolean approvingRefund = newStatus == IssueStatus.REFUND_APPROVED;
+        if (transfers.updateIssueStatus(requestId, update.previousStatus().name(), newStatus.name(), decisionReason) == 0) {
+            var current = transfers.findIssueModeration(requestId);
+            if (current == null) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            }
+            boolean sameOutcome = newStatus.name().equals(current.status())
+                    || (approvingRefund && IssueStatus.REFUNDED.name().equals(current.status()));
+            if (!sameOutcome || !Objects.equals(decisionReason, current.decisionReason())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT);
+            }
         }
-        var current = transfers.findIssueModeration(requestId);
-        if (current == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        }
-        if (!newStatus.name().equals(current.status()) || !Objects.equals(decisionReason, current.decisionReason())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT);
-        }
+        return approvingRefund ? retryRefund(requestId) : ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{requestId}/refund")
+    public ResponseEntity<Void> retryRefund(@PathVariable long requestId) {
+        return payments.refundReportedPurchase(requestId)
+                ? ResponseEntity.noContent().build()
+                : ResponseEntity.accepted().build();
     }
 
     public record OperatorAccess(boolean canManageIssues) {}
@@ -82,7 +95,7 @@ public class PurchaseIssueModerationController {
                                @Size(max = 500) String decisionReason) {}
 
     public enum IssueStatus {
-        SUBMITTED, IN_REVIEW, RESOLVED, REFUND_APPROVED, REJECTED;
+        SUBMITTED, IN_REVIEW, RESOLVED, REFUND_APPROVED, REFUNDED, REJECTED;
 
         boolean isDecision() {
             return this == REFUND_APPROVED || this == REJECTED;
@@ -92,7 +105,7 @@ public class PurchaseIssueModerationController {
             return switch (this) {
                 case SUBMITTED, IN_REVIEW -> next == IN_REVIEW || next.isDecision();
                 case RESOLVED -> next.isDecision();
-                case REFUND_APPROVED, REJECTED -> false;
+                case REFUND_APPROVED, REFUNDED, REJECTED -> false;
             };
         }
     }

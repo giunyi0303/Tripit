@@ -2,6 +2,7 @@ package com.tripit.purchase;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -46,10 +47,12 @@ import java.util.Optional;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.web.server.ResponseStatusException;
 
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:purchase-request;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
@@ -1047,6 +1050,8 @@ class PurchaseRequestApiTest {
                     .andExpect(status().isForbidden());
             mvc.perform(신고_결정_요청(10, "SUBMITTED", "REFUND_APPROVED", "구매 문제 확인").with(user(loginId)))
                     .andExpect(status().isForbidden());
+            mvc.perform(post(url + "/10/refund").with(user(loginId)).with(csrf()))
+                    .andExpect(status().isForbidden());
         }
         MockHttpSession operator = 운영자로_로그인한다();
         mvc.perform(get(url + "/access").session(operator))
@@ -1129,26 +1134,29 @@ class PurchaseRequestApiTest {
                     .andExpect(jsonPath("$.issues[0].status").value("RESOLVED"))
                     .andExpect(jsonPath("$.issues[0].decisionReason").doesNotExist());
         }
-        jdbc.update("""
-                INSERT INTO purchase_payments (request_id, order_id, amount, payment_key, approved_at)
-                VALUES (10, 'issue-order', 12000, 'issue-payment', CURRENT_TIMESTAMP)
-                """);
+        신고_거래의_승인된_결제를_저장한다();
+        boolean refundApproved = "REFUND_APPROVED".equals(result);
+        if (refundApproved) {
+            when(toss.cancelForReportedPurchase("issue-payment", "issue-order")).thenReturn(신고_전액_취소_응답());
+        }
+        String issueStatus = refundApproved ? "REFUNDED" : result;
+        String tradeStatus = refundApproved ? "CANCELED" : "COMPLETED";
 
         String reason = "예약 내역을 확인해 판단했어요.";
         mvc.perform(신고_결정_요청(10, previousStatus, result, "  " + reason + "  ").session(operator))
                 .andExpect(status().isNoContent());
         mvc.perform(get("/api/admin/purchase-issues").session(operator))
-                .andExpect(jsonPath("$.issues[0].status").value(result))
+                .andExpect(jsonPath("$.issues[0].status").value(issueStatus))
                 .andExpect(jsonPath("$.issues[0].decisionReason").value(reason));
         mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
-                .andExpect(jsonPath("$[0].status").value("COMPLETED"))
-                .andExpect(jsonPath("$[0].issueStatus").value(result))
+                .andExpect(jsonPath("$[0].status").value(tradeStatus))
+                .andExpect(jsonPath("$[0].issueStatus").value(issueStatus))
                 .andExpect(jsonPath("$[0].issueDecisionReason").value(reason))
                 .andExpect(jsonPath("$[0].description").doesNotExist())
                 .andExpect(jsonPath("$[0].reason").doesNotExist());
         mvc.perform(get("/api/me/purchase-requests/received").with(user("seller")))
-                .andExpect(jsonPath("$[0].status").value("COMPLETED"))
-                .andExpect(jsonPath("$[0].issueStatus").value(result))
+                .andExpect(jsonPath("$[0].status").value(tradeStatus))
+                .andExpect(jsonPath("$[0].issueStatus").value(issueStatus))
                 .andExpect(jsonPath("$[0].issueDecisionReason").value(reason))
                 .andExpect(jsonPath("$[0].description").doesNotExist())
                 .andExpect(jsonPath("$[0].reason").doesNotExist());
@@ -1157,7 +1165,20 @@ class PurchaseRequestApiTest {
         assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class)).isEqualTo("SOLD");
         assertThat(jdbc.queryForObject("SELECT payment_key FROM purchase_payments WHERE request_id = 10", String.class))
                 .isEqualTo("issue-payment");
-        verifyNoInteractions(toss);
+        if (refundApproved) {
+            verify(toss).cancelForReportedPurchase("issue-payment", "issue-order");
+            assertThat(jdbc.queryForList("SELECT CONCAT(member_id, ':', type) FROM notifications", String.class))
+                    .containsExactlyInAnyOrder("1:PURCHASE_SALE_CANCELED", "2:PURCHASE_CANCELED");
+            mvc.perform(get("/api/me/purchase-notifications").with(user("buyer")))
+                    .andExpect(jsonPath("$[0].type").value("PURCHASE_CANCELED"));
+            mvc.perform(get("/api/me/purchase-notifications").with(user("seller")))
+                    .andExpect(jsonPath("$[0].type").value("PURCHASE_SALE_CANCELED"));
+            verify(socketHandler).sendPurchaseNotification("buyer", 10L);
+            verify(socketHandler).sendPurchaseNotification("seller", 10L);
+        } else {
+            verifyNoInteractions(toss);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications", Integer.class)).isZero();
+        }
     }
 
     @Test
@@ -1181,6 +1202,8 @@ class PurchaseRequestApiTest {
     void 같은_결정은_재시도할_수_있고_확정된_결과나_사유는_덮어쓸_수_없다() throws Exception {
         운영_테스트용_신고를_접수한다();
         MockHttpSession operator = 운영자로_로그인한다();
+        신고_거래의_승인된_결제를_저장한다();
+        when(toss.cancelForReportedPurchase("issue-payment", "issue-order")).thenReturn(신고_전액_취소_응답());
         String reason = "사용을 확인할 수 없어요.";
         mvc.perform(신고_결정_요청(10, "SUBMITTED", "REFUND_APPROVED", reason).session(operator))
                 .andExpect(status().isNoContent());
@@ -1188,10 +1211,91 @@ class PurchaseRequestApiTest {
                 .andExpect(status().isNoContent());
         mvc.perform(신고_결정_요청(10, "SUBMITTED", "REFUND_APPROVED", "다른 처리 사유").session(operator))
                 .andExpect(status().isConflict());
-        mvc.perform(신고_결정_요청(10, "REFUND_APPROVED", "REJECTED", "결과 변경").session(operator))
+        mvc.perform(신고_결정_요청(10, "REFUNDED", "REJECTED", "결과 변경").session(operator))
                 .andExpect(status().isConflict());
         assertThat(jdbc.queryForObject("SELECT decision_reason FROM purchase_issue_reports WHERE request_id = 10",
                 String.class)).isEqualTo(reason);
+        verify(toss).cancelForReportedPurchase("issue-payment", "issue-order");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications", Integer.class)).isEqualTo(2);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"issue-payment, issue-order, 12000, 1000, KRW, PARTIAL_CANCELED",
+                "issue-payment, other-order, 12000, 0, KRW, CANCELED",
+                "issue-payment, issue-order, 12000, 1000, KRW, CANCELED"})
+    void 토스_응답이_해당_주문의_전액_취소와_일치할_때만_환불을_완료한다(
+            String paymentKey, String orderId, int total, int balance, String currency, String statusValue) throws Exception {
+        운영_테스트용_신고를_접수한다();
+        신고_거래의_승인된_결제를_저장한다();
+        MockHttpSession operator = 운영자로_로그인한다();
+        when(toss.cancelForReportedPurchase("issue-payment", "issue-order")).thenReturn(
+                new TossCardPaymentClient.Cancellation(paymentKey, orderId, total, balance, currency, statusValue),
+                신고_전액_취소_응답());
+
+        mvc.perform(신고_결정_요청(10, "SUBMITTED", "REFUND_APPROVED", "예약이 무효예요.").session(operator))
+                .andExpect(status().isAccepted());
+        mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
+                .andExpect(jsonPath("$[0].status").value("COMPLETED"))
+                .andExpect(jsonPath("$[0].issueStatus").value("REFUND_APPROVED"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications", Integer.class)).isZero();
+
+        var retry = post("/api/admin/purchase-issues/10/refund").session(operator).with(csrf());
+        mvc.perform(retry).andExpect(status().isNoContent());
+        mvc.perform(retry).andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject("SELECT status FROM purchase_issue_reports WHERE request_id = 10", String.class))
+                .isEqualTo("REFUNDED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications", Integer.class)).isEqualTo(2);
+        verify(toss, times(2)).cancelForReportedPurchase("issue-payment", "issue-order");
+    }
+
+    @Test
+    void 기존_신고의_환불_재시도에서_토스_결과가_불명확하면_승인_상태를_보존한다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        신고_거래의_승인된_결제를_저장한다();
+        jdbc.update("UPDATE purchase_issue_reports SET status = 'REFUND_APPROVED', decision_reason = ? WHERE request_id = 10",
+                "이전에 승인한 사유");
+        MockHttpSession operator = 운영자로_로그인한다();
+        when(toss.cancelForReportedPurchase("issue-payment", "issue-order"))
+                .thenThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY))
+                .thenReturn(신고_전액_취소_응답());
+
+        var retry = post("/api/admin/purchase-issues/10/refund").session(operator).with(csrf());
+        mvc.perform(retry).andExpect(status().isAccepted());
+        assertThat(jdbc.queryForObject("SELECT status FROM purchase_issue_reports WHERE request_id = 10", String.class))
+                .isEqualTo("REFUND_APPROVED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications", Integer.class)).isZero();
+
+        mvc.perform(retry).andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject("SELECT decision_reason FROM purchase_issue_reports WHERE request_id = 10", String.class))
+                .isEqualTo("이전에 승인한 사유");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications", Integer.class)).isEqualTo(2);
+    }
+
+    @Test
+    void 승인된_신고에_토스_결제가_없으면_환불을_완료하거나_알리지_않는다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        MockHttpSession operator = 운영자로_로그인한다();
+
+        var retry = post("/api/admin/purchase-issues/10/refund").session(operator).with(csrf());
+        mvc.perform(retry).andExpect(status().isConflict());
+        mvc.perform(신고_결정_요청(10, "SUBMITTED", "REFUND_APPROVED", "예약이 무효예요.").session(operator))
+                .andExpect(status().is(422));
+        mvc.perform(retry).andExpect(status().is(422));
+        assertThat(jdbc.queryForObject("SELECT status FROM purchase_issue_reports WHERE request_id = 10", String.class))
+                .isEqualTo("REFUND_APPROVED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications", Integer.class)).isZero();
+        verifyNoInteractions(toss);
+    }
+
+    private void 신고_거래의_승인된_결제를_저장한다() {
+        jdbc.update("""
+                INSERT INTO purchase_payments (request_id, order_id, amount, payment_key, approved_at)
+                VALUES (10, 'issue-order', 12000, 'issue-payment', CURRENT_TIMESTAMP)
+                """);
+    }
+
+    private TossCardPaymentClient.Cancellation 신고_전액_취소_응답() {
+        return new TossCardPaymentClient.Cancellation("issue-payment", "issue-order", 12000, 0, "KRW", "CANCELED");
     }
 
     private void 운영_테스트용_신고를_접수한다() throws Exception {

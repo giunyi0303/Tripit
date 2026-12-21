@@ -92,6 +92,27 @@
         SELECT status, decision_reason FROM purchase_issue_reports WHERE request_id = #{requestId}
     </select>
 
+    <select id="lockIssueRefundTarget" resultType="com.tripit.purchase.PurchaseTransferMapper$RefundTarget">
+        SELECT buyer_id, seller_id, status FROM purchase_requests WHERE id = #{requestId} FOR UPDATE
+    </select>
+
+    <select id="lockIssueRefundStatus" resultType="string">
+        SELECT status FROM purchase_issue_reports WHERE request_id = #{requestId} FOR UPDATE
+    </select>
+
+    <update id="markIssueRefunded">
+        UPDATE purchase_issue_reports SET status = 'REFUNDED'
+        WHERE request_id = #{requestId} AND status = 'REFUND_APPROVED'
+    </update>
+
+    <update id="markDisputedPurchaseCanceled">
+        UPDATE purchase_requests
+        SET status = 'CANCELED',
+            cancellation_requested_at = COALESCE(cancellation_requested_at, UTC_TIMESTAMP(6)),
+            updated_at = UTC_TIMESTAMP(6)
+        WHERE id = #{requestId} AND status = 'COMPLETED'
+    </update>
+
     <update id="updateIssueStatus">
         UPDATE purchase_issue_reports
         SET status = #{status}, decision_reason = #{decisionReason,jdbcType=VARCHAR}

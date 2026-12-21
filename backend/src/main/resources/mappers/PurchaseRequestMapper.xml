@@ -80,6 +80,10 @@
         WHERE id = #{requestId} AND seller_id = #{sellerId}
     </select>
 
+    <select id="findProductIdForRequest" resultType="long">
+        SELECT product_id FROM purchase_requests WHERE id = #{requestId}
+    </select>
+
     <select id="findBuyerId" resultType="long">
         SELECT buyer_id FROM purchase_requests WHERE id = #{requestId}
     </select>

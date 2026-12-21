@@ -46,18 +46,19 @@ async function loadIssues(nextPage = 0) {
   }
 }
 
-async function saveStatus(issue) {
-  const status = issue.selectedStatus;
-  const decisionReason = isDecision(status) ? issue.reasonDraft.trim() : null;
+async function saveStatus(issue, retry = false) {
+  const status = retry ? 'REFUND_APPROVED' : issue.selectedStatus;
+  const decisionReason = !retry && isDecision(status) ? issue.reasonDraft.trim() : null;
   if (!status || decisionReason === '') return;
   saving.value = true;
   error.value = '';
   notice.value = '';
   try {
-    const response = await sessionRequest(`${endpoint}/${issue.requestId}/status`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ previousStatus: issue.status, status, decisionReason }),
+    const issueUrl = `${endpoint}/${issue.requestId}`;
+    const response = await sessionRequest(retry ? `${issueUrl}/refund` : `${issueUrl}/status`, {
+      method: retry ? 'POST' : 'PATCH',
+      headers: retry ? undefined : { 'Content-Type': 'application/json' },
+      body: retry ? undefined : JSON.stringify({ previousStatus: issue.status, status, decisionReason }),
       signal: lifetime.signal,
     });
     if (response.status === 409) {
@@ -69,14 +70,31 @@ async function saveStatus(issue) {
       await loadIssues(page.value);
       return;
     }
+    if (response.status === 422) {
+      await loadIssues(page.value);
+      if (!error.value) error.value = '승인된 토스 결제 정보를 찾을 수 없어요.';
+      return;
+    }
     if (!response.ok) throw new Error('Issue status update failed');
-    issue.status = status;
-    issue.decisionReason = decisionReason;
+    issue.status = status === 'REFUND_APPROVED' && response.status === 204 ? 'REFUNDED' : status;
+    if (!retry) issue.decisionReason = decisionReason;
     issue.selectedStatus = '';
     issue.reasonDraft = '';
-    notice.value = decisionReason ? '신고 처리 결과를 저장했어요.' : '검토 중으로 변경했어요.';
+    if (issue.status === 'REFUNDED') {
+      notice.value = '전액 취소가 확인되어 환불을 완료했어요.';
+    } else if (response.status === 202) {
+      notice.value = '토스 전액 취소가 아직 확인되지 않았어요. 환불을 다시 확인해 주세요.';
+    } else {
+      notice.value = decisionReason ? '신고 처리 결과를 저장했어요.' : '검토 중으로 변경했어요.';
+    }
   } catch {
-    if (!lifetime.signal.aborted) error.value = '처리 상태를 저장하지 못했어요.';
+    if (lifetime.signal.aborted) return;
+    if (status === 'REFUND_APPROVED') {
+      await loadIssues(page.value);
+      if (!error.value) error.value = '환불 결과를 확인하지 못했어요. 현재 상태를 확인해 주세요.';
+    } else {
+      error.value = '처리 상태를 저장하지 못했어요.';
+    }
   } finally {
     saving.value = false;
   }
@@ -110,8 +128,12 @@ onUnmounted(() => lifetime.abort());
             <dt>처리 사유</dt><dd class="issue-description">{{ issue.decisionReason }}</dd>
           </template>
         </dl>
-        <p v-if="issue.status === 'REFUND_APPROVED'">결제 취소는 아직 진행되지 않았어요.</p>
-        <form v-if="!isDecision(issue.status)" class="issue-form" @submit.prevent="saveStatus(issue)">
+        <div v-if="issue.status === 'REFUND_APPROVED'" class="issue-actions">
+          <p>토스 전액 취소가 확인되면 환불 완료로 바뀌어요.</p>
+          <button type="button" :disabled="saving" @click="saveStatus(issue, true)">환불 다시 확인</button>
+        </div>
+        <form v-else-if="!isDecision(issue.status) && issue.status !== 'REFUNDED'"
+              class="issue-form" @submit.prevent="saveStatus(issue)">
           <label :for="'issue-status-' + issue.requestId">처리 결과</label>
           <select :id="'issue-status-' + issue.requestId" v-model="issue.selectedStatus" :disabled="saving" required>
             <option value="" disabled>처리 결과 선택</option>

@@ -562,7 +562,7 @@ onUnmounted(() => {
                   <strong>처리 사유</strong> {{ request.issueDecisionReason }}
                 </p>
                 <p v-if="request.issueStatus === 'REFUND_APPROVED'" class="received-guidance">
-                  결제 취소는 아직 진행되지 않았어요.
+                  토스 전액 취소가 확인되면 환불 완료로 바뀌어요.
                 </p>
                 <span v-if="request.status === 'ACCEPTED' && request.paymentDueAt" class="received-deadline">
                   {{ paymentDeadlinePassed(request) ? "결제 기한이 지났어요." : "결제 기한" }}

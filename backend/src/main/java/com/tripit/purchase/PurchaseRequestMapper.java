@@ -18,6 +18,8 @@ public interface PurchaseRequestMapper {
 
     long findBuyerId(@Param("requestId") long requestId);
 
+    Long findProductIdForRequest(@Param("requestId") long requestId);
+
     String lockRequestStatus(@Param("requestId") long requestId, @Param("sellerId") long sellerId);
 
     int releaseReservation(@Param("productId") long productId);
