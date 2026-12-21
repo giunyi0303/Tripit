@@ -2,11 +2,13 @@ package com.tripit.purchase;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
@@ -55,6 +57,32 @@ public class TossCardPaymentClient {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "결제 승인을 확인하지 못했습니다.");
         }
     }
+
+    public Optional<Approval> findPaymentByOrderId(String orderId) {
+        testClientKey();
+        try {
+            Approval payment = client.get()
+                    .uri("/v1/payments/orders/{orderId}", orderId)
+                    .headers(headers -> headers.setBasicAuth(secretKey, ""))
+                    .retrieve()
+                    .body(Approval.class);
+            if (payment == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Missing payment lookup response.");
+            }
+            return Optional.of(payment);
+        } catch (HttpClientErrorException.NotFound exception) {
+            PaymentError error = exception.getResponseBodyAs(PaymentError.class);
+            if (error != null && ("NOT_FOUND_PAYMENT".equals(error.code())
+                    || "NOT_FOUND_PAYMENT_SESSION".equals(error.code()))) {
+                return Optional.empty();
+            }
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Payment lookup failed.");
+        } catch (RestClientException exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Payment lookup failed.");
+        }
+    }
+
+    private record PaymentError(String code) {}
 
     public Cancellation cancel(String paymentKey, String orderId) {
         testClientKey();

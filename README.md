@@ -43,6 +43,10 @@ mysql -u root -p --default-character-set=utf8mb4 < backend/db/mysql-demo-seed.sq
 - [통합 스키마](backend/db/mysql-planned-features.sql)는 코스·AI 로그·평가·채팅·알림 테이블을 만든다. [전체 ERD](backend/db/ERD.md)에서 관계와 필드를 볼 수 있다.
 - [시연 데이터 SQL](backend/db/mysql-demo-seed.sql)은 로컬 개발 전용이다. 처음 실행할 때를 기준으로 이용 날짜와 판매 마감을 채운다. 다시 실행해도 기존 계정과 같은 판매자·제목의 매물을 덮어쓰지 않는다. 이전 테스트로 계정 상태나 날짜가 바뀌었다면 빈 개발 DB에서 시연을 준비한다.
 
+기존 개발 DB를 사용한다면 [판매 완료 매물의 대기 요청 종료 SQL](backend/db/mysql-purchase-close-sold-requests.sql)을
+기존 스키마를 선택한 상태에서 실행한다. 이미 판매된 매물에 남은 대기 요청도 종료한다.
+같은 DB에 [구매 재요청 SQL](backend/db/mysql-purchase-request-retry.sql)도 실행해 종료 이력과 새 요청을 함께 보관할 수 있도록 한다.
+
 ### 2. 백엔드와 프론트 실행
 
 저장소 루트에서 `cp backend/.env.example backend/.env`를 실행하고 `backend/.env`에 본인의 MySQL 접속 정보를 넣는다. `backend/.env`는 Git에서 제외된다.

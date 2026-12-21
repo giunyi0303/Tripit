@@ -98,6 +98,9 @@ CREATE TABLE IF NOT EXISTS purchase_requests (
     seller_id BIGINT NOT NULL,
     price_snapshot INT NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'REQUESTED',
+    active_buyer_id BIGINT GENERATED ALWAYS AS (
+        CASE WHEN status IN ('REQUESTED', 'ACCEPTED', 'PAID', 'TRANSFERRED') THEN buyer_id END
+    ),
     reservation_expires_at DATETIME(6) NULL,
     transfer_due_at DATETIME(6) NULL,
     transfer_reminded_at DATETIME(6) NULL,
@@ -111,8 +114,8 @@ CREATE TABLE IF NOT EXISTS purchase_requests (
         FOREIGN KEY (buyer_id) REFERENCES members(id),
     CONSTRAINT fk_purchase_requests_seller
         FOREIGN KEY (seller_id) REFERENCES members(id),
-    CONSTRAINT uq_purchase_requests_product_buyer
-        UNIQUE (product_id, buyer_id),
+    CONSTRAINT uq_purchase_requests_active_product_buyer
+        UNIQUE (product_id, active_buyer_id),
     CONSTRAINT chk_purchase_requests_participants
         CHECK (buyer_id <> seller_id),
     CONSTRAINT chk_purchase_requests_price
@@ -120,9 +123,10 @@ CREATE TABLE IF NOT EXISTS purchase_requests (
     CONSTRAINT chk_purchase_requests_status
         CHECK (status IN (
             'REQUESTED', 'ACCEPTED', 'PAID', 'TRANSFERRED', 'COMPLETED',
-            'REJECTED', 'CANCELED', 'EXPIRED'
+            'REJECTED', 'CANCELED', 'EXPIRED', 'SOLD_TO_OTHER'
         )),
 
+    INDEX idx_purchase_requests_product_buyer (product_id, buyer_id, id),
     INDEX idx_purchase_requests_buyer (buyer_id, created_at, id),
     INDEX idx_purchase_requests_seller (seller_id, created_at, id),
     INDEX idx_purchase_transfer_reminder (status, transfer_reminded_at, transfer_due_at, id)

@@ -50,7 +50,9 @@ const statusLabels = {
   REJECTED: '거절됨',
   CANCEL_REQUESTED: '취소 처리 중',
   CANCELED: '취소 완료',
+  WITHDRAWN: '요청 철회',
   EXPIRED: '기한 만료',
+  SOLD_TO_OTHER: '다른 구매자에게 판매 완료',
 };
 const productStatusLabels = {
   ON_SALE: '판매 중',
@@ -260,6 +262,45 @@ async function submitRequestAction(request, action) {
   }
 }
 
+function canWithdraw(request) {
+  return props.sent && ['REQUESTED', 'ACCEPTED'].includes(request.status);
+}
+
+async function withdrawRequest(request) {
+  if (submitting.value || !canWithdraw(request)) return;
+  if (!window.confirm('이 구매 요청을 철회할까요?')) return;
+
+  submitting.value = true;
+  actionError.value = '';
+  cancellationNotice.value = '';
+  try {
+    const response = await sessionPost("/api/me/purchase-requests/" + request.id + "/withdraw", {
+      signal: lifetime.signal,
+    });
+    if (lifetime.signal.aborted) return;
+    if (response.status === 401) {
+      status.value = 'login';
+      return;
+    }
+    if (response.status === 409) {
+      actionError.value = '현재 이 요청을 철회할 수 없어요. 결제 또는 거래 상태를 확인해 주세요.';
+    } else if (response.status === 204) {
+      cancellationNotice.value = '구매 요청을 철회했어요.';
+    } else {
+      throw new Error('Purchase request withdrawal failed');
+    }
+    await loadRequests();
+  } catch {
+    if (!lifetime.signal.aborted) actionError.value = '구매 요청을 철회하지 못했어요. 다시 시도해 주세요.';
+  } finally {
+    submitting.value = false;
+  }
+}
+
+function paymentDeadlinePassed(request) {
+  return request.paymentDueAt && Date.parse(request.paymentDueAt) <= currentTime.value;
+}
+
 function canRequestCancellation(request) {
   return props.sent && request.status === 'PAID'
     && Date.parse(request.transferDueAt) <= currentTime.value;
@@ -465,7 +506,11 @@ onUnmounted(() => {
             <div class="received-next">
               <div class="received-summary">
                 <span class="received-status" :data-status="request.status">{{ statusLabels[request.status] ?? request.status }}</span>
-                <span v-if="request.status === 'PAID' && request.transferDueAt" class="received-deadline">
+                <span v-if="request.status === 'ACCEPTED' && request.paymentDueAt" class="received-deadline">
+                  {{ paymentDeadlinePassed(request) ? "결제 기한이 지났어요." : "결제 기한" }}
+                  <time :datetime="request.paymentDueAt">{{ clock.format(new Date(request.paymentDueAt)) }}</time>
+                </span>
+                <span v-else-if="request.status === 'PAID' && request.transferDueAt" class="received-deadline">
                   전달 기한 <time :datetime="request.transferDueAt">{{ clock.format(new Date(request.transferDueAt)) }}</time>
                 </span>
                 <p v-if="sent && request.status === 'REQUESTED'" class="received-guidance">판매자의 수락을 기다리고 있어요.</p>
@@ -478,10 +523,17 @@ onUnmounted(() => {
                 <button type="button" :disabled="submitting || group.productStatus !== 'ON_SALE'"
                         @click="submitRequestAction(request, 'accept')">수락</button>
               </div>
-              <div v-else-if="sent && request.status === 'ACCEPTED'" class="received-actions">
-                <button type="button" :disabled="submitting" @click="submitRequestAction(request, 'payment')">
+              <div v-else-if="canWithdraw(request)" class="received-actions">
+                <button type="button" class="received-reject" :disabled="submitting"
+                        @click="withdrawRequest(request)">요청 철회</button>
+                <button v-if="request.status === 'ACCEPTED'" type="button"
+                        :disabled="submitting || paymentDeadlinePassed(request)"
+                        @click="submitRequestAction(request, 'payment')">
                   결제하기
                 </button>
+              </div>
+              <div v-else-if="sent && request.canRequestAgain" class="received-actions">
+                <a :href="`#/products/${request.productId}`">다시 구매 요청</a>
               </div>
               <div v-else-if="sent && ['TRANSFERRED', 'COMPLETED'].includes(request.status)" class="received-actions">
                 <button v-if="request.electronicTicketAvailable" type="button"
@@ -641,10 +693,12 @@ onUnmounted(() => {
   font-weight: 700;
 }
 .received-status[data-status="COMPLETED"] { background: #e6f3e9; color: #1f5c39; }
-.received-status[data-status="CANCELED"], .received-status[data-status="EXPIRED"],
+.received-status[data-status="CANCELED"], .received-status[data-status="WITHDRAWN"],
+.received-status[data-status="EXPIRED"], .received-status[data-status="SOLD_TO_OTHER"],
 .received-status[data-status="REJECTED"] { background: #eceef1; color: #465468; }
 .received-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .received-actions button { min-height: 38px; margin: 0; padding: 6px 12px; font-size: 13px; }
+.received-actions a { align-self: center; color: #923919; font-size: 13px; font-weight: 700; }
 .received-actions .received-reject { background: white; color: #923919; border: 1px solid #dfc2b4; }
 .transfer-panel {
   grid-column: 1 / -1;

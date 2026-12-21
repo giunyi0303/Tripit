@@ -139,6 +139,10 @@ async function requestPurchase() {
 
     const result = await response.json();
     if (controller.signal.aborted) return;
+    if (result.status === 'SOLD_TO_OTHER') {
+      purchaseNotice.value = '이미 다른 구매자에게 판매된 상품이에요.';
+      return;
+    }
     purchaseNotice.value = result.status === 'REQUESTED'
       ? `구매 요청 #${result.id}이 접수됐어요. 판매자 응답을 기다려 주세요.`
       : `이미 접수된 구매 요청 #${result.id}이 있어요.`;

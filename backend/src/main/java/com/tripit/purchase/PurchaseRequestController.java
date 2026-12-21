@@ -72,6 +72,14 @@ public class PurchaseRequestController {
         purchaseRequestService.decideRequest(requestId, principal.getName(), false);
     }
 
+    @PostMapping("/api/me/purchase-requests/{requestId}/withdraw")
+    public ResponseEntity<Void> withdrawRequest(@PathVariable("requestId") long requestId, Principal principal) {
+        if (!paymentService.withdraw(requestId, principal.getName())) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).build();
+        }
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/api/me/purchase-requests/{requestId}/payment/prepare")
     public PurchasePaymentService.Checkout preparePayment(@PathVariable("requestId") long requestId,
                                                           Principal principal) {
