@@ -78,28 +78,60 @@ public class PurchasePaymentService {
             return;
         }
 
-        PaymentOrder order = payments.lockOrder(requestId);
-        if (order != null) {
-            if (order.getPaymentKey() != null) return;
-
-            // A successful approval may have reached Toss before the local transaction failed.
-            Approval payment = toss.findPaymentByOrderId(order.getOrderId()).orElse(null);
-            if (payment != null) {
-                if (!matchesOrder(order, payment)) return;
-                switch (payment.status()) {
-                    case "DONE" -> {
-                        storeApproval(requestId, reservation.buyerId(), product, payment);
-                        return;
-                    }
-                    case "ABORTED", "EXPIRED", "CANCELED" -> { }
-                    default -> { return; }
-                }
-            }
+        if (!canReleaseUnpaidReservation(requestId, reservation.buyerId(), product)) {
+            return;
         }
 
         if (requests.expireRequest(requestId) != 1 || requests.releaseReservation(product.getId()) != 1) {
             throw new IllegalStateException("Could not expire unpaid reservation " + requestId);
         }
+    }
+
+    @Transactional
+    public boolean withdraw(long requestId, String loginId) {
+        long buyerId = requireActiveBuyer(loginId);
+        ProductForPurchase product = lockProduct(requestId, buyerId);
+        var target = requests.lockBuyerWithdrawal(requestId, buyerId);
+        if (product == null || target == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        if (target.withdrawn()) return true;
+
+        boolean accepted = "ACCEPTED".equals(target.status());
+        if (!accepted && !"REQUESTED".equals(target.status())) {
+            return false;
+        }
+        if (accepted && (!"RESERVED".equals(product.getStatus())
+                || !canReleaseUnpaidReservation(requestId, buyerId, product))) {
+            return false;
+        }
+
+        if (requests.withdrawRequest(requestId, buyerId) != 1
+                || (accepted && requests.releaseReservation(product.getId()) != 1)) {
+            throw new IllegalStateException("Could not withdraw purchase request " + requestId);
+        }
+        notifications.store(target.sellerId(), product.getId(), requestId,
+                PurchaseNotifications.Kind.PURCHASE_WITHDRAWN);
+        return true;
+    }
+
+    private boolean canReleaseUnpaidReservation(long requestId, long buyerId, ProductForPurchase product) {
+        PaymentOrder order = payments.lockOrder(requestId);
+        if (order == null) return true;
+        if (order.getPaymentKey() != null) return false;
+
+        // A successful approval may have reached Toss before the local transaction failed.
+        Approval payment = toss.findPaymentByOrderId(order.getOrderId()).orElse(null);
+        if (payment == null) return true;
+        if (!matchesOrder(order, payment)) return false;
+        if ("DONE".equals(payment.status())) {
+            storeApproval(requestId, buyerId, product, payment);
+            return false;
+        }
+        return switch (payment.status()) {
+            case "ABORTED", "EXPIRED", "CANCELED" -> true;
+            default -> false;
+        };
     }
 
     private boolean matchesOrder(PaymentOrder order, Approval payment) {

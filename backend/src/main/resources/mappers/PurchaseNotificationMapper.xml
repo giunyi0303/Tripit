@@ -9,7 +9,7 @@
         AND notifications.type IN (
             'PURCHASE_REQUESTED', 'PURCHASE_ACCEPTED', 'PURCHASE_REJECTED',
             'PURCHASE_PAID', 'PURCHASE_TICKET_READY', 'PURCHASE_TRANSFERRED', 'PURCHASE_TRANSFER_DUE',
-            'PURCHASE_CANCEL_REQUESTED'
+            'PURCHASE_CANCEL_REQUESTED', 'PURCHASE_WITHDRAWN'
         )
         AND notifications.member_id = (
             SELECT id FROM members WHERE login_id = #{loginId} AND status = 'ACTIVE'

@@ -36,6 +36,7 @@ public class PurchaseNotifications {
         PURCHASE_REQUESTED("새 구매 요청이 왔어요."),
         PURCHASE_ACCEPTED("판매자가 구매 요청을 수락했어요."),
         PURCHASE_REJECTED("판매자가 구매 요청을 거절했어요."),
+        PURCHASE_WITHDRAWN("구매자가 구매 요청을 철회했어요."),
         PURCHASE_PAID("결제가 완료됐어요. 양도 정보를 등록해 주세요."),
         PURCHASE_TICKET_READY("전자티켓을 받을 수 있어요."),
         PURCHASE_TRANSFERRED("판매자가 양도 정보를 등록했어요."),

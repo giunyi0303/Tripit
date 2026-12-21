@@ -111,7 +111,7 @@ onUnmounted(() => {
           <p v-else-if="!signedInAs">로그인 후 알림을 확인할 수 있어요.</p>
           <template v-else-if="notificationCount">
             <a v-for="notification in purchaseNotifications" :key="notification.id"
-               :href="notification.type === 'PURCHASE_REQUESTED' ? '#/trades/sales' : '#/trades'"
+               :href="['PURCHASE_REQUESTED', 'PURCHASE_WITHDRAWN'].includes(notification.type) ? '#/trades/sales' : '#/trades'"
                class="trip-panel-action" @click.prevent="openPurchase(notification)">
               <strong v-if="notification.productTitle">{{ notification.productTitle }}<br></strong>
               {{ notification.title }}

@@ -29,6 +29,8 @@ public interface PurchaseRequestMapper {
 
     Long findBuyerProductId(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
 
+    BuyerWithdrawal lockBuyerWithdrawal(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
+    int withdrawRequest(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
     Boolean lockPayableBuyerRequest(@Param("requestId") long requestId, @Param("buyerId") long buyerId);
 
     List<ExpiredReservation> findExpiredReservations(@Param("afterRequestId") long afterRequestId,
@@ -56,6 +58,8 @@ public interface PurchaseRequestMapper {
             @Param("sellerId") long sellerId,
             @Param("priceSnapshot") int priceSnapshot
     );
+
+    record BuyerWithdrawal(long sellerId, String status, boolean withdrawn) {}
 
     record ExpiredReservation(long requestId, long productId, long buyerId) {}
 

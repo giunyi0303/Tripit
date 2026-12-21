@@ -108,6 +108,118 @@ class PurchaseRequestApiTest {
     }
 
     @Test
+    void 본인만_수락_전_요청을_철회하고_판매자에게_한_번만_알린다() throws Exception {
+        요청을_저장한다(10, 2);
+        String url = "/api/me/purchase-requests/10/withdraw";
+        mvc.perform(post(url).with(csrf())).andExpect(status().isUnauthorized());
+        mvc.perform(post(url).with(user("seller")).with(csrf())).andExpect(status().isNotFound());
+        mvc.perform(post(url).with(user("buyer"))).andExpect(status().isForbidden());
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(post(url).with(user("buyer")).with(csrf())).andExpect(status().isNoContent());
+        }
+
+        assertThat(구매_요청_상태를_조회한다(10)).isEqualTo("CANCELED");
+        assertThat(jdbc.queryForObject("SELECT version FROM products WHERE id = 1", Integer.class)).isZero();
+        mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
+                .andExpect(jsonPath("$[0].status").value("WITHDRAWN"));
+        mvc.perform(get("/api/me/purchase-requests/received").with(user("seller")))
+                .andExpect(jsonPath("$[0].status").value("WITHDRAWN"));
+        mvc.perform(get("/api/me/purchase-notifications").with(user("seller")))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].type").value("PURCHASE_WITHDRAWN"));
+        mvc.perform(post("/api/products/1/purchase-requests").with(user("buyer")).with(csrf()))
+                .andExpect(jsonPath("$.status").value("WITHDRAWN"));
+        verify(socketHandler).sendPurchaseNotification("seller", 10L);
+        verifyNoInteractions(toss);
+    }
+
+    @Test
+    void 수락되지_않은_요청을_철회해도_다른_구매자의_예약은_유지한다() throws Exception {
+        jdbc.update("""
+                INSERT INTO members (id, login_id, password_hash, email, nickname, created_at)
+                VALUES (3, 'other-buyer', 'unused', 'other@example.com', 'Other', CURRENT_TIMESTAMP)
+                """);
+        요청을_저장한다(10, 2);
+        요청을_저장한다(11, 3);
+        mvc.perform(post("/api/me/purchase-requests/11/accept").with(user("seller")).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(post("/api/me/purchase-requests/10/withdraw").with(user("buyer")).with(csrf()))
+                .andExpect(status().isNoContent());
+
+        assertThat(구매_요청_상태를_조회한다(11)).isEqualTo("ACCEPTED");
+        assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class)).isEqualTo("RESERVED");
+        verifyNoInteractions(toss);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,ON_SALE", "true,EXPIRED"})
+    void 결제_전_예약을_철회하면_판매_기한에_맞춰_상품_상태를_바꾼다(boolean saleEnded, String productStatus)
+            throws Exception {
+        String orderId = 결제를_준비한다();
+        if (saleEnded) {
+            jdbc.update("UPDATE products SET sale_ends_at = ? WHERE id = 1", LocalDateTime.now(ZoneOffset.UTC).minusMinutes(1));
+        }
+        when(toss.findPaymentByOrderId(orderId)).thenReturn(Optional.empty());
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(post("/api/me/purchase-requests/10/withdraw").with(user("buyer")).with(csrf()))
+                    .andExpect(status().isNoContent());
+        }
+        mvc.perform(post("/api/me/purchase-requests/10/payment").with(user("buyer")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(결제_본문(orderId, 12000)))
+                .andExpect(status().isConflict());
+
+        assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class)).isEqualTo(productStatus);
+        assertThat(jdbc.queryForObject("SELECT version FROM products WHERE id = 1", Integer.class)).isEqualTo(2);
+        verify(toss).findPaymentByOrderId(orderId);
+    }
+
+    @Test
+    void 결제사에서_승인한_주문은_철회하지_않고_결제_상태를_복구한다() throws Exception {
+        String orderId = 결제를_준비한다();
+        when(toss.findPaymentByOrderId(orderId)).thenReturn(Optional.of(
+                new TossCardPaymentClient.Approval("payment-key", orderId, 12000, "KRW", "DONE")));
+        mvc.perform(post("/api/me/purchase-requests/10/withdraw").with(user("buyer")).with(csrf()))
+                .andExpect(status().isConflict());
+
+        assertThat(구매_요청_상태를_조회한다(10)).isEqualTo("PAID");
+        assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class)).isEqualTo("RESERVED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE type = 'PURCHASE_WITHDRAWN'",
+                Integer.class)).isZero();
+    }
+
+    @Test
+    void 결제_승인과_철회가_동시에_들어오면_한_쪽만_성공한다() throws Exception {
+        String orderId = 결제를_준비한다();
+        when(toss.findPaymentByOrderId(orderId)).thenReturn(Optional.empty());
+        when(toss.confirm(new TossCardPaymentClient.Confirmation("payment-key", orderId, 12000)))
+                .thenReturn(new TossCardPaymentClient.Approval("payment-key", orderId, 12000, "KRW", "DONE"));
+        CyclicBarrier start = new CyclicBarrier(2);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Integer> withdrawal = executor.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return mvc.perform(post("/api/me/purchase-requests/10/withdraw").with(user("buyer")).with(csrf()))
+                        .andReturn().getResponse().getStatus();
+            });
+            Future<Integer> payment = executor.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return mvc.perform(post("/api/me/purchase-requests/10/payment").with(user("buyer")).with(csrf())
+                                .contentType(MediaType.APPLICATION_JSON).content(결제_본문(orderId, 12000)))
+                        .andReturn().getResponse().getStatus();
+            });
+            int withdrawalStatus = withdrawal.get(10, TimeUnit.SECONDS);
+            assertThat(new int[]{withdrawalStatus, payment.get(10, TimeUnit.SECONDS)})
+                    .containsExactlyInAnyOrder(204, 409);
+            boolean withdrew = withdrawalStatus == 204;
+            assertThat(구매_요청_상태를_조회한다(10)).isEqualTo(withdrew ? "CANCELED" : "PAID");
+            assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class))
+                    .isEqualTo(withdrew ? "ON_SALE" : "RESERVED");
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     void 수락하면_결제_기한을_저장하고_다시_수락해도_기한이_늘어나지_않는다() throws Exception {
         long id = 새_구매_요청을_수락한다();
         LocalDateTime acceptedAt = jdbc.queryForObject("SELECT updated_at FROM purchase_requests WHERE id = ?",

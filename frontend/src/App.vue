@@ -118,7 +118,7 @@ watch(signedInAs, (loginId, _previous, onCleanup) => {
   }
 
   openPurchaseNotification = async (notification) => {
-    const sellerNotification = ['PURCHASE_REQUESTED', 'PURCHASE_PAID', 'PURCHASE_TRANSFER_DUE', 'PURCHASE_CANCEL_REQUESTED'].includes(notification.type);
+    const sellerNotification = ['PURCHASE_REQUESTED', 'PURCHASE_PAID', 'PURCHASE_TRANSFER_DUE', 'PURCHASE_CANCEL_REQUESTED', 'PURCHASE_WITHDRAWN'].includes(notification.type);
     const destination = sellerNotification ? '#/trades/sales' : '#/trades';
     if (window.location.hash === destination) tradeViewVersion.value += 1;
     else window.location.hash = destination;

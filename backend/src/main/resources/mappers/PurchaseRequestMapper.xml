@@ -8,6 +8,16 @@
         LEAST(p.sale_ends_at, COALESCE(pr.reservation_expires_at, TIMESTAMPADD(HOUR, 24, pr.updated_at)))
     </sql>
 
+    <sql id="withdrawalStatus">
+        CASE WHEN pr.status = 'CANCELED' AND pr.cancellation_requested_at IS NULL
+             THEN 'WITHDRAWN' ELSE pr.status END
+    </sql>
+
+    <sql id="displayStatus">
+        CASE WHEN pr.status = 'PAID' AND pr.cancellation_requested_at IS NOT NULL
+             THEN 'CANCEL_REQUESTED' ELSE <include refid="withdrawalStatus"/> END
+    </sql>
+
     <select id="findSentRequests" resultType="com.tripit.purchase.SentPurchaseRequestResponse">
         SELECT pr.id,
                pr.product_id,
@@ -18,8 +28,7 @@
                    AND pp.payment_key IS NOT NULL AND pr.status IN ('TRANSFERRED', 'COMPLETED'))
                    AS electronic_ticket_available,
                pr.price_snapshot,
-               CASE WHEN pr.status = 'PAID' AND pr.cancellation_requested_at IS NOT NULL
-                    THEN 'CANCEL_REQUESTED' ELSE pr.status END AS status,
+               <include refid="displayStatus"/> AS status,
                CASE WHEN pr.status = 'ACCEPTED' THEN <include refid="reservationDeadline"/>
                     ELSE pr.reservation_expires_at END AS payment_due_at_utc,
                pr.transfer_due_at AS transfer_due_at_utc,
@@ -40,8 +49,7 @@
                p.status AS product_status,
                buyer.nickname AS buyer_nickname,
                pr.price_snapshot,
-               CASE WHEN pr.status = 'PAID' AND pr.cancellation_requested_at IS NOT NULL
-                    THEN 'CANCEL_REQUESTED' ELSE pr.status END AS status,
+               <include refid="displayStatus"/> AS status,
                CASE WHEN pr.status = 'ACCEPTED' THEN <include refid="reservationDeadline"/>
                     ELSE pr.reservation_expires_at END AS payment_due_at_utc,
                pr.transfer_due_at AS transfer_due_at_utc,
@@ -100,6 +108,21 @@
     <select id="findBuyerProductId" resultType="long">
         SELECT product_id FROM purchase_requests WHERE id = #{requestId} AND buyer_id = #{buyerId}
     </select>
+
+    <select id="lockBuyerWithdrawal" resultType="com.tripit.purchase.PurchaseRequestMapper$BuyerWithdrawal">
+        SELECT seller_id, status,
+               (status = 'CANCELED' AND cancellation_requested_at IS NULL) AS withdrawn
+        FROM purchase_requests
+        WHERE id = #{requestId} AND buyer_id = #{buyerId}
+        FOR UPDATE
+    </select>
+
+    <update id="withdrawRequest">
+        UPDATE purchase_requests
+        SET status = 'CANCELED', updated_at = UTC_TIMESTAMP(6)
+        WHERE id = #{requestId} AND buyer_id = #{buyerId}
+          AND status IN ('REQUESTED', 'ACCEPTED')
+    </update>
 
     <select id="lockPayableBuyerRequest" resultType="boolean">
         SELECT TRUE
@@ -163,10 +186,10 @@
 
     <select id="findExistingRequest"
             resultType="com.tripit.purchase.PurchaseRequestResponse">
-        SELECT id, product_id, price_snapshot, status
-        FROM purchase_requests
-        WHERE product_id = #{productId}
-          AND buyer_id = #{buyerId}
+        SELECT pr.id, pr.product_id, pr.price_snapshot, <include refid="withdrawalStatus"/> AS status
+        FROM purchase_requests pr
+        WHERE pr.product_id = #{productId}
+          AND pr.buyer_id = #{buyerId}
         FOR UPDATE
     </select>
 
