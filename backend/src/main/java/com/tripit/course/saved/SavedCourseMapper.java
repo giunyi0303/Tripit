@@ -27,6 +27,14 @@ public interface SavedCourseMapper {
 
     List<SavedCourseFiller> findFillers(@Param("courseId") long courseId);
 
+    /** 판매가 끝난 매물을 바꾼 코스의 금액·점수·이유를 고친다. */
+    void updateRepaired(@Param("id") long id, @Param("totalPrice") int totalPrice, @Param("score") java.math.BigDecimal score,
+                        @Param("reason") String reason, @Param("fallback") boolean fallback);
+
+    void deleteItems(@Param("courseId") long courseId);
+
+    void deleteFillers(@Param("courseId") long courseId);
+
     /** 일정(course_items, course_fillers)은 외래 키의 ON DELETE CASCADE로 함께 지워진다. */
     int deleteByIdAndMemberId(@Param("id") long id, @Param("memberId") long memberId);
 }

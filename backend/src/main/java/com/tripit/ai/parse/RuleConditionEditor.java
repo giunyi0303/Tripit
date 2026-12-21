@@ -72,10 +72,27 @@ public class RuleConditionEditor {
         LocalDate[] dates = dates(values, today, previous);
         CourseConditions moved = previous.withDates(dates[0], dates[1]);
         Integer people = people(values, previous.people());
+        Tastes tastes = tastes(text, previous);
+        String pace = RuleConditionParser.parsePace(text);
+        String style = RuleConditionParser.parseTravelStyle(text);
+        Set<String> fixed = new LinkedHashSet<>(previous.fixedFields());
+        fixed.addAll(RuleConditionParser.parseFixedFields(text));
+        List<ProductType> types = productTypes(text, previous.productTypes());
+        String stayPolicy = RuleConditionParser.parseStayPolicy(text, List.of());
+        if (stayPolicy != null && !types.isEmpty() && !types.contains(ProductType.STAY)) {
+            // "숙소는 무조건 있어야 해"라고 다시 말했으면 숙소를 다시 넣는다
+            Set<ProductType> withStay = new LinkedHashSet<>(types);
+            withStay.add(ProductType.STAY);
+            types = withStay.size() == ProductType.values().length ? List.of() : List.copyOf(withStay);
+        }
+        boolean noStay = !types.isEmpty() && !types.contains(ProductType.STAY);
+        stayPolicy = noStay ? null : stayPolicy != null ? stayPolicy : previous.stayPolicy();
         CourseConditions edited = new CourseConditions(dates[0], dates[1], people,
                 budget(values, people, moved.nights(), previous.budget()), region(text, previous.region()),
-                productTypes(text, previous.productTypes()), preferences(text, previous.preferences()),
-                flexibleDays(values, previous.flexibleDays()));
+                types, tastes.preferences(),
+                flexibleDays(values, previous.flexibleDays()),
+                tastes.avoid(), pace == null ? previous.pace() : pace, List.copyOf(fixed), tastes.required(), stayPolicy,
+                style == null ? previous.travelStyle() : style);
         return clearInvalid(edited, today);
     }
 
@@ -171,16 +188,33 @@ public class RuleConditionEditor {
         }
     }
 
-    /** 새로 말한 취향은 더하고, "바다 말고"처럼 빼라고 한 것만 뺀다. */
-    private List<String> preferences(String text, List<String> previous) {
+    private record Tastes(List<String> preferences, List<String> avoid, List<String> required) {
+    }
+
+    /**
+     * 새로 말한 취향은 더하고, "바다 말고"처럼 빼라고 한 것은 선호에서 뺀다.
+     * "바다는 질렸어"처럼 싫다고 한 것은 피할 취향에 넣고, 다시 좋다고 하면 피할 취향에서 뺀다.
+     */
+    private Tastes tastes(String text, CourseConditions previous) {
         String withoutRegions = RuleConditionParser.blankOut(text, regions.findMentions(text));
-        Set<String> removed = new LinkedHashSet<>();
+        PreferenceTagRegistry.Split split = preferenceTags.split(withoutRegions);
+        Set<String> removed = new LinkedHashSet<>(split.disliked());
         REMOVED_PREFERENCE.matcher(withoutRegions).results()
                 .forEach(m -> removed.addAll(preferenceTags.findTags(m.group())));
-        Set<String> tags = new LinkedHashSet<>(previous);
-        tags.addAll(preferenceTags.findTags(withoutRegions));
+        Set<String> tags = new LinkedHashSet<>(previous.preferences());
+        tags.addAll(split.liked());
         tags.removeAll(removed);
-        return new ArrayList<>(tags);
+        PreferenceTagRegistry.Activities activities = preferenceTags.readActivities(withoutRegions);
+        Set<String> avoid = new LinkedHashSet<>(previous.avoid());
+        avoid.removeAll(split.liked());
+        avoid.removeAll(activities.liked());
+        avoid.removeAll(activities.required());
+        avoid.addAll(split.disliked());
+        avoid.addAll(activities.disliked());
+        Set<String> required = new LinkedHashSet<>(previous.requiredActivities());
+        required.addAll(activities.required());
+        required.removeAll(activities.disliked());
+        return new Tastes(new ArrayList<>(tags), new ArrayList<>(avoid), new ArrayList<>(required));
     }
 
     private static int flexibleDays(String text, int previous) {
@@ -202,7 +236,10 @@ public class RuleConditionEditor {
         return new CourseConditions(keepStart ? c.startDate() : null, badDates ? null : c.endDate(),
                 invalid.contains("people") ? null : c.people(), invalid.contains("budget") ? null : c.budget(),
                 invalid.contains("region") ? null : c.region(), c.productTypes(), c.preferences(),
-                invalid.contains("flexibleDays") ? 0 : c.flexibleDays());
+                invalid.contains("flexibleDays") ? 0 : c.flexibleDays(),
+                invalid.contains("avoid") ? List.of() : c.avoid(), c.pace(), c.fixedFields(),
+                invalid.contains("requiredActivities") ? List.of() : c.requiredActivities(),
+                invalid.contains("stayPolicy") ? null : c.stayPolicy(), invalid.contains("travelStyle") ? null : c.travelStyle());
     }
 
     private static int days(String token) {

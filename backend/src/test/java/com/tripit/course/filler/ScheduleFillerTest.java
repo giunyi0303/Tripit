@@ -115,6 +115,21 @@ class ScheduleFillerTest {
     }
 
     @Test
+    void 휴양형은_식사만_채우고_액티비티형은_관광지를_더_채운다() {
+        CourseCandidate c = course(DAY1, DAY2, stay(DAY1.atTime(15, 0), DAY2.atTime(11, 0), 100_000, 150_000));
+        ScheduleFiller filler = TestFixtures.filler(places(new AtomicInteger()), engine);
+
+        List<ScheduleFiller.Fill> normal = filler.fillAll(List.of(c), List.of(), null).fillOf(c).fills();
+        List<ScheduleFiller.Fill> rest = filler.fillAll(List.of(c), List.of(), "REST").fillOf(c).fills();
+        List<ScheduleFiller.Fill> active = filler.fillAll(List.of(c), List.of(), "ACTIVE").fillOf(c).fills();
+
+        assertThat(normal.stream().filter(f -> f.dayIndex() == 0)).hasSize(3);
+        assertThat(rest.stream().filter(f -> f.dayIndex() == 0)).hasSize(2)
+                .allMatch(f -> f.place().type() == PlaceType.RESTAURANT);
+        assertThat(active.stream().filter(f -> f.dayIndex() == 0)).hasSize(5);
+    }
+
+    @Test
     void 오늘_출발하면_이미_지난_시간은_채우지_않는다() {
         CourseCandidate c = course(DAY1, DAY2, stay(DAY1.atTime(18, 0), DAY2.atTime(11, 0), 100_000, 150_000));
 

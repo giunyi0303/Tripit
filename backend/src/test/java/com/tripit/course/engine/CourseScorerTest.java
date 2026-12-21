@@ -104,4 +104,42 @@ class CourseScorerTest {
         assertThat(three).isGreaterThan(two).isGreaterThan(0);
         assertThat(three).isGreaterThan(four);
     }
+
+    @Test
+    void 선호_점수는_매물_비율과_취향_충족률을_섞는다() {
+        CourseMetrics half = new CourseMetrics(100_000, 100_000, 200_000, 1, 1, 2, 1, 2, 0, 1.0, null, 0.5);
+        CourseMetrics unknown = new CourseMetrics(100_000, 100_000, 200_000, 1, 1, 2, 1, 2, 0, 1.0, null, null);
+
+        assertThat(scorer.preferenceFit(half)).isCloseTo(0.3 * 1.0 + 0.7 * 0.5, within(1e-9));
+        assertThat(scorer.preferenceFit(unknown)).isEqualTo(1.0); // 충족률을 모르면 매물 비율만
+        assertThat(new CourseScorer(CourseProperties.Score.defaults().withPreferenceCoverage(0)).preferenceFit(half))
+                .isEqualTo(1.0);
+    }
+
+    @Test
+    void 여행_스타일마다_양의_가중치_합은_1이다() {
+        for (String style : java.util.List.of("VALUE", "REST", "ACTIVE")) {
+            CourseProperties.Score w = CourseProperties.Score.defaults().forStyle(style);
+            assertThat(w.discount() + w.nightCoverage() + w.dayCoverage() + w.itemCount() + w.budgetSlack() + w.preference())
+                    .as(style).isCloseTo(1.0, within(1e-9));
+        }
+    }
+
+    @Test
+    void 휴양형은_숙소_있고_이동_적은_코스를_가성비형과_액티비티형은_싸고_체험_많은_코스를_고른다() {
+        // A: 숙소 없이 체험으로 이틀을 채운 싼 코스, 하루 이동 60분
+        CourseMetrics cheapActive = new CourseMetrics(60_000, 150_000, 300_000, 1, 0, 2, 2, 3, 60, null);
+        // B: 숙소가 있고 체험은 하루, 덜 싸고 하루 이동 10분
+        CourseMetrics restful = new CourseMetrics(150_000, 200_000, 300_000, 1, 1, 2, 1, 2, 10, null);
+        CourseProperties.Score base = CourseProperties.Score.defaults();
+        CourseScorer value = new CourseScorer(base.forStyle("VALUE"));
+        CourseScorer rest = new CourseScorer(base.forStyle("REST"));
+        CourseScorer active = new CourseScorer(base.forStyle("ACTIVE"));
+
+        assertThat(rest.score(restful)).isGreaterThan(rest.score(cheapActive));
+        assertThat(value.score(cheapActive)).isGreaterThan(value.score(restful));
+        assertThat(active.score(cheapActive)).isGreaterThan(active.score(restful));
+        assertThat(rest.score(restful) - rest.score(cheapActive))
+                .isGreaterThan(scorer.score(restful) - scorer.score(cheapActive));
+    }
 }

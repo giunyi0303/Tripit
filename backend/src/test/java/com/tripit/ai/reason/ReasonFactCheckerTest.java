@@ -49,6 +49,25 @@ class ReasonFactCheckerTest {
     }
 
     @Test
+    void 총액과_1인당_옆의_금액은_그_값이어야_한다() {
+        assertThat(check("총 14만 원, 1인당 7만 원이에요.").passed()).isTrue();
+        assertThat(check("원가보다 총 7만 원 저렴해요.").passed()).isTrue();
+        // 둘 다 코스에 있는 금액이지만 자리가 바뀌었다
+        assertThat(check("총 7만 원으로 다녀올 수 있어요.").mismatches()).containsExactly("총액 70,000원");
+        assertThat(check("1인당 14만 원이에요.").mismatches()).containsExactly("1인당 금액 140,000원");
+    }
+
+    @Test
+    void 코스에_없는_선호를_있는_것처럼_쓰면_불일치() {
+        CourseFacts facts = new CourseFacts(1, "GANGNEUNG", "강릉", DAY1, DAY1.plusDays(1), 1, 2, 2, 300_000,
+                140_000, 210_000, 70_000, 33, List.of("바다"), FACTS.items(), FACTS.fillers(), List.of("야경", "산"));
+
+        assertThat(checker.check("바다와 야경을 함께 즐길 수 있어요.", facts).mismatches()).containsExactly("코스에 없는 선호 야경");
+        assertThat(checker.check("야경은 없지만 바다를 볼 수 있어요.", facts).passed()).isTrue();
+        assertThat(checker.check("예산 안에서 산책하기 좋아요.", facts).passed()).isTrue();
+    }
+
+    @Test
     void 없는_금액은_불일치() {
         ReasonFactChecker.Result result = check("원가보다 80,000원 저렴해요.");
 

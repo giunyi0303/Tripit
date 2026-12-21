@@ -2,6 +2,7 @@ package com.tripit.ai.parse;
 
 import com.tripit.condition.CourseConditions;
 import java.time.LocalDate;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -45,12 +46,47 @@ public class ConditionResolver {
         RULE_FALLBACK
     }
 
-    /** @param attempts LLM을 부른 순서대로의 결과. 부르지 않았으면 비어 있다 */
-    public record Resolution(CourseConditions conditions, Source source, List<ParseAttempt> attempts) {
+    /**
+     * @param attempts LLM을 부른 순서대로의 결과. 부르지 않았으면 비어 있다
+     * @param unsupported 반영하지 못한 희망사항. LLM이 답했으면 LLM의 것, 아니면 규칙으로 찾은 것
+     */
+    public record Resolution(CourseConditions conditions, Source source, List<ParseAttempt> attempts,
+                             List<String> unsupported) {
+
+        Resolution(CourseConditions conditions, Source source, List<ParseAttempt> attempts) {
+            this(conditions, source, attempts, List.of());
+        }
 
         public boolean fallback() {
             return source == Source.MERGED || source == Source.RULE_FALLBACK;
         }
+    }
+
+    /**
+     * LLM 답에 규칙으로 찾은 희망사항을 더한다. parse_v2와 고치는 말의 출력 형식에는 희망사항 칸이 없고,
+     * parse_v3도 놓칠 수 있어서다. 싫다고 한 취향은 선호에서 뺀다 ("등산은 싫어"가 선호 산이 되지 않게).
+     * 규칙이 좋다고 읽은 취향은 LLM이 피할 것에 넣었어도 뺀다 ("바다는 좋은데 서핑은 싫어"에서 바다를 빼지 않게).
+     */
+    public static CourseConditions withRuleWishes(CourseConditions llm, CourseConditions rule) {
+        Set<String> avoid = new LinkedHashSet<>(llm.avoid());
+        Set<String> liked = new LinkedHashSet<>(llm.preferences());
+        for (String tag : rule.preferences()) {
+            if (avoid.remove(tag)) {
+                liked.add(tag);
+            }
+        }
+        avoid.addAll(rule.avoid());
+        Set<String> required = new LinkedHashSet<>(llm.requiredActivities());
+        required.addAll(rule.requiredActivities());
+        required.removeAll(avoid);
+        Set<String> fixed = new LinkedHashSet<>(llm.fixedFields());
+        fixed.addAll(rule.fixedFields());
+        List<String> preferences = liked.stream().filter(tag -> !avoid.contains(tag)).toList();
+        return new CourseConditions(llm.startDate(), llm.endDate(), llm.people(), llm.budget(), llm.region(),
+                llm.productTypes(), preferences, llm.flexibleDays(), List.copyOf(avoid),
+                llm.pace() != null ? llm.pace() : rule.pace(), List.copyOf(fixed), List.copyOf(required),
+                llm.stayPolicy() != null ? llm.stayPolicy() : rule.stayPolicy(),
+                llm.travelStyle() != null ? llm.travelStyle() : rule.travelStyle());
     }
 
     public Resolution resolve(String sentence, LocalDate today, ParseStrategy strategy, Supplier<List<ParseAttempt>> llm) {
@@ -67,26 +103,28 @@ public class ConditionResolver {
         if (strategy == ParseStrategy.RULE_FIRST && previous == null) {
             CourseConditions rule = ruleParser.parseConditions(sentence, today);
             if (certainty.isCertain(sentence, rule, today)) {
-                return new Resolution(rule, Source.RULE_ONLY, List.of());
+                return new Resolution(rule, Source.RULE_ONLY, List.of(), RuleConditionParser.unsupported(sentence));
             }
         }
         List<ParseAttempt> attempts = llm.get();
         ParseAttempt last = attempts.get(attempts.size() - 1);
-        if (last.success()) {
-            return new Resolution(last.conditions(), Source.LLM, attempts);
-        }
+        List<String> ruleUnsupported = RuleConditionParser.unsupported(sentence);
         CourseConditions rule = previous == null ? ruleParser.parseConditions(sentence, today)
                 : ruleEditor.edit(sentence, today, previous);
+        if (last.success()) {
+            return new Resolution(withRuleWishes(last.conditions(), rule), Source.LLM, attempts,
+                    last.unsupported().isEmpty() ? ruleUnsupported : last.unsupported());
+        }
         if (strategy == ParseStrategy.FIELD_MERGE) {
             // 다시 요청한 호출이 시간 초과여도 첫 답의 통과한 필드는 쓸 수 있다
             for (int i = attempts.size() - 1; i >= 0; i--) {
                 ObjectNode valid = attempts.get(i).validFields();
                 if (valid != null && !valid.isEmpty()) {
-                    return new Resolution(merge(valid, rule, today), Source.MERGED, attempts);
+                    return new Resolution(merge(valid, rule, today), Source.MERGED, attempts, ruleUnsupported);
                 }
             }
         }
-        return new Resolution(rule, Source.RULE_FALLBACK, attempts);
+        return new Resolution(rule, Source.RULE_FALLBACK, attempts, ruleUnsupported);
     }
 
     private CourseConditions merge(ObjectNode valid, CourseConditions rule, LocalDate today) {

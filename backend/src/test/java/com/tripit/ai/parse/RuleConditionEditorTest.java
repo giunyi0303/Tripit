@@ -30,6 +30,43 @@ class RuleConditionEditorTest {
     }
 
     @Test
+    void 희망사항은_이어받고_새로_말한_것만_더한다() {
+        CourseConditions disliked = edit("바다는 질렸어, 여유롭게");
+        assertThat(disliked.avoid()).containsExactly("바다");
+        assertThat(disliked.preferences()).doesNotContain("바다");
+        assertThat(disliked.pace()).isEqualTo("RELAXED");
+
+        CourseConditions next = editor.edit("예산은 40만으로", TODAY, disliked);
+        assertThat(next.avoid()).containsExactly("바다");
+        assertThat(next.pace()).isEqualTo("RELAXED");
+        assertThat(next.budget()).isEqualTo(400_000);
+
+        assertThat(editor.edit("역시 바다 보고 싶어", TODAY, disliked).avoid()).isEmpty();
+    }
+
+    @Test
+    void 꼭_할_활동과_숙소_조건도_이어받는다() {
+        // 숙박권만 찾는 조건에는 꼭 할 활동을 넣을 수 없다
+        assertThat(edit("서핑은 꼭 하고 싶어").requiredActivities()).isEmpty();
+
+        CourseConditions any = new CourseConditions(LocalDate.of(2026, 12, 26), LocalDate.of(2026, 12, 28), 2, 300_000,
+                "GANGNEUNG", List.of(), List.of("바다"), 0);
+        CourseConditions must = editor.edit("서핑은 꼭 하고 싶고 숙소는 무조건 있어야 해", TODAY, any);
+        assertThat(must.requiredActivities()).containsExactly("서핑");
+        assertThat(must.stayPolicy()).isEqualTo(CourseConditions.ALL_NIGHTS);
+
+        CourseConditions next = editor.edit("예산은 40만으로", TODAY, must);
+        assertThat(next.requiredActivities()).containsExactly("서핑");
+        assertThat(next.stayPolicy()).isEqualTo(CourseConditions.ALL_NIGHTS);
+
+        CourseConditions dropped = editor.edit("서핑은 별로야, 숙소는 이미 예약했어", TODAY, must);
+        assertThat(dropped.requiredActivities()).isEmpty();
+        assertThat(dropped.avoid()).containsExactly("서핑");
+        assertThat(dropped.stayPolicy()).isNull();
+        assertThat(dropped.productTypes()).doesNotContain(com.tripit.condition.ProductType.STAY);
+    }
+
+    @Test
     void 바꾸지_말라고_한_필드와_버릴_값을_구분한다() {
         assertThat(edit("예산 말고 날짜만 1월 2일로 바꿔줘"))
                 .isEqualTo(PREVIOUS.withDates(LocalDate.of(2027, 1, 2), LocalDate.of(2027, 1, 4)));

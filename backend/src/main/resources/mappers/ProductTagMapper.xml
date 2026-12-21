@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tripit.course.tag.ProductTagMapper">
+
+    <select id="findProductsToTag" resultType="com.tripit.course.tag.ProductTagRow">
+        SELECT p.id AS product_id, p.title
+        FROM products p
+        LEFT JOIN product_tags t ON t.product_id = p.id
+        WHERE t.product_id IS NULL OR t.rule_version &lt;&gt; #{ruleVersion}
+        ORDER BY p.id
+        LIMIT #{limit}
+    </select>
+
+    <insert id="upsert">
+        INSERT INTO product_tags (product_id, tags, rule_version, tagged_at)
+        VALUES (#{productId}, #{tags}, #{ruleVersion}, #{taggedAt})
+        ON DUPLICATE KEY UPDATE tags = VALUES(tags), rule_version = VALUES(rule_version), tagged_at = VALUES(tagged_at)
+    </insert>
+
+    <select id="findTags" resultType="com.tripit.course.tag.ProductTagRow">
+        SELECT product_id, tags
+        FROM product_tags
+        WHERE product_id IN
+        <foreach collection="productIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+</mapper>

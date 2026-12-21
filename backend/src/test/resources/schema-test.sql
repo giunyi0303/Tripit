@@ -196,3 +196,43 @@ CREATE TABLE IF NOT EXISTS electronic_tickets (
     CONSTRAINT fk_electronic_tickets_product
         FOREIGN KEY (product_id) REFERENCES products(id)
 );
+
+CREATE TABLE IF NOT EXISTS course_alerts (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    member_id BIGINT NOT NULL,
+    conditions_json VARCHAR(2000) NOT NULL,
+    region VARCHAR(30) NULL,
+    summary VARCHAR(200) NOT NULL,
+    expires_on DATE NOT NULL,
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at DATETIME(6) NOT NULL,
+    FOREIGN KEY (member_id) REFERENCES members(id)
+);
+CREATE TABLE IF NOT EXISTS course_alert_hits (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    alert_id BIGINT NOT NULL,
+    product_id BIGINT NOT NULL,
+    notification_id BIGINT NOT NULL,
+    check_ms INT NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    UNIQUE (alert_id, product_id),
+    FOREIGN KEY (alert_id) REFERENCES course_alerts(id) ON DELETE CASCADE,
+    FOREIGN KEY (product_id) REFERENCES products(id),
+    FOREIGN KEY (notification_id) REFERENCES notifications(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS course_alert_runs (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    product_id BIGINT NOT NULL,
+    alerts_checked INT NOT NULL,
+    matched INT NOT NULL,
+    elapsed_ms INT NOT NULL,
+    created_at DATETIME(6) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS product_tags (
+    product_id BIGINT NOT NULL PRIMARY KEY,
+    tags VARCHAR(300) NOT NULL,
+    rule_version INT NOT NULL,
+    tagged_at DATETIME(6) NOT NULL,
+    FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+);

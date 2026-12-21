@@ -18,6 +18,7 @@ public class SavedCourseItem {
 
     private ProductType type;
     private String title;
+    private String regionCode;
     private LocalDateTime startAt;
     private LocalDateTime endAt;
     private Double lat;

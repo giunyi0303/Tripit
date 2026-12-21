@@ -31,6 +31,8 @@ public record SavedCourseDetail(
      * @param seq 그날 안의 순서. fillers와 같은 순번을 나눠 쓴다
      * @param travelMinutesFromPrev 일정에서 바로 앞 장소에서 오는 이동시간(분). 출발지를 모르면 null
      * @param travelMinutesEstimated travelMinutesFromPrev가 직선거리로 추정한 값인지
+     * @param lat 이용 장소 위도. 지도에 표시한다. 매물에 좌표가 없으면 null
+     * @param lng 이용 장소 경도
      */
     public record Item(
             long productId,
@@ -44,7 +46,9 @@ public record SavedCourseDetail(
             int dayNo,
             int seq,
             Integer travelMinutesFromPrev,
-            boolean travelMinutesEstimated
+            boolean travelMinutesEstimated,
+            Double lat,
+            Double lng
     ) {
     }
 

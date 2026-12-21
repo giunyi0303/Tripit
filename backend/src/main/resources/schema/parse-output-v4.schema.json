@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LLM 조건 변환 출력 (parse_v4: 희망사항, 꼭 할 활동, 숙소 조건, 여행 스타일 포함)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["startDate", "endDate", "people", "budget", "region", "productTypes", "preferences", "flexibleDays", "avoid", "pace", "fixedFields", "unsupported", "requiredActivities", "stayPolicy", "travelStyle", "missingFields"],
+  "properties": {
+    "startDate": {"type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "여행 시작일 YYYY-MM-DD"},
+    "endDate": {"type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "여행 종료일 YYYY-MM-DD, startDate 이상. 같으면 당일 여행"},
+    "people": {"type": ["integer", "null"], "minimum": 1, "maximum": 10, "description": "총 인원"},
+    "budget": {"type": ["integer", "null"], "minimum": 1, "description": "전체 인원 총예산(원)"},
+    "region": {"type": ["string", "null"], "description": "허용 지역 목록의 코드. 모르거나 어디든이면 null"},
+    "productTypes": {"type": "array", "items": {"enum": ["STAY", "EXPERIENCE", "TICKET"]}, "uniqueItems": true, "description": "상품 유형 제한. 비어 있으면 전부"},
+    "preferences": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "description": "좋아하는 취향 태그"},
+    "flexibleDays": {"type": "integer", "minimum": 0, "maximum": 7, "description": "날짜 유연성 ±일, 기본 0"},
+    "avoid": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "description": "피하고 싶은 취향 태그 또는 활동 이름. preferences와 겹치지 않는다"},
+    "pace": {"enum": ["RELAXED", "PACKED", null], "description": "일정 밀도. RELAXED 여유롭게·이동 적게, PACKED 알차게, 말하지 않았으면 null"},
+    "fixedFields": {"type": "array", "items": {"enum": ["dates", "region", "budget"]}, "uniqueItems": true, "description": "사용자가 바꾸면 안 된다고 분명히 말한 조건"},
+    "unsupported": {"type": "array", "items": {"type": "string", "maxLength": 30}, "maxItems": 5, "uniqueItems": true, "description": "위 필드로 나타낼 수 없는 희망사항. 짧은 명사구"},
+    "requiredActivities": {"type": "array", "items": {"type": "string"}, "maxItems": 5, "uniqueItems": true, "description": "꼭 하고 싶다고 한 활동. 활동 목록의 이름만"},
+    "stayPolicy": {"enum": ["ALL_NIGHTS", null], "description": "모든 밤에 숙소가 꼭 있어야 하면 ALL_NIGHTS, 아니면 null"},
+    "travelStyle": {"enum": ["VALUE", "REST", "ACTIVE", null], "description": "여행 스타일. VALUE 가성비, REST 휴양·이동 적게, ACTIVE 체험 많이. 말하지 않았으면 null"},
+    "missingFields": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"enum": ["startDate", "endDate", "people", "budget", "region", "productTypes", "preferences", "flexibleDays"]}
+    }
+  }
+}

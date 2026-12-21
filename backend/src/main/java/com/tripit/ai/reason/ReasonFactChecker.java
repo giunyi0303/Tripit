@@ -22,6 +22,9 @@ import org.springframework.stereotype.Component;
  *   <tr><td>인원 (2명)</td><td>요청 인원</td></tr>
  *   <tr><td>상품명 (「…」)</td><td>코스의 양도 상품·채운 장소 이름</td></tr>
  *   <tr><td>지역명</td><td>코스 지역 (상품명 안의 지역명은 제외)</td></tr>
+ *   <tr><td>총액 옆 금액 (총 14만 원, 합계 140,000원)</td><td>코스 총액·총원가만</td></tr>
+ *   <tr><td>1인당 옆 금액 (1인당 7만 원)</td><td>총액 ÷ 인원만. 인원을 모르면 불일치</td></tr>
+ *   <tr><td>고른 선호 (야경, 바다)</td><td>코스에 없는 선호를 있는 것처럼 쓰면 불일치. "야경은 없지만"처럼 없다고 쓰면 통과</td></tr>
  * </table>
  * 형식(빈 문장, 길이, 문장 수) 위반은 따로 모은다.
  */
@@ -43,6 +46,16 @@ public class ReasonFactChecker {
     private static final Pattern DAY_TRIP = Pattern.compile("당일\\s*(?:코스|여행|치기)");
     private static final Pattern PEOPLE = Pattern.compile("(\\d+)\\s*명");
     private static final Pattern SENTENCE_END = Pattern.compile("[.!?。](?=\\s|$)");
+    private static final String RIGHT_BEFORE = "\\s*(?:은|는|이|가|으로|로|만)?\\s*(?:약|대략|딱)?\\s*$";
+    /** 금액 바로 앞의 "총", "합계" */
+    private static final Pattern TOTAL_BEFORE = Pattern.compile(
+            "(?:총액|합계|총|모두\\s*합쳐|다\\s*합쳐|전부\\s*합쳐|코스\\s*(?:가격|금액))" + RIGHT_BEFORE);
+    /** 금액 바로 앞의 "1인당", "한 사람당" */
+    private static final Pattern PER_PERSON_BEFORE = Pattern.compile("(?:1\\s*인당|인당|한\\s*(?:사람|명)\\s*당|1\\s*명당)" + RIGHT_BEFORE);
+    /** "총 7만 원 저렴"은 총액이 아니라 할인액이다 */
+    private static final Pattern SAVING_AFTER = Pattern.compile("^\\s*(?:이나|이|을|를|만큼|정도)?\\s*(?:저렴|할인|아낀|아껴|절약|싸|덜)");
+    /** "야경은 없지만", "바다 대신" */
+    private static final Pattern NEGATED_AFTER = Pattern.compile("^[^.!?]{0,6}(?:없|빠|못|아니|대신|제외|말고)");
 
     private final RegionRegistry regions;
     private final ReasonProperties props;
@@ -87,6 +100,7 @@ public class ReasonFactChecker {
         checkLength(plain, facts, mismatches);
         checkPeople(plain, facts, mismatches);
         checkRegion(plain, facts, mismatches);
+        checkPreferences(plain, facts, mismatches);
         return new Result(format, mismatches);
     }
 
@@ -95,32 +109,63 @@ public class ReasonFactChecker {
     private void checkMoney(String text, CourseFacts f, List<String> mismatches) {
         List<Long> allowed = allowedAmounts(f);
         boolean[] used = new boolean[text.length()];
-        List<Long> amounts = new ArrayList<>();
+        // {금액, 시작, 끝}
+        List<long[]> amounts = new ArrayList<>();
         Matcher m = MONEY_MAN.matcher(text);
         while (m.find()) {
             long amount = Math.round(Double.parseDouble(m.group(1)) * 10_000)
                     + (m.group(2) != null ? Long.parseLong(m.group(2)) * 1_000 : 0);
             mark(used, m);
-            amounts.add(amount);
+            amounts.add(new long[]{amount, m.start(), m.end()});
         }
         m = MONEY_CHEON.matcher(text);
         while (m.find()) {
             if (!isUsed(used, m)) {
                 mark(used, m);
-                amounts.add(Long.parseLong(m.group(1)) * 1_000);
+                amounts.add(new long[]{Long.parseLong(m.group(1)) * 1_000, m.start(), m.end()});
             }
         }
         m = MONEY_WON.matcher(text);
         while (m.find()) {
             if (!isUsed(used, m)) {
                 mark(used, m);
-                amounts.add(Long.parseLong(m.group(1).replace(",", "")));
+                amounts.add(new long[]{Long.parseLong(m.group(1).replace(",", "")), m.start(), m.end()});
             }
         }
-        for (long amount : amounts) {
+        for (long[] found : amounts) {
+            long amount = found[0];
+            String label = ReasonTemplate.won((int) Math.min(amount, Integer.MAX_VALUE));
             // 할인이 없는 코스에서 "0원 저렴"은 값이 맞아도 추천 이유가 되지 않는다
             if (amount == 0 || allowed.stream().noneMatch(fact -> sameAmount(amount, fact))) {
-                mismatches.add("금액 " + ReasonTemplate.won((int) Math.min(amount, Integer.MAX_VALUE)));
+                mismatches.add("금액 " + label);
+                continue;
+            }
+            // 어느 값과든 같아도, "총"이나 "1인당" 바로 옆이면 그 값이어야 한다 (총액 자리에 1인당 금액을 쓴 경우)
+            String before = text.substring(Math.max(0, (int) found[1] - 14), (int) found[1]);
+            before = before.substring(Math.max(Math.max(before.lastIndexOf('.'), before.lastIndexOf('!')), before.lastIndexOf('?')) + 1);
+            String after = text.substring((int) found[2]);
+            if (PER_PERSON_BEFORE.matcher(before).find()) {
+                if (f.people() < 2 || !sameAmount(amount, Math.round((double) f.totalPrice() / f.people()))) {
+                    mismatches.add("1인당 금액 " + label);
+                }
+            } else if (TOTAL_BEFORE.matcher(before).find() && !SAVING_AFTER.matcher(after).find()
+                    && !sameAmount(amount, f.totalPrice()) && !sameAmount(amount, f.totalOriginPrice())) {
+                mismatches.add("총액 " + label);
+            }
+        }
+    }
+
+    /** 고른 선호 중 코스에 없는 것을 있는 것처럼 쓰면 불일치. 한 글자 태그("산")는 다른 낱말에 흔히 들어 있어 보지 않는다. */
+    private void checkPreferences(String text, CourseFacts f, List<String> mismatches) {
+        for (String tag : f.unmatchedPreferences()) {
+            if (tag.length() < 2) {
+                continue;
+            }
+            for (int at = text.indexOf(tag); at >= 0; at = text.indexOf(tag, at + tag.length())) {
+                if (!NEGATED_AFTER.matcher(text.substring(at + tag.length())).find()) {
+                    mismatches.add("코스에 없는 선호 " + tag);
+                    break;
+                }
             }
         }
     }

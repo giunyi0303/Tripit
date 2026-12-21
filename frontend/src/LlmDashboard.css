@@ -1,0 +1,58 @@
+/* LLM 지표 대시보드 (개발자 화면) */
+.llm-page { display: grid; gap: 18px; }
+.llm-hero { padding: 26px 30px; border-radius: 20px; background: linear-gradient(120deg, #1f2a37, #33465c); color: white; }
+.llm-hero .market-eyebrow { color: #ffb48a; }
+.llm-hero h1 { margin: 6px 0 4px; }
+.llm-hero p { margin: 0; color: #d6dee8; }
+.llm-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.llm-ranges { display: inline-flex; padding: 3px; border-radius: 999px; background: #efe8e1; }
+.llm-ranges label { padding: 6px 14px; border-radius: 999px; color: #526071; font-size: 14px; font-weight: 700; cursor: pointer; }
+.llm-ranges label.active { background: white; color: #a53f1a; box-shadow: 0 1px 3px #0002; }
+.llm-ranges input { position: absolute; opacity: 0; pointer-events: none; }
+.llm-mock { display: inline-flex; align-items: center; gap: 6px; color: #526071; font-size: 14px; }
+.llm-refresh { margin-left: auto; padding: 7px 14px; border: 1px solid #a53f1a; border-radius: 999px; background: white; color: #a53f1a; font-weight: 700; cursor: pointer; }
+.llm-body { display: grid; gap: 18px; transition: opacity .2s; }
+.llm-stale { opacity: .55; }
+.llm-headline { display: grid; gap: 4px; padding: 18px 22px; border: 1px solid #cfe5d6; border-radius: 16px; background: #f1faf4; }
+.llm-headline strong { color: #1d6b3e; font-size: 20px; }
+.llm-headline span { color: #39485a; }
+.llm-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.llm-cards li { display: grid; gap: 4px; padding: 16px 18px; border: 1px solid #eadfd6; border-radius: 14px; background: white; }
+.llm-cards span { color: #526071; font-size: 13px; font-weight: 700; }
+.llm-cards strong { color: #1f2a37; font-size: 28px; line-height: 1.1; }
+.llm-cards li.warn strong { color: #a53f1a; }
+.llm-cards small { color: #6b7685; font-size: 12px; }
+.llm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+.llm-page .market-panel h2 { margin: 0 0 12px; font-size: 18px; }
+.llm-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.llm-table th, .llm-table td { padding: 8px 6px; border-top: 1px solid #f0e7df; text-align: left; white-space: nowrap; }
+.llm-table thead th { border-top: 0; color: #6b7685; font-size: 12px; font-weight: 700; }
+.llm-scroll { overflow-x: auto; }
+.llm-meter { display: inline-block; width: 60px; height: 6px; margin-right: 8px; overflow: hidden; border-radius: 3px; background: #efe8e1; vertical-align: middle; }
+.llm-meter i { display: block; height: 100%; background: #2f8552; }
+.llm-meter-time i { background: #2563a8; }
+.llm-bars { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.llm-bars li { display: grid; grid-template-columns: minmax(120px, 1.2fr) 2fr 32px; align-items: center; gap: 10px; font-size: 13px; }
+.llm-bar { height: 12px; overflow: hidden; border-radius: 6px; background: #f3eee9; }
+.llm-bar i { display: block; height: 100%; border-radius: 6px; background: #8a97a8; }
+.llm-bar i.hot { background: #c2410c; }
+.llm-bars b { text-align: right; }
+.llm-muted { margin: 0; color: #6b7685; }
+.llm-days { display: flex; align-items: flex-end; gap: 8px; height: 180px; padding-top: 18px; overflow-x: auto; }
+.llm-day { display: flex; flex: 1 0 34px; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; height: 100%; max-width: 64px; }
+.llm-day b { color: #39485a; font-size: 12px; }
+.llm-day small { color: #6b7685; font-size: 11px; }
+.llm-day-bar { display: flex; flex-direction: column; justify-content: flex-end; width: 100%; min-height: 2px; overflow: hidden; border-radius: 6px 6px 2px 2px; background: #2563a8; }
+.llm-day-bar i { display: block; width: 100%; background: #c2410c; }
+.llm-legend { display: flex; gap: 14px; margin: 10px 0 0; padding: 0; color: #526071; font-size: 12px; list-style: none; }
+.llm-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; background: #2563a8; }
+.llm-legend i.fallback { background: #c2410c; }
+.llm-empty { text-align: center; }
+.llm-empty code, .llm-table code { padding: 1px 6px; border-radius: 6px; background: #f3eee9; font-size: 13px; }
+@media (max-width: 640px) {
+  .llm-hero { padding: 20px; }
+  .llm-refresh { margin-left: 0; }
+  .llm-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .llm-cards li { padding: 14px; }
+  .llm-cards strong { font-size: 22px; }
+}

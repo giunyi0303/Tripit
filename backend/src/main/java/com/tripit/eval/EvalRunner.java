@@ -41,7 +41,12 @@ public class EvalRunner implements ApplicationRunner {
 
     private final ParseEvaluator parseEvaluator;
     private final QualityEvaluator qualityEvaluator;
+    private final UrgencyEvaluator urgencyEvaluator;
+    private final StyleEvaluator styleEvaluator;
+    private final PreferenceEvaluator preferenceEvaluator;
+    private final WishEvaluator wishEvaluator;
     private final FlowEvaluator flowEvaluator;
+    private final PurposeEvaluator purposeEvaluator;
     private final RetryEvaluator retryEvaluator;
     private final StrategyEvaluator strategyEvaluator;
     private final EvalMapper mapper;
@@ -55,8 +60,12 @@ public class EvalRunner implements ApplicationRunner {
     private final Resource retryCasesFile;
     private final Resource newCasesFile;
     private final Resource editCasesFile;
+    private final Resource wishCasesFile;
+    private final List<String> wishVersions;
 
-    public EvalRunner(ParseEvaluator parseEvaluator, QualityEvaluator qualityEvaluator, FlowEvaluator flowEvaluator,
+    public EvalRunner(ParseEvaluator parseEvaluator, QualityEvaluator qualityEvaluator, UrgencyEvaluator urgencyEvaluator,
+                      StyleEvaluator styleEvaluator, PreferenceEvaluator preferenceEvaluator, WishEvaluator wishEvaluator, FlowEvaluator flowEvaluator,
+                      PurposeEvaluator purposeEvaluator,
                       RetryEvaluator retryEvaluator, StrategyEvaluator strategyEvaluator, EvalMapper mapper, ObjectMapper objectMapper, ApplicationContext context, Clock clock,
                       @Value("${tripit.eval.targets:parse,edit,retry,quality,flow}") List<String> targets,
                       @Value("${tripit.eval.versions:rule,parse_v1,parse_v2}") List<String> versions,
@@ -64,10 +73,17 @@ public class EvalRunner implements ApplicationRunner {
                       @Value("${tripit.eval.cases:classpath:eval/parse_cases.jsonl}") Resource casesFile,
                       @Value("${tripit.eval.retry-cases:classpath:eval/retry_cases.jsonl}") Resource retryCasesFile,
                       @Value("${tripit.eval.new-cases:classpath:eval/strategy_cases.jsonl}") Resource newCasesFile,
-                      @Value("${tripit.eval.edit-cases:classpath:eval/edit_cases.jsonl}") Resource editCasesFile) {
+                      @Value("${tripit.eval.edit-cases:classpath:eval/edit_cases.jsonl}") Resource editCasesFile,
+                      @Value("${tripit.eval.wish-cases:classpath:eval/wish_cases.jsonl}") Resource wishCasesFile,
+                      @Value("${tripit.eval.wish-versions:rule,parse_v3,parse_v4}") List<String> wishVersions) {
         this.parseEvaluator = parseEvaluator;
         this.qualityEvaluator = qualityEvaluator;
+        this.urgencyEvaluator = urgencyEvaluator;
+        this.styleEvaluator = styleEvaluator;
+        this.preferenceEvaluator = preferenceEvaluator;
+        this.wishEvaluator = wishEvaluator;
         this.flowEvaluator = flowEvaluator;
+        this.purposeEvaluator = purposeEvaluator;
         this.retryEvaluator = retryEvaluator;
         this.strategyEvaluator = strategyEvaluator;
         this.mapper = mapper;
@@ -81,6 +97,8 @@ public class EvalRunner implements ApplicationRunner {
         this.retryCasesFile = retryCasesFile;
         this.newCasesFile = newCasesFile;
         this.editCasesFile = editCasesFile;
+        this.wishCasesFile = wishCasesFile;
+        this.wishVersions = wishVersions;
     }
 
     @Override
@@ -120,8 +138,27 @@ public class EvalRunner implements ApplicationRunner {
                 out.append('\n');
             }
         }
+        if (targets.contains("wish")) {
+            List<WishEvaluator.WishCase> wishCases = WishEvaluator.WishCase.load(wishCasesFile, objectMapper);
+            out.append(wishEvaluator.run(wishVersions, wishCases).toTable()).append('\n');
+        }
         if (targets.contains("quality")) {
             out.append(qualityEvaluator.run(scenarios, SEED, regions).toTable()).append('\n');
+        }
+        if (targets.contains("urgency")) {
+            out.append(urgencyEvaluator.run(scenarios, SEED, regions).toTable()).append('\n');
+        }
+        if (targets.contains("style")) {
+            out.append(styleEvaluator.run(scenarios, SEED, regions).toTable()).append('\n');
+        }
+        if (targets.contains("preference")) {
+            out.append(preferenceEvaluator.run(scenarios, SEED, regions).toTable()).append('\n');
+        }
+        if (targets.contains("purpose")) {
+            out.append(purposeEvaluator.run(scenarios, SEED, regions)).append('\n');
+        }
+        if (targets.contains("reason")) {
+            out.append(flowEvaluator.runReasons(scenarios, cases)).append('\n');
         }
         if (targets.contains("flow")) {
             out.append(flowEvaluator.run(0, SEED, cases).toTable()).append('\n');

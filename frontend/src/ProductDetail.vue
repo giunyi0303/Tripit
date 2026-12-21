@@ -287,6 +287,7 @@ onUnmounted(() => {
           <p id="purchase-actions-status" class="detail-actions-status" role="status">
             {{ purchaseNotice || (product.status === 'RESERVED' ? '거래 상태는 내 거래에서 확인할 수 있어요.' : '판매자에게 구매 요청을 보내요.') }}
           </p>
+          <a v-if="product.status === 'ON_SALE'" :href="`#/courses?product=${productId}`" class="detail-course">이 매물로 AI 여행 코스 만들기</a>
         </section>
       </aside>
 
@@ -373,6 +374,7 @@ onUnmounted(() => {
 .detail-buy { background: #aa431f; color: #fff; }
 .detail-chat { border: 1px solid #ba7a60; background: white; color: #a53f1a; }
 .detail-actions-status { margin-top: 10px; font-size: 13px; text-align: center; }
+.detail-course { display: block; margin-top: 12px; padding: 11px; border-radius: 8px; background: #fff7f2; color: #a53f1a; font-weight: 700; text-align: center; text-decoration: none; }
 .detail-schedule { grid-area: schedule; }
 .detail-schedule dl { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 0; }
 .detail-schedule dt { font-size: 14px; }

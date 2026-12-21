@@ -78,7 +78,20 @@ public class ConditionParseService {
 
         ConditionResolver.Resolution resolution = resolver.resolve(sentence, today, previous, props.strategy(),
                 () -> llmParser.parseWithRetry(sentence, today, version, previous));
-        ParseResult result = ParseResult.of(resolution.conditions(), nights(sentence), resolution.fallback(), version);
+        // 매물이 없는 활동을 꼭 하라고 하면 코스가 하나도 나오지 않으므로 빼고, 반영하지 못했다고 알린다
+        CourseConditions conditions = resolution.conditions();
+        List<String> unknownActivities = conditions.requiredActivities().stream()
+                .filter(name -> !preferenceTags.isActivity(name)).toList();
+        List<String> unsupported = resolution.unsupported();
+        if (!unknownActivities.isEmpty()) {
+            conditions = conditions.withMusts(conditions.requiredActivities().stream().filter(preferenceTags::isActivity).toList(),
+                    conditions.stayPolicy());
+            unsupported = new java.util.ArrayList<>(unsupported);
+            for (String name : unknownActivities) {
+                unsupported.add(name + " 꼭 하기");
+            }
+        }
+        ParseResult result = ParseResult.of(conditions, nights(sentence), resolution.fallback(), version, unsupported);
         List<ParseAttempt> attempts = resolution.attempts();
         if (attempts.isEmpty()) {
             // LLM을 부르지 않은 문장도 남겨야 호출을 얼마나 줄였는지 셀 수 있다
@@ -139,7 +152,16 @@ public class ConditionParseService {
                 invalid.contains("region") ? null : previous.region(),
                 previous.productTypes().stream().distinct().toList(),
                 previous.preferences().stream().filter(preferenceTags.allTags()::contains).distinct().toList(),
-                invalid.contains("flexibleDays") ? 0 : previous.flexibleDays());
+                invalid.contains("flexibleDays") ? 0 : previous.flexibleDays(),
+                previous.avoid().stream().filter(t -> preferenceTags.allTags().contains(t) || preferenceTags.isActivity(t))
+                        .distinct().toList(),
+                previous.pace() != null && CourseConditions.PACES.contains(previous.pace()) ? previous.pace() : null,
+                previous.fixedFields().stream().filter(CourseConditions.FIXABLE_FIELDS::contains).distinct().toList(),
+                previous.requiredActivities().stream().filter(preferenceTags::isActivity).distinct().toList(),
+                previous.stayPolicy() != null && CourseConditions.STAY_POLICIES.contains(previous.stayPolicy())
+                        ? previous.stayPolicy() : null,
+                previous.travelStyle() != null && CourseConditions.TRAVEL_STYLES.contains(previous.travelStyle())
+                        ? previous.travelStyle() : null);
         return usable.equals(EMPTY) ? null : usable;
     }
 

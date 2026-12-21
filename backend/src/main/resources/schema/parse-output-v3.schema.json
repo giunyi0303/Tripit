@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LLM 조건 변환 출력 (parse_v3: 희망사항 포함)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["startDate", "endDate", "people", "budget", "region", "productTypes", "preferences", "flexibleDays", "avoid", "pace", "fixedFields", "unsupported", "missingFields"],
+  "properties": {
+    "startDate": {"type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "여행 시작일 YYYY-MM-DD"},
+    "endDate": {"type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "여행 종료일 YYYY-MM-DD, startDate 이상. 같으면 당일 여행"},
+    "people": {"type": ["integer", "null"], "minimum": 1, "maximum": 10, "description": "총 인원"},
+    "budget": {"type": ["integer", "null"], "minimum": 1, "description": "전체 인원 총예산(원)"},
+    "region": {"type": ["string", "null"], "description": "허용 지역 목록의 코드. 모르거나 어디든이면 null"},
+    "productTypes": {"type": "array", "items": {"enum": ["STAY", "EXPERIENCE", "TICKET"]}, "uniqueItems": true, "description": "상품 유형 제한. 비어 있으면 전부"},
+    "preferences": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "description": "좋아하는 취향 태그"},
+    "flexibleDays": {"type": "integer", "minimum": 0, "maximum": 7, "description": "날짜 유연성 ±일, 기본 0"},
+    "avoid": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "description": "피하고 싶은 취향 태그. preferences와 같은 태그 목록에서 고르고 preferences와 겹치지 않는다"},
+    "pace": {"enum": ["RELAXED", "PACKED", null], "description": "일정 밀도. RELAXED 여유롭게·이동 적게, PACKED 알차게, 말하지 않았으면 null"},
+    "fixedFields": {"type": "array", "items": {"enum": ["dates", "region", "budget"]}, "uniqueItems": true, "description": "사용자가 바꾸면 안 된다고 분명히 말한 조건"},
+    "unsupported": {"type": "array", "items": {"type": "string", "maxLength": 30}, "maxItems": 5, "uniqueItems": true, "description": "위 필드로 나타낼 수 없는 희망사항. 짧은 명사구"},
+    "missingFields": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"enum": ["startDate", "endDate", "people", "budget", "region", "productTypes", "preferences", "flexibleDays"]}
+    }
+  }
+}

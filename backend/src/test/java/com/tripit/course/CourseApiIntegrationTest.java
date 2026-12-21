@@ -102,7 +102,7 @@ class CourseApiIntegrationTest {
                 .andExpect(jsonPath("$.missingFields[0]").value("startDate"))
                 .andExpect(jsonPath("$.missingFields[1]").value("endDate"))
                 .andExpect(jsonPath("$.fallback").value(false))
-                .andExpect(jsonPath("$.promptVersion").value("parse_v2"));
+                .andExpect(jsonPath("$.promptVersion").value("parse_v3"));
 
         await().atMost(Duration.ofSeconds(3)).untilAsserted(() ->
                 assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ai_call_logs", Integer.class)).isEqualTo(before + 1));
@@ -130,6 +130,8 @@ class CourseApiIntegrationTest {
         String response = mvc.perform(guestPost("/api/courses/recommend").content(body))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.courses.length()").value(3))
+                .andExpect(jsonPath("$.courses[0].items[0].lat").isNumber())
+                .andExpect(jsonPath("$.courses[0].items[0].lng").isNumber())
                 .andReturn().getResponse().getContentAsString();
         String requestId = com.jayway.jsonpath.JsonPath.read(response, "$.requestId");
         long productId = ((Number) com.jayway.jsonpath.JsonPath.read(response, "$.courses[0].items[0].productId")).longValue();
@@ -140,6 +142,17 @@ class CourseApiIntegrationTest {
         mvc.perform(guestPost("/api/courses/replace")
                         .content("{\"requestId\": \"%s\", \"rank\": 1, \"productId\": %d}".formatted(requestId, productId)))
                 .andExpect(status().is(org.hamcrest.Matchers.oneOf(200, 404)));
+        mvc.perform(guestPost("/api/courses/edit")
+                        .content("{\"requestId\": \"%s\", \"rank\": 1, \"sentence\": \"숙소 더 싼 걸로\"}".formatted(requestId)))
+                .andExpect(status().is(org.hamcrest.Matchers.oneOf(200, 404)));
+        mvc.perform(guestPost("/api/courses/edit")
+                        .content("{\"requestId\": \"%s\", \"rank\": 1, \"sentence\": \"고마워\"}".formatted(requestId)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("예:")));
+        mvc.perform(guestPost("/api/courses/tradeoffs").content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.currentCourses").value(3))
+                .andExpect(jsonPath("$.suggestions.length()").value(0));
         mvc.perform(guestPost("/api/courses").content("{\"requestId\": \"%s\", \"rank\": 1}".formatted(requestId)))
                 .andExpect(status().isUnauthorized());
         mvc.perform(MockMvcRequestBuilders.get("/api/courses/me")).andExpect(status().isUnauthorized());
@@ -262,7 +275,9 @@ class CourseApiIntegrationTest {
                 .andExpect(jsonPath("$[0].title").value("강릉 1박 2일"))
                 .andExpect(jsonPath("$[0].totalPrice").value(200000))
                 .andExpect(jsonPath("$[0].itemCount").value(3))
-                .andExpect(jsonPath("$[0].changedItemCount").value(0));
+                .andExpect(jsonPath("$[0].changedItemCount").value(0))
+                .andExpect(jsonPath("$[0].endedItemCount").value(0))
+                .andExpect(jsonPath("$[0].originalTotal").value(org.hamcrest.Matchers.greaterThanOrEqualTo(200000)));
         mvc.perform(get("/api/courses/" + id, "buyer"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.people").value(2))
@@ -270,6 +285,7 @@ class CourseApiIntegrationTest {
                 .andExpect(jsonPath("$.reason").isNotEmpty())
                 .andExpect(jsonPath("$.items.length()").value(3))
                 .andExpect(jsonPath("$.items[0].title").value("강릉 오션뷰 호텔"))
+                .andExpect(jsonPath("$.items[0].lat").isNumber())
                 .andExpect(jsonPath("$.items[0].startAt").value(day1 + "T15:00")) // DB는 UTC, 응답은 한국 시간
                 .andExpect(jsonPath("$.items[*].availability", everyItem(org.hamcrest.Matchers.is("ON_SALE"))))
                 .andExpect(jsonPath("$.fillers.length()").value(0));
@@ -298,7 +314,9 @@ class CourseApiIntegrationTest {
         jdbc.update("UPDATE products SET price = 50000, version = version + 1 WHERE title = '서핑 체험'");
         jdbc.update("UPDATE products SET status = 'STOPPED', version = version + 1 WHERE title = '아쿠아리움'");
 
-        mvc.perform(get("/api/courses/me", "buyer")).andExpect(jsonPath("$[0].changedItemCount").value(2));
+        mvc.perform(get("/api/courses/me", "buyer"))
+                .andExpect(jsonPath("$[0].changedItemCount").value(2)) // 가격이 바뀐 매물 + 판매 중지된 매물
+                .andExpect(jsonPath("$[0].endedItemCount").value(1)); // 그중 판매가 끝난 것은 판매 중지된 매물뿐
         mvc.perform(get("/api/courses/" + id, "buyer"))
                 .andExpect(jsonPath("$.totalPrice").value(200000)) // 저장할 때 가격 그대로
                 .andExpect(jsonPath("$.items[0].availability").value("ON_SALE"))
@@ -306,6 +324,38 @@ class CourseApiIntegrationTest {
                 .andExpect(jsonPath("$.items[1].price").value(60000))
                 .andExpect(jsonPath("$.items[1].currentPrice").value(50000))
                 .andExpect(jsonPath("$.items[2].availability").value("ENDED"));
+    }
+
+    @Test
+    void 판매가_끝난_매물은_남은_일정을_두고_다른_매물로_바꿔_적용한다() throws Exception {
+        int id = recommendAndSave();
+        jdbc.update("UPDATE products SET status = 'STOPPED', version = version + 1 WHERE title = '아쿠아리움'");
+        insert(ProductType.TICKET, "야경 전망대", day1.plusDays(1).atTime(16, 0), day1.plusDays(1).atTime(18, 0), 15_000, 30_000);
+        // 더 싸고 할인도 크지만 판 매물(이용권)과 유형이 달라 뒤로 간다
+        insert(ProductType.EXPERIENCE, "도자기 공방", day1.plusDays(1).atTime(16, 0), day1.plusDays(1).atTime(18, 0), 5_000, 30_000);
+
+        String found = mvc.perform(post("/api/courses/" + id + "/repair"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.soldTitles[0]").value("아쿠아리움"))
+                .andExpect(jsonPath("$.previousPrice").value(200000))
+                .andExpect(jsonPath("$.courses[0].items[*].title",
+                        org.hamcrest.Matchers.containsInAnyOrder("강릉 오션뷰 호텔", "서핑 체험", "야경 전망대")))
+                .andExpect(jsonPath("$.courses[0].totalPrice").value(195000))
+                .andExpect(jsonPath("$.courses[1].items[*].title", org.hamcrest.Matchers.hasItem("도자기 공방")))
+                .andReturn().getResponse().getContentAsString();
+
+        mvc.perform(post("/api/courses/" + id + "/repair/apply").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"requestId\": \"%s\", \"rank\": 1}"
+                                .formatted((String) com.jayway.jsonpath.JsonPath.read(found, "$.requestId"))))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/courses/" + id, "buyer"))
+                .andExpect(jsonPath("$.totalPrice").value(195000))
+                .andExpect(jsonPath("$.items[*].title",
+                        org.hamcrest.Matchers.containsInAnyOrder("강릉 오션뷰 호텔", "서핑 체험", "야경 전망대")))
+                .andExpect(jsonPath("$.items[*].availability", everyItem(org.hamcrest.Matchers.is("ON_SALE"))));
+        mvc.perform(get("/api/courses/me", "buyer")).andExpect(jsonPath("$[0].changedItemCount").value(0));
+        // 판매가 끝난 매물이 없으면 찾지 않는다
+        mvc.perform(post("/api/courses/" + id + "/repair")).andExpect(status().isBadRequest());
     }
 
     @Test

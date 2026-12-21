@@ -222,6 +222,28 @@ class CombinationEngineTest {
     }
 
     @Test
+    void 선호_태그를_더_많이_채운_코스가_앞선다() {
+        // 바다와 야경을 원할 때: 오션뷰 호텔 + 서핑(바다만) vs 오션뷰 호텔 + 전망대(바다와 야경). 서핑과 전망대는 시간이 겹친다
+        Product hotel = stay(at(DAY1, 15, 0), at(DAY2, 11, 0), 100_000, 150_000);
+        Product surf = activity(at(DAY2, 13, 0), at(DAY2, 15, 0), 40_000, 60_000);
+        Product view = activity(at(DAY2, 14, 0), at(DAY2, 16, 0), 40_000, 60_000);
+        List<Product> all = List.of(hotel, surf, view);
+        Set<Long> preferred = Set.of(hotel.getId(), surf.getId(), view.getId());
+        List<Set<Long>> groups = List.of(Set.of(hotel.getId(), surf.getId()), Set.of(view.getId()));
+
+        EngineResult byCoverage = engine.search(new EngineInput(DAY1, DAY2, 300_000, all, true, preferred, props.maxNodes(),
+                null, List.of(), false, groups));
+        EngineResult byRatio = engine.search(new EngineInput(DAY1, DAY2, 300_000, all, true, preferred, props.maxNodes()));
+
+        assertThat(byCoverage.courses().get(0).products()).containsExactlyInAnyOrder(hotel, view);
+        assertThat(byCoverage.courses().get(0).metrics().preferenceCoverage()).isEqualTo(1.0);
+        assertThat(byCoverage.courses().get(1).products()).containsExactlyInAnyOrder(hotel, surf);
+        assertThat(byCoverage.courses().get(1).metrics().preferenceCoverage()).isEqualTo(0.5);
+        // 매물 비율만 보면 두 코스가 같은 점수다 (둘 다 선호 매물 100%)
+        assertThat(byRatio.courses().get(0).score()).isEqualTo(byRatio.courses().get(1).score());
+    }
+
+    @Test
     void 숙소만_있는_코스가_1등이_되지_않는다() {
         Product hotel = stay(at(DAY1, 15, 0), at(DAY2, 11, 0), 100_000, 150_000);
         Product surf = activity(at(DAY2, 13, 0), at(DAY2, 15, 0), 40_000, 60_000);
@@ -232,6 +254,44 @@ class CombinationEngineTest {
         // 할인율이 같으면 숙소 + 체험 2개(상품 3개, 1박 + 낮 일정)가 1등
         assertThat(result.courses().get(0).products()).containsExactlyInAnyOrder(hotel, surf, museum);
         assertThat(result.courses().get(0).metrics().activityDays()).isEqualTo(1);
+    }
+
+    @Test
+    void 버린_조합을_이유별로_센다() {
+        Product hotel = stay(at(DAY1, 15, 0), at(DAY2, 11, 0), 100_000, 150_000);
+        Product otherHotel = stay(at(DAY1, 15, 0), at(DAY2, 11, 0), 90_000, 120_000);
+        Product a = activity(at(DAY1, 13, 0), at(DAY1, 15, 0), 30_000, 50_000);
+        Product b = activity(at(DAY1, 14, 0), at(DAY1, 16, 0), 30_000, 50_000);
+        Product pricey = activity(at(DAY2, 13, 0), at(DAY2, 15, 0), 180_000, 200_000);
+        Product outside = activity(at(DAY2.plusDays(3), 13, 0), at(DAY2.plusDays(3), 15, 0), 10_000, 20_000);
+
+        EngineStats stats = search(DAY1, DAY2, 200_000, List.of(hotel, otherHotel, a, b, pricey, outside)).stats();
+
+        assertThat(stats.candidates()).isEqualTo(6);
+        assertThat(stats.usable()).isEqualTo(5); // 여행 기간 밖의 매물은 처음부터 뺀다
+        assertThat(stats.possibleCombinations()).isEqualTo(31); // 2^5 - 1
+        assertThat(stats.rejected().get(PruneReason.SAME_NIGHT)).isPositive();
+        assertThat(stats.rejected().get(PruneReason.TIME_OVERLAP)).isPositive();
+        assertThat(stats.rejected().get(PruneReason.BUDGET)).isPositive();
+        assertThat(stats.validCombinations() + stats.rejectedTotal()).isLessThan(31 * 5);
+    }
+
+    @Test
+    void 기준일을_주면_사용일이_가까운_코스에_가산점을_준다() {
+        CombinationEngine urgent = new CombinationEngine(props, new CourseScorer(props.score().withUrgency(0.1)));
+        Product near = activity(at(DAY1, 13, 0), at(DAY1, 15, 0), 30_000, 50_000);
+        Product far = activity(at(DAY1.plusDays(10), 13, 0), at(DAY1.plusDays(10), 15, 0), 30_000, 50_000);
+
+        double nearScore = urgent.search(new EngineInput(DAY1, DAY1, 100_000, List.of(near), false, Set.of(), 1_000, DAY1.minusDays(1)))
+                .courses().get(0).score();
+        double farScore = urgent.search(new EngineInput(DAY1.plusDays(10), DAY1.plusDays(10), 100_000, List.of(far), false, Set.of(),
+                1_000, DAY1.minusDays(1))).courses().get(0).score();
+        double withoutToday = urgent.search(new EngineInput(DAY1, DAY1, 100_000, List.of(near), false, Set.of(), 1_000))
+                .courses().get(0).score();
+
+        // 하루 남으면 0.1 × (1 - 1/7), 7일 넘게 남으면 가산점 없음
+        assertThat(nearScore - farScore).isCloseTo(0.1 * 6 / 7, org.assertj.core.data.Offset.offset(1e-9));
+        assertThat(withoutToday).isEqualTo(farScore);
     }
 
     @Test

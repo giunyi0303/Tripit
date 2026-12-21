@@ -23,6 +23,14 @@ public class RuleCertainty {
                     + "|가능하면|상관\\s*없|아무"
                     // 혼자 쓰는 돈인지 한 사람당 쓰는 돈인지 알 수 없다
                     + "|1\\s*인\\s*\\d");
+    /**
+     * 희망사항. 규칙 파서는 정해 둔 몇 가지 말만 읽으므로, 이런 말이 있으면 나머지를 놓쳤을 수 있어 LLM에 맡긴다.
+     * "등산은 싫어"가 선호 산으로 들어가던 문제도 여기서 막는다.
+     */
+    private static final Pattern WISHES = Pattern.compile(
+            "싫|질렸|질려|지겨|지겹|별로|피하|피해|위주|좋겠|선호|빼줘|없는\\s*(?:곳|데)|여유|느긋|천천히|알차|빡빡|고정|꼭|반드시"
+                    // 꼭 할 것과 숙소 조건
+                    + "|무조건|필수|빠지면|빼면|빼먹|예약|잡았|잡아\\s*놨|따로|매일|모든\\s*밤");
     private static final Pattern MONEY = Pattern.compile("(?:\\d[\\d,.]*|[일이삼사오육칠팔구십백]+)\\s*(?:만|천\\s*원|원)");
     private static final Pattern PEOPLE = Pattern.compile(
             "(\\d+)\\s*(?:명|인)(?!\\s*당)|(한|두|세|네|다섯|여섯)\\s*명(?!\\s*당)|(혼자|둘|셋|넷|다섯|커플|연인|부부)");
@@ -49,6 +57,9 @@ public class RuleCertainty {
                 && regions.findMentions(sentence).stream().map(RegionRegistry.RegionMention::code).distinct().count() == 1
                 && validator.validate(rule, today).isEmpty()
                 && !NEEDS_CONTEXT.matcher(sentence).find()
+                && !WISHES.matcher(sentence).find()
+                && RuleConditionParser.unsupported(sentence).isEmpty()
+                && RuleConditionParser.parseTravelStyle(RuleConditionParser.normalize(sentence)) == null
                 && !COMPANIONS.matcher(sentence).find()
                 && MONEY.matcher(sentence).results().count() == 1
                 && peopleCounts(sentence).size() == 1;

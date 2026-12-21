@@ -32,7 +32,13 @@
     <select id="findByMemberId" resultType="com.tripit.course.saved.SavedCourse">
         SELECT c.id, c.title, c.start_date, c.end_date, c.people, c.total_price, c.created_at,
         COUNT(i.id) AS item_count,
-        COALESCE(SUM(CASE WHEN <include refid="sellable"/> AND p.version = i.product_version THEN 0 ELSE 1 END), 0) AS changed_item_count
+        COALESCE(SUM(CASE WHEN <include refid="sellable"/> AND p.version = i.product_version THEN 0 ELSE 1 END), 0) AS changed_item_count,
+        COALESCE(SUM(CASE WHEN <include refid="sellable"/> THEN 0 ELSE 1 END), 0) AS ended_item_count,
+        COALESCE(SUM(COALESCE(p.original_price, i.price_snapshot)), 0) AS original_total,
+        MIN(p.region_name) AS region_name,
+        (SELECT p2.thumbnail_url FROM course_items i2 JOIN products p2 ON p2.id = i2.product_id
+        WHERE i2.course_id = c.id AND p2.thumbnail_url IS NOT NULL AND p2.thumbnail_url &lt;&gt; ''
+        ORDER BY i2.day_no, i2.seq LIMIT 1) AS thumbnail_url
         FROM courses c
         JOIN course_items i ON i.course_id = c.id
         JOIN products p ON p.id = i.product_id
@@ -50,7 +56,7 @@
 
     <select id="findItems" resultType="com.tripit.course.saved.SavedCourseItem">
         SELECT i.product_id, i.day_no, i.seq, i.price_snapshot, i.product_version,
-        p.type, p.title, p.usage_start_at AS start_at, p.usage_end_at AS end_at,
+        p.type, p.title, p.region AS region_code, p.usage_start_at AS start_at, p.usage_end_at AS end_at,
         p.latitude AS lat, p.longitude AS lng,
         p.price AS current_price, p.version AS current_version,
         CASE WHEN <include refid="sellable"/> THEN TRUE ELSE FALSE END AS sellable
@@ -78,6 +84,20 @@
         WHERE course_id = #{courseId}
         ORDER BY day_no, seq
     </select>
+
+    <update id="updateRepaired">
+        UPDATE courses
+        SET total_price = #{totalPrice}, score = #{score}, reason = #{reason}, fallback = #{fallback}
+        WHERE id = #{id}
+    </update>
+
+    <delete id="deleteItems">
+        DELETE FROM course_items WHERE course_id = #{courseId}
+    </delete>
+
+    <delete id="deleteFillers">
+        DELETE FROM course_fillers WHERE course_id = #{courseId}
+    </delete>
 
     <delete id="deleteByIdAndMemberId">
         DELETE FROM courses

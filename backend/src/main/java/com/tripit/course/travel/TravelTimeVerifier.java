@@ -46,6 +46,11 @@ public class TravelTimeVerifier {
      * @param ranked 점수 내림차순 코스 후보 (조합 엔진 결과)
      */
     public Verification select(List<CourseCandidate> ranked, int count) {
+        return select(ranked, count, List.of());
+    }
+
+    /** 자리마다 목적을 붙여 고른다({@link CourseSelector#select(List, int, List)}). */
+    public Verification select(List<CourseCandidate> ranked, int count, List<com.tripit.course.engine.CoursePurpose> purposes) {
         long started = System.nanoTime();
         long deadlineNanos = started + props.deadline().toNanos();
         Set<String> rejected = new HashSet<>();
@@ -56,7 +61,7 @@ public class TravelTimeVerifier {
         while (true) {
             List<CourseCandidate> pool = rejected.isEmpty() ? ranked
                     : ranked.stream().filter(c -> !rejected.contains(c.key())).toList();
-            selected = selector.select(pool, count);
+            selected = selector.select(pool, count, purposes);
             List<CourseCandidate> toVerify = new ArrayList<>();
             for (CourseSelector.Selected s : selected) {
                 if (!verified.containsKey(s.course().key())) {
