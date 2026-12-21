@@ -232,8 +232,8 @@ public class PurchasePaymentService {
         if (awaitingReceipt) {
             transfers.stopDisputedReservation(productId);
         }
-        notifications.store(target.buyerId(), productId, requestId, PurchaseNotifications.Kind.PURCHASE_CANCELED);
-        notifications.store(target.sellerId(), productId, requestId, PurchaseNotifications.Kind.PURCHASE_SALE_CANCELED);
+        notifications.store(target.buyerId(), productId, requestId, PurchaseNotifications.Kind.PURCHASE_ISSUE_REFUNDED);
+        notifications.store(target.sellerId(), productId, requestId, PurchaseNotifications.Kind.PURCHASE_SALE_ISSUE_REFUNDED);
         return true;
     }
 

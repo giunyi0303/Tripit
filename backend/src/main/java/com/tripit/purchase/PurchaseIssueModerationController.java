@@ -10,6 +10,8 @@ import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -30,13 +32,18 @@ public class PurchaseIssueModerationController {
     private final PurchaseIssueAccess purchaseIssueAccess;
     private final PurchasePaymentService payments;
     private final PurchaseIssueEvidence issueEvidence;
+    private final PurchaseNotifications notifications;
+    private final TransactionTemplate transaction;
 
     public PurchaseIssueModerationController(PurchaseTransferMapper transfers, PurchaseIssueAccess purchaseIssueAccess,
-                                             PurchasePaymentService payments, PurchaseIssueEvidence issueEvidence) {
+                                             PurchasePaymentService payments, PurchaseIssueEvidence issueEvidence,
+                                             PurchaseNotifications notifications, PlatformTransactionManager transactionManager) {
         this.transfers = transfers;
         this.purchaseIssueAccess = purchaseIssueAccess;
         this.payments = payments;
         this.issueEvidence = issueEvidence;
+        this.notifications = notifications;
+        this.transaction = new TransactionTemplate(transactionManager);
     }
 
     @GetMapping("/access")
@@ -78,6 +85,12 @@ public class PurchaseIssueModerationController {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
         boolean approvingRefund = newStatus == IssueStatus.REFUND_APPROVED;
+        transaction.executeWithoutResult(status -> storeStatus(requestId, update, decisionReason, approvingRefund));
+        return approvingRefund ? retryRefund(requestId) : ResponseEntity.noContent().build();
+    }
+
+    private void storeStatus(long requestId, StatusUpdate update, String decisionReason, boolean approvingRefund) {
+        IssueStatus newStatus = update.status();
         if (transfers.updateIssueStatus(requestId, update.previousStatus().name(), newStatus.name(), decisionReason) == 0) {
             var current = transfers.findIssueModeration(requestId);
             if (current == null) {
@@ -88,8 +101,15 @@ public class PurchaseIssueModerationController {
             if (!sameOutcome || !Objects.equals(decisionReason, current.decisionReason())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT);
             }
+            return;
         }
-        return approvingRefund ? retryRefund(requestId) : ResponseEntity.noContent().build();
+        if (newStatus == IssueStatus.REJECTED) {
+            var target = transfers.findIssueParticipants(requestId);
+            notifications.store(target.buyerId(), target.productId(), requestId,
+                    PurchaseNotifications.Kind.PURCHASE_ISSUE_REJECTED);
+            notifications.store(target.sellerId(), target.productId(), requestId,
+                    PurchaseNotifications.Kind.PURCHASE_SALE_ISSUE_REJECTED);
+        }
     }
 
     @PostMapping("/{requestId}/refund")

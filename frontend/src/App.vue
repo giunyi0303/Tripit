@@ -68,6 +68,7 @@ const purchaseNotifications = ref([]);
 const sellerPurchaseNotificationTypes = new Set([
   'PURCHASE_REQUESTED', 'PURCHASE_PAID', 'PURCHASE_TRANSFER_DUE', 'PURCHASE_CANCEL_REQUESTED',
   'PURCHASE_WITHDRAWN', 'PURCHASE_COMPLETED', 'PURCHASE_SALE_CANCELED',
+  'PURCHASE_SALE_ISSUE_REJECTED', 'PURCHASE_SALE_ISSUE_REFUNDED',
 ]);
 const tradeViewVersion = ref(0);
 let openPurchaseNotification;

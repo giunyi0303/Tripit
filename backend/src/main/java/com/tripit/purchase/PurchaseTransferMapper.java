@@ -32,6 +32,8 @@ public interface PurchaseTransferMapper {
 
     IssueModeration findIssueModeration(@Param("requestId") long requestId);
 
+    IssueParticipants findIssueParticipants(@Param("requestId") long requestId);
+
     RefundTarget lockIssueRefundTarget(@Param("requestId") long requestId);
 
     String lockIssueStatus(@Param("requestId") long requestId);
@@ -61,6 +63,8 @@ public interface PurchaseTransferMapper {
                                 String status, LocalDateTime createdAt, String decisionReason, String sellerResponse) {}
 
     record IssueModeration(String status, String decisionReason) {}
+
+    record IssueParticipants(long buyerId, long sellerId, long productId) {}
 
     record RefundTarget(long buyerId, long sellerId, String status) {}
 

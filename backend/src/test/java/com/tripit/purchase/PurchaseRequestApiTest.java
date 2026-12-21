@@ -1123,7 +1123,7 @@ class PurchaseRequestApiTest {
 
     @ParameterizedTest
     @CsvSource({"SUBMITTED, REFUND_APPROVED", "IN_REVIEW, REJECTED", "RESOLVED, REFUND_APPROVED"})
-    void 운영자가_결과와_사유를_저장하면_양쪽_거래_내역에_표시된다(String previousStatus, String result) throws Exception {
+    void 운영자_기각과_환불_완료는_양쪽에_결과를_표시하고_한_번만_알린다(String previousStatus, String result) throws Exception {
         운영_테스트용_신고를_접수한다();
         MockHttpSession operator = 운영자로_로그인한다();
         if ("IN_REVIEW".equals(previousStatus)) {
@@ -1168,18 +1168,22 @@ class PurchaseRequestApiTest {
                 .isEqualTo("issue-payment");
         if (refundApproved) {
             verify(toss).cancelForReportedPurchase("issue-payment", "issue-order");
-            assertThat(jdbc.queryForList("SELECT CONCAT(member_id, ':', type) FROM notifications", String.class))
-                    .containsExactlyInAnyOrder("1:PURCHASE_SALE_CANCELED", "2:PURCHASE_CANCELED");
-            mvc.perform(get("/api/me/purchase-notifications").with(user("buyer")))
-                    .andExpect(jsonPath("$[0].type").value("PURCHASE_CANCELED"));
-            mvc.perform(get("/api/me/purchase-notifications").with(user("seller")))
-                    .andExpect(jsonPath("$[0].type").value("PURCHASE_SALE_CANCELED"));
-            verify(socketHandler).sendPurchaseNotification("buyer", 10L);
-            verify(socketHandler).sendPurchaseNotification("seller", 10L);
         } else {
             verifyNoInteractions(toss);
-            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications", Integer.class)).isZero();
         }
+        String outcome = refundApproved ? "REFUNDED" : "REJECTED";
+        String buyerType = "PURCHASE_ISSUE_" + outcome;
+        String sellerType = "PURCHASE_SALE_ISSUE_" + outcome;
+        mvc.perform(신고_결정_요청(10, previousStatus, result, reason).session(operator))
+                .andExpect(status().isNoContent());
+        assertThat(jdbc.queryForList("SELECT CONCAT(member_id, ':', type) FROM notifications", String.class))
+                .containsExactlyInAnyOrder("1:" + sellerType, "2:" + buyerType);
+        mvc.perform(get("/api/me/purchase-notifications").with(user("buyer")))
+                .andExpect(jsonPath("$[0].type").value(buyerType));
+        mvc.perform(get("/api/me/purchase-notifications").with(user("seller")))
+                .andExpect(jsonPath("$[0].type").value(sellerType));
+        verify(socketHandler).sendPurchaseNotification("buyer", 10L);
+        verify(socketHandler).sendPurchaseNotification("seller", 10L);
     }
 
     @Test
@@ -1240,12 +1244,16 @@ class PurchaseRequestApiTest {
                 .andExpect(jsonPath("$[0].issueStatus").value("REFUND_APPROVED"));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications", Integer.class)).isZero();
 
+        verifyNoInteractions(socketHandler);
+
         var retry = post("/api/admin/purchase-issues/10/refund").session(operator).with(csrf());
         mvc.perform(retry).andExpect(status().isNoContent());
         mvc.perform(retry).andExpect(status().isNoContent());
         assertThat(jdbc.queryForObject("SELECT status FROM purchase_issue_reports WHERE request_id = 10", String.class))
                 .isEqualTo("REFUNDED");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications", Integer.class)).isEqualTo(2);
+        verify(socketHandler).sendPurchaseNotification("buyer", 10L);
+        verify(socketHandler).sendPurchaseNotification("seller", 10L);
         verify(toss, times(2)).cancelForReportedPurchase("issue-payment", "issue-order");
     }
 

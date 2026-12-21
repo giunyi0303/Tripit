@@ -95,6 +95,10 @@
         SELECT status, decision_reason FROM purchase_issue_reports WHERE request_id = #{requestId}
     </select>
 
+    <select id="findIssueParticipants" resultType="com.tripit.purchase.PurchaseTransferMapper$IssueParticipants">
+        SELECT buyer_id, seller_id, product_id FROM purchase_requests WHERE id = #{requestId}
+    </select>
+
     <select id="lockIssueRefundTarget" resultType="com.tripit.purchase.PurchaseTransferMapper$RefundTarget">
         SELECT buyer_id, seller_id, status FROM purchase_requests WHERE id = #{requestId} FOR UPDATE
     </select>
