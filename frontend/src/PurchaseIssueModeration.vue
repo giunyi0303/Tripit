@@ -5,6 +5,7 @@ import { sessionRequest } from './security.js';
 import { issueDecisionLabels, issueReasonLabels, issueStatusLabels } from './purchaseIssues.js';
 
 const props = defineProps({ signedInAs: String, checkingSession: Boolean });
+const emit = defineEmits(['purchase-notice']);
 const endpoint = '/api/admin/purchase-issues';
 const lifetime = new AbortController();
 const page = ref(0);
@@ -64,6 +65,7 @@ async function saveStatus(issue, retry = false) {
       body: retry ? undefined : JSON.stringify({ previousStatus: issue.status, status, decisionReason }),
       signal: lifetime.signal,
     });
+    if (lifetime.signal.aborted) return;
     if (response.status === 409) {
       await loadIssues(page.value);
       if (!error.value) notice.value = '다른 운영자가 상태를 변경했어요. 현재 상태를 확인해 주세요.';
@@ -84,11 +86,11 @@ async function saveStatus(issue, retry = false) {
     issue.selectedStatus = '';
     issue.reasonDraft = '';
     if (issue.status === 'REFUNDED') {
-      notice.value = '전액 취소가 확인되어 환불을 완료했어요.';
+      emit('purchase-notice', '전액 환불을 완료했어요.');
     } else if (response.status === 202) {
       notice.value = '토스 전액 취소가 아직 확인되지 않았어요. 환불을 다시 확인해 주세요.';
     } else {
-      notice.value = decisionReason ? '신고 처리 결과를 저장했어요.' : '검토 중으로 변경했어요.';
+      emit('purchase-notice', status === 'REJECTED' ? '신고를 기각했어요.' : '검토 중으로 변경했어요.');
     }
   } catch {
     if (lifetime.signal.aborted) return;

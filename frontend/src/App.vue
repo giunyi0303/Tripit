@@ -360,7 +360,7 @@ onUnmounted(() => {
   <CourseAlerts v-else-if="currentHash === '#/courses/alerts'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
   <LlmDashboard v-else-if="currentHash === '#/dev/llm'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
   <PurchaseIssueModeration v-else-if="currentHash === '#/admin/purchase-issues'" :key="signedInAs"
-                           :signed-in-as="signedInAs" :checking-session="checkingSession" />
+                           :signed-in-as="signedInAs" :checking-session="checkingSession" @purchase-notice="showToast" />
   <PreviewTab v-else-if="chatRoomId || ['#/courses', '#/courses/saved', '#/chat', '#/trades', '#/trades/sales'].includes(currentHash)"
               :key="`${signedInAs}:${currentHash}:${currentHash.startsWith('#/trades') ? tradeViewVersion : 0}`" :route="chatRoomId ? '#/chat' : currentHash" :room="currentRoom"
               :room-id="chatRoomId" :chat-event="chatEvent" :socket-version="socketVersion"

@@ -20,16 +20,12 @@ const statusFilters = [
 ];
 const hideableStatuses = new Set(['REJECTED', 'EXPIRED', 'WITHDRAWN', 'CANCELED', 'COMPLETED']);
 const openIssueStatuses = new Set(['SUBMITTED', 'IN_REVIEW', 'RESOLVED', 'REFUND_APPROVED']);
-const paymentNotice = ref('');
-const receiptNotice = ref('');
-const cancellationNotice = ref('');
 const cancellingRequestId = ref(null);
 const currentTime = ref(Date.now());
 let deadlineTimer;
 const confirmingReceiptId = ref(null);
 const loadingTicketId = ref(null);
 const ticketPreview = ref(null);
-const transferNotice = ref('');
 const transferRequestId = ref(null);
 const transferDetails = ref('');
 const transferError = ref('');
@@ -159,7 +155,6 @@ async function openTransfer(request) {
   if (submitting.value) return;
   closeTransfer();
   transferRequestId.value = request.id;
-  transferNotice.value = '';
   if (!props.sent) return;
 
   transferLoading.value = true;
@@ -208,7 +203,7 @@ async function registerTransfer(request) {
     }
     if (response.status !== 204) throw new Error('Transfer registration failed');
     actionError.value = '';
-    transferNotice.value = '양도 정보를 등록했어요. 구매자가 내 거래에서 확인할 수 있어요.';
+    emit('purchase-notice', '양도 정보를 등록했어요.');
     await loadRequests();
   } catch {
     if (!lifetime.signal.aborted) transferError.value = '양도 정보를 등록하지 못했어요. 다시 시도해 주세요.';
@@ -305,6 +300,7 @@ async function submitIssueReport(request) {
     }
     request.issueStatus = 'SUBMITTED';
     closeIssueReport();
+    emit('purchase-notice', '문제 신고를 접수했어요.');
   } catch {
     if (!lifetime.signal.aborted) issueError.value = '문제를 접수하지 못했어요. 다시 시도해 주세요.';
   } finally {
@@ -339,6 +335,7 @@ async function submitSellerResponse(request) {
 
     request.sellerResponseSubmitted = true;
     closeIssueReport();
+    emit('purchase-notice', '소명을 제출했어요.');
   } catch {
     if (!lifetime.signal.aborted) issueError.value = '소명을 제출하지 못했어요. 다시 시도해 주세요.';
   } finally {
@@ -360,7 +357,8 @@ async function changeRequestVisibility(request) {
   try {
     const response = await sessionPost(`/api/me/purchase-requests/${request.id}/${action}`, { signal: lifetime.signal });
     if (lifetime.signal.aborted) return;
-    if (response.status !== 204) throw new Error('Could not hide purchase request');
+    if (response.status !== 204) throw new Error('Could not change purchase request visibility');
+    emit('purchase-notice', restoring ? '거래를 기본 목록으로 돌렸어요.' : '거래를 목록에서 숨겼어요.');
     await loadRequests();
   } catch {
     if (!lifetime.signal.aborted) {
@@ -476,7 +474,6 @@ async function withdrawRequest(request) {
 
   submitting.value = true;
   actionError.value = '';
-  cancellationNotice.value = '';
   try {
     const response = await sessionPost("/api/me/purchase-requests/" + request.id + "/withdraw", {
       signal: lifetime.signal,
@@ -489,7 +486,7 @@ async function withdrawRequest(request) {
     if (response.status === 409) {
       actionError.value = '현재 이 요청을 철회할 수 없어요. 결제 또는 거래 상태를 확인해 주세요.';
     } else if (response.status === 204) {
-      cancellationNotice.value = '구매 요청을 철회했어요.';
+      emit('purchase-notice', '구매 요청을 철회했어요.');
     } else {
       throw new Error('Purchase request withdrawal failed');
     }
@@ -517,7 +514,6 @@ async function requestCancellation(request) {
   submitting.value = true;
   cancellingRequestId.value = request.id;
   actionError.value = '';
-  cancellationNotice.value = '';
   const endpoint = `/api/me/purchase-requests/${request.id}`;
   const options = { signal: lifetime.signal };
   try {
@@ -545,7 +541,7 @@ async function requestCancellation(request) {
     }
     if (response.status !== 204) throw new Error('Payment cancellation not confirmed');
 
-    cancellationNotice.value = '결제 취소가 완료됐어요.';
+    emit('purchase-notice', '결제 취소가 완료됐어요.');
     await loadRequests();
   } catch {
     if (!lifetime.signal.aborted) {
@@ -568,7 +564,6 @@ async function confirmReceipt(request) {
   submitting.value = true;
   confirmingReceiptId.value = request.id;
   actionError.value = '';
-  receiptNotice.value = '';
   try {
     const response = await sessionPost(`/api/me/purchase-requests/${request.id}/confirm-receipt`, {
       signal: lifetime.signal,
@@ -585,8 +580,7 @@ async function confirmReceipt(request) {
     }
     if (response.status !== 204) throw new Error('Receipt confirmation failed');
 
-    paymentNotice.value = '';
-    receiptNotice.value = '인수 확인이 완료됐어요.';
+    emit('purchase-notice', '인수 확인이 완료됐어요.');
     await loadRequests();
   } catch {
     if (!lifetime.signal.aborted) {
@@ -638,7 +632,7 @@ async function confirmReturnedPayment() {
     if (lifetime.signal.aborted) return;
     if (response.status !== 204) throw new Error('Payment confirmation failed');
 
-    paymentNotice.value = '결제가 완료됐어요. 아래 거래에서 티켓 또는 양도 상태를 확인해 주세요.';
+    emit('purchase-notice', '결제가 완료됐어요.');
     clearPaymentResult();
   } catch {
     if (!lifetime.signal.aborted) {
@@ -680,10 +674,6 @@ onUnmounted(() => {
         {{ filter.label }}
       </button>
     </div>
-    <p v-if="paymentNotice" role="status">{{ paymentNotice }}</p>
-    <p v-if="cancellationNotice" role="status">{{ cancellationNotice }}</p>
-    <p v-if="receiptNotice" role="status">{{ receiptNotice }}</p>
-    <p v-if="transferNotice" role="status">{{ transferNotice }}</p>
     <p v-if="actionError" class="signup-error" role="alert">{{ actionError }}</p>
     <p v-if="status === 'loading'" role="status">구매 요청을 불러오는 중이에요.</p>
     <p v-else-if="status === 'login'"><a href="#/login">로그인</a>하면 구매 요청을 볼 수 있어요.</p>
