@@ -200,14 +200,15 @@ public class PurchasePaymentService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         var target = transfers.lockIssueRefundTarget(requestId);
-        String issueStatus = transfers.lockIssueRefundStatus(requestId);
+        String issueStatus = transfers.lockIssueStatus(requestId);
         if (target == null || issueStatus == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         if ("REFUNDED".equals(issueStatus) && "CANCELED".equals(target.status())) {
             return true;
         }
-        if (!"REFUND_APPROVED".equals(issueStatus) || !"COMPLETED".equals(target.status())) {
+        boolean awaitingReceipt = "TRANSFERRED".equals(target.status());
+        if (!"REFUND_APPROVED".equals(issueStatus) || (!awaitingReceipt && !"COMPLETED".equals(target.status()))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
         PaymentOrder order = payments.lockApprovedOrder(requestId);
@@ -227,6 +228,9 @@ public class PurchasePaymentService {
 
         if (transfers.markIssueRefunded(requestId) != 1 || transfers.markDisputedPurchaseCanceled(requestId) != 1) {
             throw new IllegalStateException("Could not store the confirmed issue refund " + requestId);
+        }
+        if (awaitingReceipt) {
+            transfers.stopDisputedReservation(productId);
         }
         notifications.store(target.buyerId(), productId, requestId, PurchaseNotifications.Kind.PURCHASE_CANCELED);
         notifications.store(target.sellerId(), productId, requestId, PurchaseNotifications.Kind.PURCHASE_SALE_CANCELED);

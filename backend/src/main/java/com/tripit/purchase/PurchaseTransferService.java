@@ -34,6 +34,11 @@ public class PurchaseTransferService {
         if (!"TRANSFERRED".equals(status)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "양도가 끝난 거래만 인수 확인할 수 있습니다.");
         }
+        String issueStatus = transfers.lockIssueStatus(requestId);
+        if ("SUBMITTED".equals(issueStatus) || "IN_REVIEW".equals(issueStatus)
+                || "REFUND_APPROVED".equals(issueStatus)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "문제 신고가 처리 중이라 인수 확인할 수 없어요.");
+        }
         if (transfers.markCompleted(requestId, buyerId) != 1 || transfers.markProductSold(productId) != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "거래를 완료할 수 없는 상태입니다.");
         }
@@ -48,11 +53,23 @@ public class PurchaseTransferService {
         if (status == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "구매 요청을 찾을 수 없습니다.");
         }
-        if (!"COMPLETED".equals(status)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "완료된 거래만 문제를 신고할 수 있어요.");
+        if (!"TRANSFERRED".equals(status) && !"COMPLETED".equals(status)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "양도가 완료된 거래만 문제를 신고할 수 있어요.");
         }
-        if (!Boolean.TRUE.equals(transfers.lockIssueReportExists(requestId))) {
+        if (transfers.lockIssueStatus(requestId) == null) {
             transfers.insertIssueReport(requestId, reason.name(), description.strip());
+        }
+    }
+
+    @Transactional
+    public void respondToIssue(long requestId, String loginId, String description) {
+        long sellerId = requireActiveMember(loginId);
+        if (transfers.findTransferRecipient(requestId, sellerId) == null
+                || transfers.lockIssueStatus(requestId) == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "신고를 찾을 수 없어요.");
+        }
+        if (transfers.saveSellerIssueResponse(requestId, description.strip()) != 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 소명을 제출했거나 신고 처리가 종료됐어요.");
         }
     }
 

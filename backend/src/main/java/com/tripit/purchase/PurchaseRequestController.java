@@ -127,6 +127,15 @@ public class PurchaseRequestController {
         transferService.reportIssue(requestId, principal.getName(), request.reason(), request.description());
     }
 
+    @PostMapping("/api/me/purchase-requests/{requestId}/issue-report/seller-response")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void submitSellerIssueResponse(@PathVariable("requestId") long requestId, Principal principal,
+                                          @Valid @RequestBody SellerIssueResponse request) {
+        transferService.respondToIssue(requestId, principal.getName(), request.description());
+    }
+
+    public record SellerIssueResponse(@NotBlank @Size(max = 1000) String description) {}
+
     public record IssueReport(@NotNull PurchaseTransferService.IssueReason reason,
                               @NotBlank @Size(max = 1000) String description) {}
 

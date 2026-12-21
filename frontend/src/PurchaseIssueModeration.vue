@@ -122,7 +122,8 @@ onUnmounted(() => lifetime.abort());
           <dt>신고 접수 시간</dt>
           <dd><time :datetime="issue.createdAt + 'Z'">{{ dateTime.format(new Date(issue.createdAt + 'Z')) }}</time></dd>
           <dt>신고 사유</dt><dd>{{ issueReasonLabels[issue.reason] ?? issue.reason }}</dd>
-          <dt>신고 내용</dt><dd class="issue-description">{{ issue.description }}</dd>
+          <dt>구매자 신고 내용</dt><dd class="issue-description">{{ issue.description }}</dd>
+          <dt>판매자 소명</dt><dd class="issue-description">{{ issue.sellerResponse || '아직 제출되지 않았어요.' }}</dd>
           <dt>현재 상태</dt><dd>{{ issueStatusLabels[issue.status] ?? issue.status }}</dd>
           <template v-if="issue.decisionReason">
             <dt>처리 사유</dt><dd class="issue-description">{{ issue.decisionReason }}</dd>

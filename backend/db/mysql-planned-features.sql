@@ -171,6 +171,7 @@ CREATE TABLE IF NOT EXISTS purchase_issue_reports (
     status VARCHAR(20) NOT NULL DEFAULT 'SUBMITTED',
     created_at DATETIME(6) NOT NULL,
     decision_reason VARCHAR(500) NULL,
+    seller_response VARCHAR(1000) NULL,
     CONSTRAINT fk_purchase_issue_reports_request
         FOREIGN KEY (request_id) REFERENCES purchase_requests(id),
     CONSTRAINT chk_purchase_issue_reports_reason

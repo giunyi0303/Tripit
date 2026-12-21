@@ -69,18 +69,21 @@
         FOR UPDATE
     </select>
 
-    <select id="lockIssueReportExists" resultType="boolean">
-        SELECT TRUE FROM purchase_issue_reports WHERE request_id = #{requestId} FOR UPDATE
-    </select>
-
     <insert id="insertIssueReport">
         INSERT INTO purchase_issue_reports (request_id, reason, description, created_at)
         VALUES (#{requestId}, #{reason}, #{description}, UTC_TIMESTAMP(6))
     </insert>
 
+    <update id="saveSellerIssueResponse">
+        UPDATE purchase_issue_reports
+        SET seller_response = #{description}
+        WHERE request_id = #{requestId} AND status IN ('SUBMITTED', 'IN_REVIEW')
+          AND seller_response IS NULL
+    </update>
+
     <select id="findIssueReports" resultType="com.tripit.purchase.PurchaseTransferMapper$IssueReportForReview">
         SELECT issue.request_id, p.title AS product_title, issue.reason, issue.description,
-               issue.status, issue.created_at, issue.decision_reason
+               issue.status, issue.created_at, issue.decision_reason, issue.seller_response
         FROM purchase_issue_reports issue
         JOIN purchase_requests pr ON pr.id = issue.request_id
         JOIN products p ON p.id = pr.product_id
@@ -96,7 +99,7 @@
         SELECT buyer_id, seller_id, status FROM purchase_requests WHERE id = #{requestId} FOR UPDATE
     </select>
 
-    <select id="lockIssueRefundStatus" resultType="string">
+    <select id="lockIssueStatus" resultType="string">
         SELECT status FROM purchase_issue_reports WHERE request_id = #{requestId} FOR UPDATE
     </select>
 
@@ -110,7 +113,13 @@
         SET status = 'CANCELED',
             cancellation_requested_at = COALESCE(cancellation_requested_at, UTC_TIMESTAMP(6)),
             updated_at = UTC_TIMESTAMP(6)
-        WHERE id = #{requestId} AND status = 'COMPLETED'
+        WHERE id = #{requestId} AND status IN ('TRANSFERRED', 'COMPLETED')
+    </update>
+
+    <update id="stopDisputedReservation">
+        UPDATE products
+        SET status = 'STOPPED', version = version + 1
+        WHERE id = #{productId} AND status = 'RESERVED'
     </update>
 
     <update id="updateIssueStatus">

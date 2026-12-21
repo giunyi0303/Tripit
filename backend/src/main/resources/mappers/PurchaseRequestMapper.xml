@@ -61,6 +61,9 @@
                pr.price_snapshot,
                <include refid="displayStatus"/> AS status,
                issue.status AS issue_status,
+               issue.reason AS issue_reason,
+               issue.description AS issue_description,
+               (issue.seller_response IS NOT NULL) AS seller_response_submitted,
                issue.decision_reason AS issue_decision_reason,
                CASE WHEN pr.status = 'ACCEPTED' THEN <include refid="reservationDeadline"/>
                     ELSE pr.reservation_expires_at END AS payment_due_at_utc,

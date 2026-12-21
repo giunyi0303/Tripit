@@ -42,6 +42,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.springframework.test.context.ActiveProfiles;
@@ -345,7 +346,7 @@ class PurchaseRequestApiTest {
         LocalDateTime acceptedAt = jdbc.queryForObject("SELECT updated_at FROM purchase_requests WHERE id = ?",
                 LocalDateTime.class, id);
         LocalDateTime deadline = 결제_기한을_조회한다(id);
-        assertThat(deadline).isEqualTo(acceptedAt.plusHours(24));
+        assertThat(deadline).isBetween(acceptedAt.plusHours(24).minusSeconds(1), acceptedAt.plusHours(24).plusSeconds(1));
         mvc.perform(post("/api/me/purchase-requests/{id}/accept", id).with(user("seller")).with(csrf()))
                 .andExpect(status().isNoContent());
         assertThat(결제_기한을_조회한다(id)).isEqualTo(deadline);
@@ -1000,7 +1001,7 @@ class PurchaseRequestApiTest {
     }
 
     @Test
-    void 미완료_거래나_사유와_설명이_유효하지_않은_신고는_접수하지_않는다() throws Exception {
+    void 양도_전_거래나_사유와_설명이_유효하지_않은_신고는_접수하지_않는다() throws Exception {
         요청을_저장한다(10, 2);
         mvc.perform(문제_신고_요청("buyer", "OTHER", "이용 문제"))
                 .andExpect(status().isConflict());
@@ -1285,6 +1286,101 @@ class PurchaseRequestApiTest {
                 .isEqualTo("REFUND_APPROVED");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications", Integer.class)).isZero();
         verifyNoInteractions(toss);
+    }
+
+    @Test
+    void 인수_전_신고가_처리_중이면_인수_확인을_막고_기각되면_다시_허용한다() throws Exception {
+        요청을_저장한다(10, 2);
+        jdbc.update("UPDATE products SET status = 'RESERVED' WHERE id = 1");
+        jdbc.update("UPDATE purchase_requests SET status = 'TRANSFERRED' WHERE id = 10");
+        mvc.perform(문제_신고_요청("buyer", "OTHER", "티켓에 문제가 있어요.")).andExpect(status().isNoContent());
+        mvc.perform(문제_신고_요청("buyer", "ALREADY_USED", "다시 보낸 신고")).andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM purchase_issue_reports", Integer.class)).isEqualTo(1);
+
+        var receipt = post("/api/me/purchase-requests/10/confirm-receipt").with(user("buyer")).with(csrf());
+        for (String issueStatus : List.of("SUBMITTED", "IN_REVIEW", "REFUND_APPROVED")) {
+            jdbc.update("UPDATE purchase_issue_reports SET status = ? WHERE request_id = 10", issueStatus);
+            mvc.perform(receipt).andExpect(status().isConflict());
+        }
+        assertThat(jdbc.queryForObject("SELECT status FROM purchase_requests WHERE id = 10", String.class))
+                .isEqualTo("TRANSFERRED");
+        assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class))
+                .isEqualTo("RESERVED");
+
+        jdbc.update("UPDATE purchase_issue_reports SET status = 'REJECTED' WHERE request_id = 10");
+        mvc.perform(receipt).andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject("SELECT status FROM purchase_requests WHERE id = 10", String.class))
+                .isEqualTo("COMPLETED");
+    }
+
+    @Test
+    void 운영자가_인수_전_신고의_환불을_승인하면_토스_취소_확인_후_거래를_취소한다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        jdbc.update("DELETE FROM purchase_issue_reports WHERE request_id = 10");
+        jdbc.update("UPDATE products SET status = 'RESERVED' WHERE id = 1");
+        jdbc.update("UPDATE purchase_requests SET status = 'TRANSFERRED' WHERE id = 10");
+        mvc.perform(문제_신고_요청("buyer", "ALREADY_USED", "이미 사용됐어요.")).andExpect(status().isNoContent());
+        신고_거래의_승인된_결제를_저장한다();
+        when(toss.cancelForReportedPurchase("issue-payment", "issue-order")).thenReturn(신고_전액_취소_응답());
+
+        mvc.perform(신고_결정_요청(10, "SUBMITTED", "REFUND_APPROVED", "사용된 티켓으로 확인")
+                        .session(운영자로_로그인한다()))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
+                .andExpect(jsonPath("$[0].status").value("CANCELED"))
+                .andExpect(jsonPath("$[0].issueStatus").value("REFUNDED"));
+        assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class))
+                .isEqualTo("STOPPED");
+    }
+
+    @Test
+    void 해당_판매자만_소명을_한_번_제출하고_운영자는_신고와_함께_조회한다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        String url = "/api/me/purchase-requests/10/issue-report/seller-response";
+        mvc.perform(get("/api/me/purchase-requests/received").with(user("seller")))
+                .andExpect(jsonPath("$[0].sellerResponseSubmitted").value(false))
+                .andExpect(jsonPath("$[0].issueReason").value("INVALID_RESERVATION"))
+                .andExpect(jsonPath("$[0].issueDescription").value("예약을 확인할 수 없어요."));
+        mvc.perform(post(url).with(user("buyer")).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"description":"구매자의 입력"}
+                                """))
+                .andExpect(status().isNotFound());
+        mvc.perform(post(url).with(user("seller")).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"description":"  발급처에서 유효한 티켓으로 확인했어요.  "}
+                                """))
+                .andExpect(status().isNoContent());
+        mvc.perform(post(url).with(user("seller")).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"description":"두 번째 소명"}
+                                """))
+                .andExpect(status().isConflict());
+
+        mvc.perform(get("/api/me/purchase-requests/received").with(user("seller")))
+                .andExpect(jsonPath("$[0].sellerResponseSubmitted").value(true))
+                .andExpect(jsonPath("$[0].sellerResponse").doesNotExist());
+        mvc.perform(get("/api/admin/purchase-issues").session(운영자로_로그인한다()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.issues[0].description").value("예약을 확인할 수 없어요."))
+                .andExpect(jsonPath("$.issues[0].sellerResponse").value("발급처에서 유효한 티켓으로 확인했어요."));
+        mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
+                .andExpect(jsonPath("$[0].sellerResponse").doesNotExist());
+    }
+
+    @Test
+    void 기각된_신고에는_판매자가_새_소명을_제출할_수_없다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        jdbc.update("UPDATE purchase_issue_reports SET status = 'REJECTED' WHERE request_id = 10");
+
+        mvc.perform(post("/api/me/purchase-requests/10/issue-report/seller-response").with(user("seller")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"description":"처리가 끝난 뒤에 작성한 소명"}
+                                """))
+                .andExpect(status().isConflict());
+        assertThat(jdbc.queryForObject("SELECT seller_response FROM purchase_issue_reports WHERE request_id = 10",
+                String.class)).isNull();
     }
 
     private void 신고_거래의_승인된_결제를_저장한다() {

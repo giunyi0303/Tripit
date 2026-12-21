@@ -198,13 +198,27 @@ function closeIssueReport() {
   issueError.value = '';
 }
 
+function canReportIssue(request) {
+  return props.sent && ['TRANSFERRED', 'COMPLETED'].includes(request.status) && !request.issueStatus;
+}
+
+function receiptBlockedByIssue(request) {
+  return ['SUBMITTED', 'IN_REVIEW', 'REFUND_APPROVED'].includes(request.issueStatus);
+}
+
+function canSubmitSellerResponse(request) {
+  return !props.sent && ['SUBMITTED', 'IN_REVIEW'].includes(request.issueStatus)
+    && !request.sellerResponseSubmitted;
+}
+
 function openIssueReport(request) {
+  if (!canReportIssue(request) && !canSubmitSellerResponse(request)) return;
   closeIssueReport();
   issueRequestId.value = request.id;
 }
 
 async function submitIssueReport(request) {
-  if (!props.sent || request.status !== 'COMPLETED' || request.issueStatus || submitting.value
+  if (!canReportIssue(request) || submitting.value
       || !issueReason.value || !issueDescription.value.trim()) return;
 
   submitting.value = true;
@@ -221,7 +235,7 @@ async function submitIssueReport(request) {
       return;
     }
     if (response.status !== 204) {
-      issueError.value = response.status === 409 ? '완료된 거래만 문제를 신고할 수 있어요.'
+      issueError.value = response.status === 409 ? '양도가 끝난 거래만 문제를 신고할 수 있어요.'
         : '문제를 접수하지 못했어요. 다시 시도해 주세요.';
       return;
     }
@@ -229,6 +243,40 @@ async function submitIssueReport(request) {
     closeIssueReport();
   } catch {
     if (!lifetime.signal.aborted) issueError.value = '문제를 접수하지 못했어요. 다시 시도해 주세요.';
+  } finally {
+    submitting.value = false;
+  }
+}
+
+async function submitSellerResponse(request) {
+  const description = issueDescription.value.trim();
+  if (!canSubmitSellerResponse(request) || submitting.value || !description) return;
+
+  submitting.value = true;
+  issueError.value = '';
+  actionError.value = '';
+  try {
+    const response = await sessionPost(`/api/me/purchase-requests/${request.id}/issue-report/seller-response`, {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ description }),
+      signal: lifetime.signal,
+    });
+    if (lifetime.signal.aborted) return;
+    if (response.status === 401) {
+      status.value = 'login';
+      return;
+    }
+    if (response.status === 409) {
+      actionError.value = '이미 소명을 제출했거나 신고 처리가 종료됐어요.';
+      await loadRequests();
+      return;
+    }
+    if (response.status !== 204) throw new Error('Seller response failed');
+
+    request.sellerResponseSubmitted = true;
+    closeIssueReport();
+  } catch {
+    if (!lifetime.signal.aborted) issueError.value = '소명을 제출하지 못했어요. 다시 시도해 주세요.';
   } finally {
     submitting.value = false;
   }
@@ -405,7 +453,8 @@ async function requestCancellation(request) {
 }
 
 async function confirmReceipt(request) {
-  if (!props.sent || request.status !== 'TRANSFERRED' || submitting.value || transferLoading.value
+  if (!props.sent || request.status !== 'TRANSFERRED' || receiptBlockedByIssue(request)
+      || submitting.value || transferLoading.value
       || loadingTicketId.value !== null) return;
   if (!window.confirm(`‘${request.productTitle}’의 티켓 또는 양도 정보를 받았나요? 인수 확인하면 거래가 완료돼요.`)) return;
 
@@ -558,6 +607,12 @@ onUnmounted(() => {
                 <span v-if="request.issueStatus" class="received-status issue-status" role="status">
                   {{ issueStatusLabels[request.issueStatus] ?? request.issueStatus }}
                 </span>
+                <p v-if="sent && request.status === 'TRANSFERRED' && receiptBlockedByIssue(request)" class="received-guidance">
+                  신고 처리 중에는 인수 확인을 할 수 없어요.
+                </p>
+                <p v-if="!sent && request.sellerResponseSubmitted" class="received-guidance" role="status">
+                  소명 제출 완료
+                </p>
                 <p v-if="request.issueDecisionReason" class="received-guidance issue-decision-reason">
                   <strong>처리 사유</strong> {{ request.issueDecisionReason }}
                 </p>
@@ -604,11 +659,11 @@ onUnmounted(() => {
                   양도 정보 보기
                 </button>
                 <button v-if="request.status === 'TRANSFERRED'" type="button"
-                        :disabled="submitting || transferLoading || loadingTicketId !== null"
+                        :disabled="submitting || transferLoading || loadingTicketId !== null || receiptBlockedByIssue(request)"
                         @click="confirmReceipt(request)">
                   {{ confirmingReceiptId === request.id ? '확인 중…' : '인수 확인' }}
                 </button>
-                <button v-if="request.status === 'COMPLETED' && !request.issueStatus"
+                <button v-if="canReportIssue(request)"
                         type="button" class="received-reject" :disabled="submitting"
                         @click="openIssueReport(request)">문제 신고</button>
               </div>
@@ -627,10 +682,21 @@ onUnmounted(() => {
                   양도 정보 등록
                 </button>
               </div>
+              <div v-if="canSubmitSellerResponse(request)" class="received-actions">
+                <button type="button" class="received-reject" :disabled="submitting"
+                        @click="openIssueReport(request)">소명 제출</button>
+              </div>
             </div>
             <form v-if="issueRequestId === request.id" class="transfer-panel transfer-form"
-                  aria-label="거래 문제 신고" @submit.prevent="submitIssueReport(request)">
-              <label class="issue-field">
+                  :aria-label="sent ? '거래 문제 신고' : '판매자 소명'"
+                  @submit.prevent="sent ? submitIssueReport(request) : submitSellerResponse(request)">
+              <dl v-if="!sent" class="issue-context">
+                <dt>구매자 신고 사유</dt>
+                <dd>{{ issueReasons[request.issueReason] || '사유 없음' }}</dd>
+                <dt>구매자 신고 내용</dt>
+                <dd>{{ request.issueDescription || '내용 없음' }}</dd>
+              </dl>
+              <label v-if="sent" class="issue-field">
                 신고 사유
                 <select v-model="issueReason" :disabled="submitting" required>
                   <option disabled value="">사유를 선택해 주세요</option>
@@ -638,14 +704,14 @@ onUnmounted(() => {
                 </select>
               </label>
               <label class="issue-field">
-                문제 설명
+                {{ sent ? '문제 설명' : '소명 내용' }}
                 <textarea v-model="issueDescription" rows="4" maxlength="1000" :disabled="submitting" required />
               </label>
               <p v-if="issueError" class="signup-error" role="alert">{{ issueError }}</p>
               <div class="received-actions">
                 <button type="button" class="received-reject" :disabled="submitting" @click="closeIssueReport">닫기</button>
-                <button type="submit" :disabled="submitting || !issueReason || !issueDescription.trim()">
-                  {{ submitting ? '접수 중…' : '신고 접수' }}
+                <button type="submit" :disabled="submitting || (sent && !issueReason) || !issueDescription.trim()">
+                  {{ submitting ? '제출 중…' : sent ? '신고 접수' : '소명 제출' }}
                 </button>
               </div>
             </form>
@@ -794,6 +860,10 @@ onUnmounted(() => {
 .ticket-image { display: block; max-width: 100%; height: auto; margin-inline: auto; }
 .transfer-form { display: grid; gap: 10px; }
 .transfer-form label { font-weight: 700; }
+.issue-context { margin: 0; padding: 12px; background: white; border-radius: 8px; }
+.issue-context dt { font-weight: 700; }
+.issue-context dd { margin: 4px 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.issue-context dd:last-child { margin-bottom: 0; }
 .issue-field { display: grid; gap: 6px; }
 .issue-status { background: #fff0ca; color: #6e4515; }
 .issue-decision-reason { white-space: pre-wrap; overflow-wrap: anywhere; }
