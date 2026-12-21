@@ -1521,6 +1521,29 @@ class PurchaseRequestApiTest {
     }
 
     @Test
+    void 숨긴_거래는_구매자와_판매자가_각자_기본_목록으로_돌릴_수_있다() throws Exception {
+        완료된_구매_거래를_저장한다();
+        String request = "/api/me/purchase-requests/10";
+        String sent = "/api/me/purchase-requests/sent";
+        String received = "/api/me/purchase-requests/received";
+        mvc.perform(post(request + "/hide").with(user("buyer")).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(post(request + "/hide").with(user("seller")).with(csrf())).andExpect(status().isNoContent());
+
+        var restoreBuyer = post(request + "/restore").with(user("buyer")).with(csrf());
+        mvc.perform(restoreBuyer).andExpect(status().isNoContent());
+        mvc.perform(restoreBuyer).andExpect(status().isNoContent());
+        mvc.perform(get(sent).with(user("buyer"))).andExpect(jsonPath("$[0].status").value("COMPLETED"));
+        mvc.perform(get(sent + "?hidden=true").with(user("buyer"))).andExpect(jsonPath("$").isEmpty());
+        mvc.perform(get(received).with(user("seller"))).andExpect(jsonPath("$").isEmpty());
+        mvc.perform(get(received + "?hidden=true").with(user("seller")))
+                .andExpect(jsonPath("$[0].status").value("COMPLETED"));
+
+        mvc.perform(post(request + "/restore").with(user("seller")).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(get(received).with(user("seller"))).andExpect(jsonPath("$[0].status").value("COMPLETED"));
+        mvc.perform(get(received + "?hidden=true").with(user("seller"))).andExpect(jsonPath("$").isEmpty());
+    }
+
+    @Test
     void 종료_거래를_숨겨도_상대방의_목록은_유지되고_진행_중인_신고는_다시_표시된다() throws Exception {
         요청을_저장한다(10, 2);
         var hide = post("/api/me/purchase-requests/10/hide").with(user("seller")).with(csrf());

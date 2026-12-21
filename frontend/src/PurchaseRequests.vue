@@ -331,17 +331,24 @@ function canHideRequest(request) {
     && !['SUBMITTED', 'IN_REVIEW', 'RESOLVED', 'REFUND_APPROVED'].includes(request.issueStatus);
 }
 
-async function hideRequest(request) {
-  if (submitting.value || !canHideRequest(request)) return;
+async function changeRequestVisibility(request) {
+  const restoring = showingHidden.value;
+  if (submitting.value || (!restoring && !canHideRequest(request))) return;
+
+  const action = restoring ? 'restore' : 'hide';
   submitting.value = true;
   actionError.value = '';
   try {
-    const response = await sessionPost(`/api/me/purchase-requests/${request.id}/hide`, { signal: lifetime.signal });
+    const response = await sessionPost(`/api/me/purchase-requests/${request.id}/${action}`, { signal: lifetime.signal });
     if (lifetime.signal.aborted) return;
     if (response.status !== 204) throw new Error('Could not hide purchase request');
     await loadRequests();
   } catch {
-    if (!lifetime.signal.aborted) actionError.value = '거래를 숨기지 못했어요. 현재 상태를 확인해 주세요.';
+    if (!lifetime.signal.aborted) {
+      actionError.value = restoring
+        ? '거래를 기본 목록으로 돌리지 못했어요. 다시 시도해 주세요.'
+        : '거래를 숨기지 못했어요. 현재 상태를 확인해 주세요.';
+    }
   } finally {
     submitting.value = false;
   }
@@ -759,9 +766,11 @@ onUnmounted(() => {
                   양도 정보 등록
                 </button>
               </div>
-              <div v-if="canHideRequest(request)" class="received-actions">
+              <div v-if="showingHidden || canHideRequest(request)" class="received-actions">
                 <button type="button" class="received-reject" :disabled="submitting"
-                        @click="hideRequest(request)">목록에서 숨기기</button>
+                        @click="changeRequestVisibility(request)">
+                  {{ showingHidden ? '기본 목록으로 돌리기' : '목록에서 숨기기' }}
+                </button>
               </div>
               <div v-if="canSubmitSellerResponse(request)" class="received-actions">
                 <button type="button" class="received-reject" :disabled="submitting"

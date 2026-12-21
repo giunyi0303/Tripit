@@ -38,6 +38,11 @@ public class PurchaseRequestService {
         }
     }
 
+    @Transactional
+    public void restoreRequest(long requestId, String loginId) {
+        purchaseRequestMapper.removeHiddenRequest(requestId, requireActiveMemberId(loginId));
+    }
+
     private long requireActiveMemberId(String loginId) {
         MemberLoginInfo member = memberMapper.findByLoginId(loginId);
         if (member == null || !"ACTIVE".equals(member.getStatus())) {

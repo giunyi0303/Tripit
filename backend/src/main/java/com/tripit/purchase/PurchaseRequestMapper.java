@@ -10,6 +10,8 @@ import org.apache.ibatis.annotations.Param;
 @Mapper
 public interface PurchaseRequestMapper {
 
+    void removeHiddenRequest(@Param("requestId") long requestId, @Param("memberId") long memberId);
+
     int hideFinishedRequest(@Param("requestId") long requestId, @Param("memberId") long memberId);
 
     List<SentPurchaseRequestResponse> findSentRequests(@Param("buyerId") long buyerId, @Param("hidden") boolean hidden);

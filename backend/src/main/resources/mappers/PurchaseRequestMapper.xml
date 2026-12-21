@@ -34,6 +34,11 @@
         ON DUPLICATE KEY UPDATE hidden_at = UTC_TIMESTAMP(6)
     </insert>
 
+    <delete id="removeHiddenRequest">
+        DELETE FROM hidden_purchase_requests
+        WHERE request_id = #{requestId} AND member_id = #{memberId}
+    </delete>
+
     <sql id="visibleToMember">
         <choose>
             <when test="hidden">

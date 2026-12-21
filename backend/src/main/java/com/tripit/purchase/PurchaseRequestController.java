@@ -56,6 +56,12 @@ public class PurchaseRequestController {
                 .body(ticket.contents());
     }
 
+    @PostMapping("/api/me/purchase-requests/{requestId}/restore")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void restoreRequest(@PathVariable("requestId") long requestId, Principal principal) {
+        purchaseRequestService.restoreRequest(requestId, principal.getName());
+    }
+
     @PostMapping("/api/me/purchase-requests/{requestId}/hide")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void hideRequest(@PathVariable("requestId") long requestId, Principal principal) {
