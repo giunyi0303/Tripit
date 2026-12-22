@@ -51,6 +51,15 @@ class MyProductPhotoApiTest {
     }
 
     @Test
+    void 내_정보에_회원_ID가_들어_있다() throws Exception {
+        long sellerId = jdbc.queryForObject("SELECT id FROM members WHERE login_id = 'photoseller'", Long.class);
+        mvc.perform(get("/api/me").with(user("photoseller")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.memberId").value(sellerId))
+                .andExpect(jsonPath("$.loginId").value("photoseller"));
+    }
+
+    @Test
     void 목록과_상세에_사진_유형_지역이_들어_있다() throws Exception {
         mvc.perform(get("/api/me/products").with(user("photoseller")))
                 .andExpect(status().isOk())

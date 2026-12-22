@@ -122,6 +122,12 @@
         usage_start_at = #{data.usageStartUtc},
         usage_end_at = #{data.usageEndUtc},
         sale_ends_at = #{data.saleEndsUtc},
+        <if test="data.region != null">
+            region = #{data.region}, region_name = #{data.regionName},
+            latitude = #{data.latitude,jdbcType=DECIMAL}, longitude = #{data.longitude,jdbcType=DECIMAL},
+            <!-- 예전 장소 근처에서 가져온 관광공사 사진은 지워 새 장소 근처 사진으로 다시 채우게 한다 -->
+            thumbnail_url = CASE WHEN thumbnail_url LIKE 'https://tong.visitkorea.or.kr/%' THEN NULL ELSE thumbnail_url END,
+        </if>
         version = version + 1
         WHERE id = #{productId}
         AND seller_id = #{sellerId}

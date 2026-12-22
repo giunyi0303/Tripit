@@ -16,4 +16,8 @@ public class ProductUpdateRequest {
     private OffsetDateTime usageStartAt; // 이용 시작 시각
     private OffsetDateTime usageEndAt;   // 이용 종료 시각
     private OffsetDateTime saleEndsAt;   // 판매 마감 시각
+    // 이용 장소를 바꿀 때만 셋 다 보낸다. 셋 다 없으면 기존 장소를 그대로 둔다
+    private String region;               // 지역 코드
+    private Double latitude;             // 위도
+    private Double longitude;            // 경도
 }

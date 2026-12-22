@@ -434,12 +434,13 @@ async function loadRequests() {
   }
 }
 
-async function submitRequestAction(request, action) {
+// retrying: 실패 알림의 '다시 시도'로 다시 부를 때는 확인 창을 띄우지 않는다
+async function submitRequestAction(request, action, retrying = false) {
   const paying = action === 'payment';
   if (submitting.value || props.sent !== paying) return;
   if (request.status !== (paying ? 'ACCEPTED' : 'REQUESTED')) return;
 
-  if (!paying) {
+  if (!paying && !retrying) {
     const accepting = action === 'accept';
     const confirmed = await askConfirm({
       title: accepting ? '이 요청을 수락할까요?' : '이 요청을 거절할까요?',
@@ -487,9 +488,8 @@ async function submitRequestAction(request, action) {
     await loadRequests();
   } catch {
     if (!lifetime.signal.aborted) {
-      actionError.value = paying
-        ? '결제를 처리하지 못했어요. 다시 시도해 주세요.'
-        : '요청을 처리하지 못했어요. 다시 시도해 주세요.';
+      if (paying) actionError.value = '결제를 처리하지 못했어요. 다시 시도해 주세요.';
+      else failToast(action === 'accept' ? '수락하지 못했어요' : '거절하지 못했어요', () => submitRequestAction(request, action, true));
     }
   } finally {
     submitting.value = false;
@@ -500,9 +500,15 @@ function canWithdraw(request) {
   return props.sent && ['REQUESTED', 'ACCEPTED'].includes(request.status);
 }
 
-async function withdrawRequest(request) {
+// 서버 연결 실패처럼 다시 해 보면 될 수 있는 실패는 '다시 시도' 버튼이 있는 알림으로 보인다
+function failToast(title, retry) {
+  emit('purchase-notice', { message: `${title}
+잠시 후 다시 시도해 주세요`, kind: 'error', retry });
+}
+
+async function withdrawRequest(request, retrying = false) {
   if (submitting.value || !canWithdraw(request)) return;
-  const confirmed = await askConfirm({
+  const confirmed = retrying || await askConfirm({
     title: '요청을 철회할까요?',
     message: '철회하면 다시 구매 요청을 보내야 해요.',
     product: { title: request.productTitle, price: request.priceSnapshot, thumbnailUrl: request.productThumbnailUrl },
@@ -532,7 +538,7 @@ async function withdrawRequest(request) {
     }
     await loadRequests();
   } catch {
-    if (!lifetime.signal.aborted) actionError.value = '구매 요청을 철회하지 못했어요. 다시 시도해 주세요.';
+    if (!lifetime.signal.aborted) failToast('철회하지 못했어요', () => withdrawRequest(request, true));
   } finally {
     submitting.value = false;
   }
@@ -783,10 +789,6 @@ onUnmounted(() => {
                   <i aria-hidden="true"><CourseIcon v-if="index < stepsDone(request)" name="check" :size="12" /></i>{{ name }}
                 </li>
               </ol>
-              <p v-else-if="sent" class="tr-meta tr-meta-end">
-                <span class="tr-pill" :data-status="request.status">{{ statusLabels[request.status] ?? request.status }}</span>
-                <span v-if="request.issueStatus" class="tr-pill tr-pill-issue" role="status">{{ issueStatusLabels[request.issueStatus] ?? request.issueStatus }}</span>
-              </p>
             </div>
             <div class="tr-stub">
               <div class="tr-price"><small>요청가</small><strong>{{ won.format(request.priceSnapshot) }}<span>원</span></strong></div>

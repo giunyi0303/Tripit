@@ -54,3 +54,5 @@
 .td-form textarea:focus, .td-form select:focus { outline: 2px solid #a8431c; outline-offset: 1px; }
 .td-form .tr-actions { margin-top: 6px; }
 .td-form p { line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tp-toast-retry { flex: none; margin: 0; padding: 6px 8px; border: 0; border-radius: 8px; background: none; color: #a8431c; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.tp-toast-retry:hover { background: #fde8dd; }
