@@ -115,6 +115,7 @@ CREATE TABLE `course_alert_hits` (
   `notification_id` bigint NOT NULL,
   `check_ms` int NOT NULL,
   `created_at` datetime(6) NOT NULL,
+  `hidden_at` datetime(6) DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_course_alert_hits` (`alert_id`,`product_id`),
   KEY `idx_course_alert_hits_notification` (`notification_id`),

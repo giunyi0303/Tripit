@@ -134,7 +134,7 @@ async function submit() {
   <section class="mp-card" aria-labelledby="withdrawal-heading">
     <h2 id="withdrawal-heading">회원탈퇴</h2>
     <form v-if="loginProvider === 'KAKAO'" class="mp-leave-form" @submit.prevent="withdrawKakao">
-      <p class="mp-lead">탈퇴하면 카카오 연결이 해제되고 이 계정으로 다시 로그인할 수 없어요.</p>
+      <p class="mp-lead">탈퇴하면 카카오 연결이 해제돼요. 다시 가입할 수 있지만 이전 매물과 거래 등급은 복원되지 않아요.</p>
       <p v-if="!verified">탈퇴할 카카오 계정으로 본인 확인을 먼저 진행해 주세요.</p>
       <p v-else role="status">본인 확인이 완료됐어요. 5분 안에 탈퇴를 완료해 주세요.</p>
       <div v-if="kakaoCount > 0" class="mp-impact">

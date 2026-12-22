@@ -21,6 +21,8 @@ public interface MemberMapper {
     MemberLoginInfo findByKakaoId(@Param("kakaoId") String kakaoId);
     int insertKakaoMember(@Param("loginId") String loginId, @Param("nickname") String nickname);
     int insertKakaoAccount(@Param("kakaoId") String kakaoId, @Param("memberId") long memberId);
+    int reassignWithdrawnKakaoAccount(@Param("kakaoId") String kakaoId,
+            @Param("previousMemberId") long previousMemberId, @Param("newMemberId") long newMemberId);
 
     boolean isActiveAdmin(@Param("loginId") String loginId);
 

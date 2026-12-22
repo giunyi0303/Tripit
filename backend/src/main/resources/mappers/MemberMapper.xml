@@ -16,6 +16,14 @@
         INSERT INTO member_oauth_accounts (provider, provider_user_id, member_id, created_at)
         VALUES ('KAKAO', #{kakaoId}, #{memberId}, UTC_TIMESTAMP(6))
     </insert>
+    <update id="reassignWithdrawnKakaoAccount">
+        UPDATE member_oauth_accounts
+        SET member_id = #{newMemberId}, nickname_configured = FALSE, created_at = UTC_TIMESTAMP(6)
+        WHERE provider = 'KAKAO' AND provider_user_id = #{kakaoId} AND member_id = #{previousMemberId}
+          AND EXISTS (SELECT 1 FROM members previous_member
+                      WHERE previous_member.id = #{previousMemberId}
+                        AND previous_member.status = 'WITHDRAWN' AND previous_member.trading_restricted = FALSE)
+    </update>
     <insert id="insertMember">
         INSERT INTO members (
         login_id, password_hash, email, nickname, created_at

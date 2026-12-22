@@ -24,15 +24,23 @@ public class KakaoMemberService {
         try {
             member = transactions.execute(status -> {
                 MemberLoginInfo existing = members.findByKakaoId(kakaoId);
-                if (existing != null) return existing;
+                if (existing != null && (!"WITHDRAWN".equals(existing.getStatus()) || existing.isTradingRestricted())) {
+                    return existing;
+                }
                 String loginId = "kakao_" + UUID.randomUUID().toString().replace("-", "");
                 members.insertKakaoMember(loginId, normalizeNickname(nickname));
                 MemberLoginInfo created = members.findByLoginId(loginId);
-                members.insertKakaoAccount(kakaoId, created.getId());
+                if (existing == null) {
+                    members.insertKakaoAccount(kakaoId, created.getId());
+                } else if (members.reassignWithdrawnKakaoAccount(kakaoId, existing.getId(), created.getId()) != 1) {
+                    // Another signup or moderation change won. Roll back this new member,
+                    // then load the winning mapping outside this transaction.
+                    throw new DuplicateKeyException("Kakao account changed during signup");
+                }
                 return created;
             });
         } catch (DuplicateKeyException exception) {
-            // A concurrent first login may have linked the same Kakao account.
+            // A concurrent first login or rejoin may have linked the same Kakao account.
             // The losing transaction rolls back its new member before this fresh lookup.
             member = members.findByKakaoId(kakaoId);
             if (member == null) throw exception;

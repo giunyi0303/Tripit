@@ -54,6 +54,7 @@ class KakaoLoginApiTest {
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired PasswordEncoder passwords;
+    @Autowired KakaoMemberService kakaoMembers;
 
     static HttpServer startProvider() {
         try {
@@ -165,14 +166,84 @@ class KakaoLoginApiTest {
     }
 
     @Test
-    void withdrawnAccountCannotLoginOrBeRecreated() throws Exception {
+    void withdrawalAndRejoinCreateFreshMemberAndKeepOldListingsAndScoreSeparate() throws Exception {
+        MockHttpSession original = kakaoSession();
+        long previous = jdbc.queryForObject("SELECT member_id FROM member_oauth_accounts", Long.class);
+        mvc.perform(patch("/api/me").session(original).with(csrf())
+                        .contentType("application/json").content("{\"nickname\":\"이전 닉네임\"}"))
+                .andExpect(status().isOk());
+        jdbc.update("INSERT INTO members(login_id,password_hash,email,nickname,created_at) VALUES('local-kakao-test',?,'rejoin-buyer@tripit.example','Buyer',CURRENT_TIMESTAMP)",passwords.encode("password123"));
+        long buyer = jdbc.queryForObject("SELECT id FROM members WHERE login_id='local-kakao-test'",Long.class);
+        for (long product : new long[]{998881,998882}) {
+            jdbc.update("INSERT INTO products(id,title,type,price,usage_start_at,usage_end_at,capacity,status,sale_ends_at,created_at,seller_id) VALUES(?,'Rejoin fixture','STAY',100,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,1,?,DATEADD('DAY',2,CURRENT_TIMESTAMP),CURRENT_TIMESTAMP,?)",
+                    product, product==998881 ? "ON_SALE" : "SOLD",previous);
+        }
+        try {
+            jdbc.update("INSERT INTO purchase_requests(product_id,buyer_id,seller_id,price_snapshot,status,created_at,updated_at) VALUES(998882,?,?,100,'COMPLETED',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",buyer,previous);
+            mvc.perform(get("/api/members/"+previous+"/profile")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.tradeScore").value(1));
+            original = reauthenticate(original);
+            mvc.perform(withdrawal(original,true)).andExpect(status().isNoContent());
+            MvcResult joined = callback();
+            MockHttpSession fresh = (MockHttpSession) joined.getRequest().getSession(false);
+            long current = jdbc.queryForObject("SELECT member_id FROM member_oauth_accounts",Long.class);
+            assertThat(current).isNotEqualTo(previous);
+            mvc.perform(get("/api/me").session(fresh)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.memberId").value(current))
+                    .andExpect(jsonPath("$.nicknameSetupRequired").value(true));
+            mvc.perform(get("/api/members/"+current+"/profile")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.tradeScore").value(0))
+                    .andExpect(jsonPath("$.clipCount").value(0))
+                    .andExpect(jsonPath("$.completedSales").value(0));
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM products WHERE seller_id=?",Integer.class,current)).isZero();
+            assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id=998881",String.class)).isEqualTo("STOPPED");
+            assertThat(jdbc.queryForObject("SELECT seller_id FROM purchase_requests WHERE product_id=998882",Long.class)).isEqualTo(previous);
+            assertThat(jdbc.queryForObject("SELECT status FROM members WHERE id=?",String.class,previous)).isEqualTo("WITHDRAWN");
+            assertThat(jdbc.queryForObject("SELECT nickname FROM members WHERE id=?",String.class,previous)).isEqualTo("이전 닉네임");
+            mvc.perform(patch("/api/me").session(fresh).with(csrf())
+                            .contentType("application/json").content("{\"nickname\":\"새 닉네임\"}"))
+                    .andExpect(jsonPath("$.nicknameSetupRequired").value(false));
+            MockHttpSession again = (MockHttpSession)callback().getRequest().getSession(false);
+            mvc.perform(get("/api/me").session(again))
+                    .andExpect(jsonPath("$.memberId").value(current))
+                    .andExpect(jsonPath("$.nickname").value("새 닉네임"));
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM member_oauth_accounts",Integer.class)).isEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM members WHERE login_id LIKE 'kakao_%'",Integer.class)).isEqualTo(2);
+        } finally {
+            jdbc.update("DELETE FROM purchase_requests WHERE product_id=998882");
+            jdbc.update("DELETE FROM products WHERE id IN (998881,998882)");
+        }
+    }
+
+    @Test
+    void concurrentRejoinCreatesOnlyOneNewMember() throws Exception {
         callback();
-        jdbc.update("UPDATE members SET status = 'WITHDRAWN' WHERE login_id LIKE 'kakao_%'");
-        MvcResult result = callback();
-        assertThat(result.getResponse().getRedirectedUrl()).isEqualTo("http://localhost:5173/#/login?kakao=failed");
-        mvc.perform(get("/api/me").session((MockHttpSession) result.getRequest().getSession(false)))
-                .andExpect(status().isUnauthorized());
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM member_oauth_accounts", Integer.class)).isEqualTo(1);
+        long previous=jdbc.queryForObject("SELECT member_id FROM member_oauth_accounts",Long.class);
+        jdbc.update("UPDATE members SET status='WITHDRAWN' WHERE id=?",previous);
+        var start=new java.util.concurrent.CountDownLatch(1);
+        var executor=java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Callable<String> attempt=() -> {
+                start.await();
+                return kakaoMembers.resolveLoginId("123456789","재가입 회원");
+            };
+            var first=executor.submit(attempt);
+            var second=executor.submit(attempt);
+            start.countDown();
+            assertThat(first.get(10,java.util.concurrent.TimeUnit.SECONDS))
+                    .isEqualTo(second.get(10,java.util.concurrent.TimeUnit.SECONDS));
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM members WHERE login_id LIKE 'kakao_%'",Integer.class)).isEqualTo(2);
+            assertThat(jdbc.queryForObject("SELECT member_id FROM member_oauth_accounts",Long.class)).isNotEqualTo(previous);
+        } finally { executor.shutdownNow(); }
+    }
+
+    @Test
+    void restrictedWithdrawnAccountCannotEvadeRestrictionByRejoining() throws Exception {
+        callback();
+        jdbc.update("UPDATE members SET status='WITHDRAWN',trading_restricted=TRUE WHERE login_id LIKE 'kakao_%'");
+        MvcResult result=callback();
+        assertThat(result.getResponse().getRedirectedUrl()).endsWith("/#/login?kakao=failed");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM members WHERE login_id LIKE 'kakao_%'",Integer.class)).isEqualTo(1);
     }
 
     @Test
@@ -285,7 +356,9 @@ class KakaoLoginApiTest {
         assertThat(session.isInvalid()).isTrue();
         assertThat(unlinkCalls.get()).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT status FROM members WHERE login_id LIKE 'kakao_%'", String.class)).isEqualTo("WITHDRAWN");
-        assertThat(callback().getResponse().getRedirectedUrl()).endsWith("/#/login?kakao=failed");
+        MvcResult rejoined = callback();
+        mvc.perform(get("/api/me").session((MockHttpSession) rejoined.getRequest().getSession(false)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.nicknameSetupRequired").value(true));
     }
     @Test
     void providerFailureRollsBackWithdrawalAndRequiresNewVerification() throws Exception {

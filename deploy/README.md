@@ -93,7 +93,7 @@ Railway **백엔드 서비스**의 `SPRING_PROFILES_ACTIVE` 값을 `prod,bootstr
 재시작해도 `CREATE TABLE IF NOT EXISTS`를 사용하므로 중복 생성되지 않는다.
 
 Online 확인 후 `SPRING_PROFILES_ACTIVE`를 `prod`로 되돌리고 다시 배포한다.
-현재 포함된 증분 SQL은 `mysql-kakao-nickname-setup.sql` 하나다. 다른 기존 스키마 차이는 자동으로 수정하지 않는다.
+현재 포함된 증분 SQL은 `mysql-kakao-nickname-setup.sql`과 `mysql-course-alert-hidden.sql`이다. 다른 기존 스키마 차이는 자동으로 수정하지 않는다.
 이 방식을 사용했다면 아래 SQL 파일을 별도로 실행할 필요가 없고, 외부 DB 공개 접속도 필요하지 않다.
 
 초기화 리소스는 `backend/src/main/resources/db/railway-schema.sql`이다.
