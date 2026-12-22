@@ -126,8 +126,8 @@ const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).forma
 // 이 결과를 얻은 조건(코스 알림을 만들 때 그대로 쓴다)과 코스 알림 상태: '' | 'saving' | 'saved' | 실패 안내 문구
 let lastRequest = null;
 const alertStatus = ref('');
-// 알림을 눌러 들어왔을 때 보여줄 안내
-const alertNotice = ref('');
+// 알림을 눌러 들어왔을 때 보여줄 안내. { chips: [...] } 또는 { error: true }
+const alertNotice = ref(null);
 // 결과를 하나씩 보는지('one'), 나란히 비교하는지('compare')와 지금 보는 코스 순번
 const view = ref('one');
 const current = ref(0);
@@ -156,7 +156,6 @@ const mapLegendDays = computed(() => currentCourse.value
     .filter(day => mapDay.value === null || day.dayNo === mapDay.value) : []);
 const relaxed = computed(() => (result.value?.relaxed ?? []).map(key => relaxedLabels[key] ?? key));
 const searchedChips = computed(() => conditionChips(searched.value, { picksDates: searchedPicksDates.value }));
-const searchedSummary = computed(() => searchedChips.value.map(chip => chip.text).join(', '));
 let controller = new AbortController();
 
 // 여행 조건 설정 창: 큰 그림 카드로 보여 줄 지역과 나머지 지역
@@ -409,7 +408,7 @@ async function recommend() {
   reasonStatus.value = 'idle';
   saveStatus.value = {};
   alertStatus.value = '';
-  alertNotice.value = '';
+  alertNotice.value = null;
   view.value = 'one';
   current.value = 0;
   replacingId.value = null;
@@ -606,14 +605,6 @@ async function saveCourse(rank) {
   if (!signal.aborted) saveStatus.value[rank] = next;
 }
 
-// 추천 이유를 받지 못했을 때 화면에서 만드는 문장. 서버의 기본 문장과 같은 모양이다.
-function fallbackReason(course) {
-  const percent = discountPercent(course.totalOriginPrice, course.totalPrice);
-  const titles = course.items.slice(0, 2).map(item => `「${item.title}」`).join(', ');
-  const place = `${regions[course.region] ?? course.region} ${tripLength(nightsOf(course))} 코스예요.`;
-  return `${percent ? `원가 대비 ${percent}% 저렴한 ` : ''}${place} ${titles}${course.items.length > 2 ? ' 등' : ''} 상품 ${course.items.length}개가 모두 ${won.format(course.totalPrice)}원이에요.`;
-}
-
 // 양도 매물과 주변 장소는 날짜별로 같은 순번(seq)을 나눠 쓴다.
 function schedule(course) {
   const entries = [
@@ -629,6 +620,24 @@ function schedule(course) {
 }
 
 // 코스의 매물을 모두 쓸 수 있는 최대 인원
+// 코스 요약 카드의 체크 목록: 담은 취향, 인원, 묶은 매물 수
+function heroPointsOf(course) {
+  const points = [];
+  const wanted = searched.value.preferences.filter(tag => tagsOf(course).includes(tag));
+  if (wanted.length) points.push(`${joinAnd(wanted)}${objJosa(wanted.at(-1))} ${wanted.length > 1 ? '함께 ' : ''}즐겨요`);
+  const capacity = capacityOf(course);
+  if (searched.value.people && capacity >= searched.value.people) points.push(`${searched.value.people}명이 모두 이용할 수 있어요`);
+  else if (Number.isFinite(capacity)) points.push(`${capacity}명까지 이용할 수 있어요`);
+  points.push(`양도 상품 ${course.items.length}개를 묶었어요`);
+  return points;
+}
+// 하루 이동 시간 합(분)과 "1시간 30분" 같은 표시
+const dayTravelOf = day => day.entries.reduce((sum, entry) => sum + (entry.travelMinutesFromPrev ?? 0), 0);
+function minutesText(minutes) {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return [hours && `${hours}시간`, rest && `${rest}분`].filter(Boolean).join(' ');
+}
 function capacityOf(course) {
   return Math.min(...course.items.map(item => item.capacity));
 }
@@ -717,6 +726,15 @@ function subtitleOf(course) {
   return `${regions[course.region] ?? course.region} ${tripLength(nightsOf(course))}`;
 }
 
+// 코스 고르기 카드의 한 줄 설명. 추천 목적이 있으면 그 목적을, 없으면 다른 코스보다 나은 점을 쓴다
+const purposeNotes = {
+  BEST: '취향과 가격을 고루 맞췄어요', VALUE: '가장 저렴해요', TASTE: '원하는 취향을 가장 많이 담았어요',
+  CLOSE: '이동 시간이 가장 짧아요', RELAXED: '일정이 가장 여유로워요', FULL: '일정이 가장 알차요', URGENT: '곧 마감되는 특가를 담았어요',
+};
+function tabNoteOf(course) {
+  return purposeNotes[course.purpose] ?? subtitleOf(course);
+}
+
 // 비교 카드에서 청록색으로 강조할 칸
 const compareBest = computed(() => {
   const courses = result.value?.courses ?? [];
@@ -791,9 +809,9 @@ async function openAlertFromHash() {
     parseFeedback.value = '';
     asked.value = [];
     await recommend();
-    alertNotice.value = `코스 알림 조건으로 다시 찾았어요 · ${alertSummary}`;
+    alertNotice.value = { chips: String(alertSummary ?? '').split(' · ').filter(Boolean) };
   } catch {
-    alertNotice.value = '코스 알림을 불러오지 못했어요. 코스 알림 목록에서 다시 열어 주세요.';
+    alertNotice.value = { error: true };
   }
 }
 
@@ -1062,7 +1080,7 @@ onUnmounted(() => {
       <ul class="cr-bar-chips" :aria-label="idle ? '고른 조건' : '찾은 조건'">
         <li v-for="chip in barChips" :key="chip.key"><CourseIcon :name="chip.icon" :size="17" />{{ chip.text }}</li>
       </ul>
-      <button type="button" class="cr-btn cr-btn-outline" :disabled="searching" @click="openEditor">{{ idle ? '조건 고르기' : '조건 바꾸기' }}</button>
+      <button type="button" class="cr-btn cr-btn-outline" :disabled="searching" @click="openEditor"><CourseIcon name="sliders" :size="16" />{{ idle ? '조건 고르기' : '조건 바꾸기' }}</button>
     </div>
     <div v-if="anchor" class="cr-anchor cr-anchor-small" role="note">
       <p><span>중심 매물</span><b>{{ anchor.title }}</b></p>
@@ -1160,10 +1178,8 @@ onUnmounted(() => {
         <!-- 코스 비교 -->
         <template v-else-if="view === 'compare'">
           <header class="cr-compare-title">
-            <div>
-              <h2 ref="resultHeading" tabindex="-1">코스 {{ result.courses.length }}개 비교</h2>
-              <p>{{ searchedSummary }}</p>
-            </div>
+            <!-- 제목과 조건 요약은 화면에서 숨기고 화면 읽기 프로그램에만 알린다 -->
+            <h2 ref="resultHeading" class="cr-visually-hidden" tabindex="-1">코스 {{ result.courses.length }}개 비교</h2>
             <button type="button" class="cr-btn cr-btn-outline" @click="view = 'one'">하나씩 보기</button>
           </header>
           <div class="cr-compare-scroll">
@@ -1217,7 +1233,8 @@ onUnmounted(() => {
         <!-- 코스 하나씩 보기 -->
         <template v-else>
           <header class="cr-results-head">
-            <h2 ref="resultHeading" tabindex="-1">{{ randomResult ? `무작위로 코스 ${result.courses.length}개를 골랐어요` : `조건에 맞는 코스 ${result.courses.length}개를 찾았어요` }}</h2>
+            <!-- 제목은 화면에서 숨기고 화면 읽기 프로그램에만 알린다 -->
+            <h2 ref="resultHeading" class="cr-visually-hidden" tabindex="-1">{{ randomResult ? `무작위로 코스 ${result.courses.length}개를 골랐어요` : `조건에 맞는 코스 ${result.courses.length}개를 찾았어요` }}</h2>
             <div class="cr-results-actions">
               <!-- 코스가 나와도, 새 매물로 추천 3개 안에 드는 코스가 생기면 알림을 받을 수 있다 -->
               <template v-if="canSave && !anchor && !randomResult && !relaxed.length">
@@ -1230,7 +1247,18 @@ onUnmounted(() => {
             </div>
           </header>
           <p v-if="!relaxed.length && alertFailed" class="cr-error" role="alert">{{ alertStatus }}</p>
-          <p v-if="alertNotice" class="cr-notice cr-notice-good" :title="alertNotice">{{ alertNotice }}</p>
+          <p v-if="alertNotice?.error" class="cr-error" role="alert">코스 알림을 불러오지 못했어요. <a href="#/courses/alerts">코스 알림 목록</a>에서 다시 열어 주세요.</p>
+          <section v-else-if="alertNotice" class="cr-alert-banner" aria-label="코스 알림으로 찾은 결과">
+            <span class="cr-alert-banner-icon"><CourseIcon name="bell" :size="20" /></span>
+            <div>
+              <strong>코스 알림 조건으로 찾은 코스예요</strong>
+              <ul v-if="alertNotice.chips.length" class="cr-alert-banner-chips">
+                <li v-for="chip in alertNotice.chips" :key="chip">{{ chip }}</li>
+              </ul>
+            </div>
+            <a class="cr-alert-banner-link" href="#/courses/alerts">코스 알림 보기<CourseIcon name="chevronRight" :size="15" /></a>
+            <button type="button" class="cr-alert-banner-x" aria-label="안내 닫기" @click="alertNotice = null"><CourseIcon name="close" :size="16" /></button>
+          </section>
           <p v-if="relaxed.length" class="cr-notice">조건에 딱 맞는 코스가 없어 {{ relaxed.join(', ') }}.
             <template v-if="canSave && !anchor">
               <span v-if="alertStatus === 'saved'"> 딱 맞는 코스가 생기면 알려 드릴게요. <a href="#/courses/alerts">코스 알림 보기</a></span>
@@ -1243,7 +1271,12 @@ onUnmounted(() => {
           <nav v-if="result.courses.length > 1" class="cr-tabs" aria-label="추천 코스 고르기">
             <button v-for="(course, index) in result.courses" :key="course.rank" type="button"
                     :aria-current="index === current ? 'true' : undefined" @click="showCourse(index)">
-              <span>{{ nameOf(course) }}</span><b>{{ won.format(course.totalPrice) }}원</b>
+              <span class="cr-tab-thumb">
+                <img v-if="photoOf(course)" :src="photoOf(course).thumbnailUrl" alt="" loading="lazy" @error="failedPhotos.add(photoOf(course).thumbnailUrl)">
+                <CourseArt v-else :scene="sceneOfCourse(course)" />
+              </span>
+              <span class="cr-tab-text"><strong>{{ nameOf(course) }}</strong><small>{{ tabNoteOf(course) }}</small></span>
+              <b>{{ won.format(course.totalPrice) }}원</b>
             </button>
           </nav>
 
@@ -1260,74 +1293,83 @@ onUnmounted(() => {
                   <span><CourseIcon name="calendar" :size="17" />{{ dateRange(currentCourse.startDate, currentCourse.endDate, true) }}</span>
                   <span><CourseIcon name="people" :size="17" />{{ searched.people ? `${searched.people}명` : `${capacityOf(currentCourse)}명까지` }}</span>
                 </p>
-                <p v-if="reasons[currentCourse.rank]" class="cr-reason">{{ reasons[currentCourse.rank] }}</p>
-                <p v-else-if="reasonStatus === 'loading'" class="cr-reason cr-reason-loading">추천 이유를 쓰고 있어요.</p>
-                <p v-else-if="reasonStatus === 'expired'" class="cr-reason">
+                <ul class="cr-hero-points">
+                  <li v-for="point in heroPointsOf(currentCourse)" :key="point"><CourseIcon name="check" :size="15" />{{ point }}</li>
+                </ul>
+                <p v-if="reasonStatus === 'expired'" class="cr-reason">
                   추천받은 지 오래돼서 이 코스의 매물이 바뀌었을 수 있어요.
                   <button type="button" class="cr-link" :disabled="searching" @click="recommend">다시 추천받기</button>
                 </p>
-                <p v-else-if="reasonStatus === 'error'" class="cr-reason">{{ fallbackReason(currentCourse) }}</p>
               </div>
               <div class="cr-ticket">
-                <template v-if="discountOf(currentCourse)">
-                  <span class="cr-ticket-label">원래 가격보다</span>
-                  <strong class="cr-ticket-save">{{ won.format(discountOf(currentCourse)) }}원 절약</strong>
-                  <p class="cr-ticket-price">
-                    <span><del>{{ won.format(currentCourse.totalOriginPrice) }}원</del> {{ discountPercent(currentCourse.totalOriginPrice, currentCourse.totalPrice) }}% 할인</span>
-                    <b>{{ won.format(currentCourse.totalPrice) }}원</b>
+                <div class="cr-ticket-amount">
+                  <span class="cr-ticket-label">{{ searched.people ? `${searched.people}명 총액` : '코스 총액' }}</span>
+                  <strong>{{ won.format(currentCourse.totalPrice) }}원</strong>
+                  <p v-if="discountOf(currentCourse)" class="cr-ticket-price">
+                    <del>{{ won.format(currentCourse.totalOriginPrice) }}원</del><b>{{ discountPercent(currentCourse.totalOriginPrice, currentCourse.totalPrice) }}% 할인</b>
                   </p>
-                </template>
-                <template v-else>
-                  <span class="cr-ticket-label">코스 총액</span>
-                  <strong class="cr-ticket-save">{{ won.format(currentCourse.totalPrice) }}원</strong>
-                </template>
+                  <p v-if="discountOf(currentCourse)" class="cr-ticket-save">{{ won.format(discountOf(currentCourse)) }}원 아껴요</p>
+                </div>
                 <template v-if="canSave">
-                  <a v-if="saveStatus[currentCourse.rank] === 'saved'" class="cr-btn cr-btn-accent cr-btn-block" href="#/courses/saved"><CourseIcon name="check" :size="17" />저장했어요 · 보러 가기</a>
-                  <button v-else type="button" class="cr-btn cr-btn-accent cr-btn-block" :aria-label="`${nameOf(currentCourse)} 코스 저장`"
+                  <a v-if="saveStatus[currentCourse.rank] === 'saved'" class="cr-btn cr-btn-primary cr-btn-block" href="#/courses/saved"><CourseIcon name="check" :size="17" />저장했어요 · 보러 가기</a>
+                  <button v-else type="button" class="cr-btn cr-btn-primary cr-btn-block" :aria-label="`${nameOf(currentCourse)} 코스 저장`"
                           :disabled="saveStatus[currentCourse.rank] === 'saving' || reasonStatus === 'loading' || replacingId !== null"
                           @click="saveCourse(currentCourse.rank)"><CourseIcon name="bookmark" :size="17" />{{ saveStatus[currentCourse.rank] === 'saving' ? '저장 중…' : '코스 저장' }}</button>
                   <p v-if="saveStatus[currentCourse.rank] && !['saving', 'saved'].includes(saveStatus[currentCourse.rank])" class="cr-ticket-error" role="alert">{{ saveStatus[currentCourse.rank] }}</p>
                 </template>
-                <a v-else class="cr-btn cr-btn-accent cr-btn-block" href="#/login"><CourseIcon name="bookmark" :size="17" />로그인하고 저장</a>
+                <a v-else class="cr-btn cr-btn-primary cr-btn-block" href="#/login"><CourseIcon name="bookmark" :size="17" />로그인하고 저장</a>
               </div>
             </section>
 
             <div class="cr-detail">
               <section class="cr-card cr-schedule-card" aria-label="일정">
-                <section v-for="(day, dayIndex) in schedule(currentCourse)" :key="day.dayNo" class="cr-day">
-                  <h4><b>{{ day.dayNo }}일차</b> {{ longDay(day.date) }}</h4>
+                <section v-for="(day, dayIndex) in schedule(currentCourse)" :key="day.dayNo" class="cr-day" :style="{ '--pin': dayColor(dayIndex) }">
+                  <header class="cr-day-head">
+                    <b class="cr-day-pill">{{ day.dayNo }}일차</b>
+                    <h4>{{ longDay(day.date) }}</h4>
+                    <p class="cr-day-meta">
+                      <span><CourseIcon name="ticket" :size="15" />양도 상품 {{ day.entries.filter(entry => !entry.filler).length }}개</span>
+                      <span v-if="dayTravelOf(day)"><CourseIcon name="car" :size="15" />이동 약 {{ minutesText(dayTravelOf(day)) }}</span>
+                    </p>
+                  </header>
                   <ol class="cr-stops">
                     <template v-for="(entry, index) in day.entries" :key="entry.key">
                       <li v-if="entry.travelMinutesFromPrev != null" class="cr-leg" aria-hidden="true">
-                        <i class="cr-leg-line" :style="{ '--pin': dayColor(dayIndex) }"></i>
-                        <span><CourseIcon name="car" :size="16" />{{ travelLabel(entry, index === 0) }}</span>
+                        <i class="cr-leg-line"></i>
+                        <span><CourseIcon name="car" :size="15" />{{ travelLabel(entry, index === 0) }}</span>
                       </li>
                       <li class="cr-stop" :class="{ 'cr-stop-place': entry.filler }">
                         <time :datetime="entry.at">{{ entry.at.slice(11, 16) }}</time>
-                        <b class="cr-stop-no" :class="{ 'cr-stop-no-place': entry.filler }" :style="{ '--pin': dayColor(dayIndex) }">{{ stopNo(schedule(currentCourse), dayIndex, index) }}</b>
-                        <div v-if="!entry.filler" class="cr-stop-thumb">
-                          <img v-if="hasPhoto(entry)" :src="entry.thumbnailUrl" alt="" loading="lazy" @error="failedPhotos.add(entry.thumbnailUrl)">
-                          <CourseArt v-else :scene="sceneOf(currentCourse.region, entry.tags)" />
+                        <b class="cr-stop-no" :class="{ 'cr-stop-no-place': entry.filler }">{{ stopNo(schedule(currentCourse), dayIndex, index) }}</b>
+                        <div v-if="entry.filler" class="cr-place">
+                          <span class="cr-place-icon"><CourseIcon :name="entry.contentType === 'RESTAURANT' ? 'cup' : 'tree'" :size="17" /></span>
+                          <div class="cr-stop-text">
+                            <span class="cr-stop-type">{{ entry.contentType === 'RESTAURANT' ? '주변 음식점' : '주변 관광지' }}</span>
+                            <b>{{ entry.title }}</b>
+                          </div>
                         </div>
-                        <div class="cr-stop-text">
-                          <span class="cr-stop-type">{{ entry.filler ? (entry.contentType === 'RESTAURANT' ? '주변 음식점' : '주변 관광지') : productTypes[entry.type] }}
-                            <small v-if="!entry.filler && entry.productId === anchor?.productId" class="cr-anchor-tag">중심 매물</small></span>
-                          <b v-if="entry.filler">{{ entry.title }}</b>
-                          <a v-else :href="`#/products/${entry.productId}`" target="_blank" rel="noopener" :aria-label="`${entry.title} 상세 보기 (새 창)`">{{ entry.title }}</a>
-                          <small v-if="!entry.filler && entry.tags?.length">{{ entry.tags.join(', ') }}</small>
-                        </div>
-                        <div v-if="!entry.filler" class="cr-stop-price">
-                          <b>{{ won.format(entry.price) }}원</b>
-                          <button v-if="entry.productId !== anchor?.productId" type="button" class="cr-link-accent" :aria-label="`${entry.title} 다른 매물로 바꾸기`"
-                                  :disabled="replacingId !== null || reasonStatus === 'loading' || saveStatus[currentCourse.rank] === 'saving'"
-                                  @click="replaceItem(currentCourse.rank, entry.productId)">{{ replacingId === entry.productId ? '찾는 중…' : '바꾸기' }}</button>
+                        <div v-else class="cr-stop-card">
+                          <div class="cr-stop-thumb">
+                            <img v-if="hasPhoto(entry)" :src="entry.thumbnailUrl" alt="" loading="lazy" @error="failedPhotos.add(entry.thumbnailUrl)">
+                            <CourseArt v-else :scene="sceneOf(currentCourse.region, entry.tags)" />
+                          </div>
+                          <div class="cr-stop-text">
+                            <span class="cr-stop-type">{{ productTypes[entry.type] }}<small v-if="entry.productId === anchor?.productId" class="cr-anchor-tag">중심 매물</small></span>
+                            <a :href="`#/products/${entry.productId}`" target="_blank" rel="noopener" :aria-label="`${entry.title} 상세 보기 (새 창)`">{{ entry.title }}</a>
+                            <ul v-if="entry.tags?.length" class="cr-stop-tags"><li v-for="tag in entry.tags" :key="tag">{{ tag }}</li></ul>
+                          </div>
+                          <div class="cr-stop-price">
+                            <b>{{ won.format(entry.price) }}원</b>
+                            <button v-if="entry.productId !== anchor?.productId" type="button" class="cr-swap-btn" :aria-label="`${entry.title} 다른 매물로 바꾸기`"
+                                    :disabled="replacingId !== null || reasonStatus === 'loading' || saveStatus[currentCourse.rank] === 'saving'"
+                                    @click="replaceItem(currentCourse.rank, entry.productId)"><CourseIcon name="swap" :size="14" />{{ replacingId === entry.productId ? '찾는 중…' : '바꾸기' }}</button>
+                          </div>
                         </div>
                       </li>
                     </template>
                   </ol>
                 </section>
                 <p v-if="replaceError[currentCourse.rank]" class="cr-error" role="alert">{{ replaceError[currentCourse.rank] }}</p>
-                <small v-if="[...currentCourse.items, ...currentCourse.fillers].some(entry => entry.travelMinutesEstimated)" class="cr-footnote">이동시간은 자동차 기준이고, '(추정)'은 직선거리로 어림한 시간이에요.</small>
               </section>
 
               <div class="cr-side">
@@ -1339,8 +1381,6 @@ onUnmounted(() => {
                   <CourseMap :days="schedule(currentCourse)" :focus-day="mapDay" />
                   <ul class="cr-map-legend" aria-label="지도 범례">
                     <li v-for="day in mapLegendDays" :key="day.dayNo"><i :style="{ background: day.color }"></i>{{ schedule(currentCourse).length > 1 ? `${day.dayNo}일차 ` : '' }}이동 경로</li>
-                    <li><span class="course-pin"></span>양도 매물</li>
-                    <li><span class="course-pin course-pin-place"></span>들러 볼 곳</li>
                   </ul>
                 </section>
                 <form class="cr-card cr-edit" @submit.prevent="editCourse">

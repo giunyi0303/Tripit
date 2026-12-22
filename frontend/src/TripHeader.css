@@ -19,6 +19,7 @@
   text-decoration: none;
 }
 
+.trip-brand { margin-left: -10px; }
 .trip-brand img { display: block; width: 132px; height: auto; }
 .trip-nav { display: flex; gap: clamp(16px, 3vw, 38px); align-self: stretch; }
 .trip-nav a {
@@ -31,7 +32,7 @@
 }
 .trip-nav a:hover { color: #ad471e; }
 .trip-nav a[aria-current="page"] { border-bottom-color: #ef702f; }
-.trip-controls { position: relative; margin-left: auto; display: flex; gap: 8px; }
+.trip-controls { position: relative; margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .trip-trigger {
   display: flex;
   position: relative;
@@ -42,18 +43,20 @@
   margin: 0;
   padding: 5px 10px;
   color: #182437;
-  background: #fff;
-  border: 1px solid #eee3da;
-  border-radius: 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
   font-size: 14px;
   font-weight: 700;
 }
-.trip-trigger[aria-expanded="true"], .trip-trigger:hover { background: #fff7f0; }
+.trip-trigger[aria-expanded="true"], .trip-trigger:hover { background: #f6f1ec; }
+.trip-bell { width: 40px; padding: 0; }
+.trip-profile { padding: 4px 10px 4px 4px; }
 .trip-avatar {
   display: grid;
-  flex: 0 0 28px;
-  width: 28px;
-  height: 28px;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
   place-items: center;
   border-radius: 50%;
   color: #9b3d19;
@@ -109,3 +112,43 @@
   .trip-nav { order: 3; width: 100%; min-height: 44px; overflow-x: auto; }
   .trip-brand img { width: 110px; }
 }
+.trip-auth { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 700; }
+.trip-auth a { display: grid; height: 42px; padding: 0 16px; place-items: center; border-radius: 12px; color: #182437; text-decoration: none; transition: background-color .15s, color .15s; }
+.trip-auth-login:hover { color: #ad471e; }
+.trip-auth-on { color: #ad471e !important; }
+.trip-auth .trip-auth-signup { background: #a8431c; color: white; }
+.trip-auth .trip-auth-signup:hover { background: #8c3514; }
+.trip-auth .trip-auth-soft { background: #fde3d6; color: #a8431c; }
+.trip-auth .trip-auth-soft:hover { background: #fbd3bf; }
+.trip-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.trip-panel-notices, .trip-panel-profile { padding: 0; border: 0; border-radius: 24px; box-shadow: 0 24px 60px rgba(31, 42, 55, .16), 0 2px 6px rgba(31, 42, 55, .05); }
+.trip-panel-notices { width: min(332px, calc(100vw - 32px)); overflow: hidden; }
+.trip-panel-profile { width: min(256px, calc(100vw - 32px)); overflow: hidden; }
+.trip-np-body { padding: 18px 16px 10px; }
+.trip-panel-notices h2 { margin: 0 0 10px; padding-left: 2px; font-size: 18px; font-weight: 900; letter-spacing: -.03em; }
+.trip-np-empty { display: grid; justify-items: center; gap: 6px; padding: 18px 0 30px; text-align: center; }
+.trip-np-empty span { display: grid; width: 64px; height: 64px; margin-bottom: 10px; place-items: center; border-radius: 50%; background: #fdeee5; color: #a8431c; }
+.trip-np-empty b { font-size: 15.5px; font-weight: 900; }
+.trip-np-empty p { margin: 0; color: #6a7685; font-size: 13px; line-height: 1.6; }
+.trip-panel .trip-panel-foot { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 50px; margin: 0; padding: 0; border: 0; border-top: 1.5px dashed #e6d5c8; border-radius: 0 0 24px 24px; background: white; color: #1f2a37; font: inherit; font-size: 14px; font-weight: 800; text-decoration: none; cursor: pointer; }
+.trip-panel-foot svg { color: #a8431c; }
+.trip-panel .trip-panel-foot:hover:not(:disabled) { background: #fffaf6; }
+.trip-panel-foot::before, .trip-panel-foot::after { content: ""; position: absolute; top: -12px; width: 22px; height: 22px; border-radius: 50%; background: #f1eeeb; }
+.trip-panel-foot::before { left: -11px; }
+.trip-panel-foot::after { right: -11px; }
+#trip-profile .trip-panel-foot, #trip-profile .trip-panel-foot svg { color: #6a7685; }
+#trip-profile .trip-panel-foot { height: 44px; gap: 6px; font-size: 13px; font-weight: 600; }
+#trip-profile .trip-panel-foot svg { width: 16px; height: 16px; }
+.trip-trigger.trip-bell[aria-expanded="true"] { background: #fde8dd; color: #a8431c; }
+.trip-trigger.trip-profile[aria-expanded="true"] { background: #fde8dd; }
+.trip-pf-art { height: 76px; }
+.trip-pf-art svg { display: block; width: 100%; height: 100%; }
+.trip-pf-id { display: grid; justify-items: center; gap: 2px; padding: 0 20px 14px; }
+.trip-pf-avatar { display: grid; width: 54px; height: 54px; margin-top: -27px; margin-bottom: 6px; place-items: center; border: 4px solid white; border-radius: 50%; background: #a8431c; color: white; font-size: 21px; font-weight: 900; }
+.trip-pf-id b { font-size: 15.5px; font-weight: 900; letter-spacing: -.02em; }
+.trip-pf-id small { margin: 0; color: #6a7685; font-size: 12.5px; }
+.trip-pf-menu { display: grid; gap: 2px; padding: 0 10px 12px; }
+.trip-pf-row { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-radius: 14px; color: #1f2a37; font-size: 14px; font-weight: 800; text-decoration: none; }
+.trip-pf-row > svg:last-child { margin-left: auto; color: #a39b92; }
+.trip-pf-row:hover { background: #faf6f1; text-decoration: none; }
+.trip-pf-icon { flex: none; display: grid; width: 32px; height: 32px; place-items: center; border-radius: 10px; background: #fde8dd; color: #a8431c; }

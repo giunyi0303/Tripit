@@ -20,8 +20,24 @@ function discountOf(course) {
 }
 
 const courses = ref([]);
-// 출발이 가까운 순서
-const sortedCourses = computed(() => [...courses.value].sort((a, b) => a.startDate.localeCompare(b.startDate) || b.id - a.id));
+// 보는 순서. 고른 순서는 이 브라우저에 기억해 둔다
+const sortOptions = [
+  { key: 'start', label: '출발 가까운 순', compare: (a, b) => a.startDate.localeCompare(b.startDate) },
+  { key: 'saved', label: '최근 저장한 순', compare: (a, b) => String(b.savedAt ?? '').localeCompare(String(a.savedAt ?? '')) },
+  { key: 'price', label: '가격 낮은 순', compare: (a, b) => a.totalPrice - b.totalPrice },
+  { key: 'discount', label: '할인 많은 순', compare: (a, b) => discountOf(b) - discountOf(a) },
+];
+const SORT_KEY = 'tripit.savedCourses.sort';
+const sortBy = ref(sortOptions.some(option => option.key === localStorage.getItem(SORT_KEY)) ? localStorage.getItem(SORT_KEY) : 'start');
+watch(sortBy, key => localStorage.setItem(SORT_KEY, key));
+const sortedCourses = computed(() => {
+  const { compare } = sortOptions.find(option => option.key === sortBy.value);
+  return [...courses.value].sort((a, b) => compare(a, b) || b.id - a.id);
+});
+// 처음에는 출발이 가까운 3개만 보이고, 나머지는 '더 보기'로 펼친다
+const SHOWN = 3;
+const showAll = ref(false);
+const visibleCourses = computed(() => (showAll.value ? sortedCourses.value : sortedCourses.value.slice(0, SHOWN)));
 const status = ref('loading');
 const openedId = ref(null);
 const detail = ref(null);
@@ -30,8 +46,11 @@ const confirmingId = ref(null);
 const deleting = ref(false);
 const deleteError = ref('');
 const failedPhotos = reactive(new Set());
-// 목록 카드에 보일 매물 이름 (코스 번호 → 이름 목록). 목록 응답에는 없어서 상세를 따로 불러 채운다
+// 목록 카드에 보일 매물 (코스 번호 → [{ title, type }]). 목록 응답에는 없어서 상세를 따로 불러 채운다
 const itemTitles = ref({});
+const itemsOf = list => [...list].sort((a, b) => (a.dayNo ?? 0) - (b.dayNo ?? 0) || (a.seq ?? 0) - (b.seq ?? 0)).map(item => ({ title: item.title, type: item.type }));
+const typeIcon = { STAY: 'bed', TICKET: 'ticket', EXPERIENCE: 'umbrella' };
+const savedOf = course => (course.originalTotal > course.totalPrice ? course.originalTotal - course.totalPrice : 0);
 let listRequest;
 let detailRequest;
 // 판매가 끝난 매물을 다른 매물로 바꾼 대체 코스
@@ -85,7 +104,7 @@ async function applyRepair(id) {
     resetRepair();
     courses.value = courses.value.map(course => course.id === id
       ? { ...course, totalPrice, changedItemCount: 0, endedItemCount: 0, itemCount: items.length } : course);
-    itemTitles.value = { ...itemTitles.value, [id]: items.map(item => item.title) };
+    itemTitles.value = { ...itemTitles.value, [id]: itemsOf(items) };
     repairStatus.value = 'applying';
     await loadDetail(id);
     repairStatus.value = 'applied';
@@ -119,7 +138,7 @@ async function loadTitles(list, signal) {
       const response = await fetch(`/api/courses/${course.id}`, { cache: 'no-store', signal });
       if (!response.ok) return;
       const data = await response.json();
-      if (!signal.aborted) itemTitles.value = { ...itemTitles.value, [course.id]: data.items.map(item => item.title) };
+      if (!signal.aborted) itemTitles.value = { ...itemTitles.value, [course.id]: itemsOf(data.items) };
     } catch {
       // 이름 없이 둔다
     }
@@ -229,38 +248,70 @@ onUnmounted(() => {
       <h2>저장한 코스를 불러오지 못했어요</h2>
       <button type="button" class="cr-btn cr-btn-primary" @click="loadCourses">다시 시도</button>
     </section>
-    <section v-else-if="!courses.length" class="cr-blank">
-      <h2>아직 저장한 코스가 없어요</h2>
-      <p>추천받은 코스에서 '코스 저장'을 누르면 여기에 모여요.</p>
-      <a class="cr-btn cr-btn-primary" href="#/courses">코스 추천받기</a>
-    </section>
+    <template v-else-if="!courses.length">
+      <header class="cr-page-title"><h1>저장한 코스</h1></header>
+      <section class="cr-saved-empty">
+        <div class="cr-saved-empty-art"><CourseArt scene="route" /></div>
+        <h2>아직 저장한 코스가 없어요</h2>
+        <p>마음에 드는 코스를 저장하면 여기에서 다시 볼 수 있어요.</p>
+        <a class="cr-btn cr-btn-primary" href="#/courses">코스 추천받기</a>
+      </section>
+    </template>
 
     <template v-else>
-      <header class="cr-page-title">
-        <h1>저장한 코스 {{ courses.length }}개</h1>
-        <p>출발이 가까운 순서예요.</p>
+      <header class="cr-page-title cr-saved-title">
+        <h1 class="cr-visually-hidden">저장한 코스 {{ courses.length }}개</h1>
+        <div v-if="courses.length > 1" class="cr-sort" role="radiogroup" aria-label="보는 순서">
+          <button v-for="option in sortOptions" :key="option.key" type="button" role="radio" :aria-checked="sortBy === option.key"
+                  @click="sortBy = option.key">{{ option.label }}</button>
+        </div>
       </header>
 
       <div class="cr-saved-list">
-        <article v-for="course in sortedCourses" :key="course.id" class="cr-saved" :class="{ 'cr-saved-open': openedId === course.id }">
+        <article v-for="course in visibleCourses" :key="course.id" class="cr-saved" :class="{ 'cr-saved-open': openedId === course.id }">
           <div class="cr-saved-row">
             <div class="cr-saved-art">
               <img v-if="hasPhoto(course.thumbnailUrl)" :src="course.thumbnailUrl" alt="" loading="lazy" @error="failedPhotos.add(course.thumbnailUrl)">
               <CourseArt v-else :scene="sceneOf(course.regionName)" />
+              <b class="cr-dday">{{ dDay(course.startDate) }}</b>
               <small v-if="hasPhoto(course.thumbnailUrl) && isTourPhoto(course.thumbnailUrl)" class="cr-photo-credit">{{ tourPhotoCredit }}</small>
             </div>
             <div class="cr-saved-body">
-              <p class="cr-saved-when"><b class="cr-dday">{{ dDay(course.startDate) }}</b>{{ dateRange(course.startDate, course.endDate, true) }}{{ course.people ? `, ${course.people}명` : '' }}</p>
+              <p class="cr-saved-when">
+                <span><CourseIcon name="calendar" :size="16" />{{ dateRange(course.startDate, course.endDate, true) }}</span>
+                <span v-if="course.people"><CourseIcon name="people" :size="16" />{{ course.people }}명</span>
+              </p>
               <h2>{{ course.title }}</h2>
-              <p class="cr-saved-items">{{ itemTitles[course.id]?.join(', ') ?? `매물 ${course.itemCount}개` }}</p>
+              <ul v-if="itemTitles[course.id]" class="cr-saved-items">
+                <li v-for="(item, index) in itemTitles[course.id]" :key="index">
+                  <span class="cr-saved-item-icon"><CourseIcon :name="typeIcon[item.type] ?? 'pin'" :size="16" /></span>{{ item.title }}
+                </li>
+              </ul>
+              <p v-else class="cr-saved-count">매물 {{ course.itemCount }}개</p>
               <p v-if="course.endedItemCount" class="cr-pill cr-pill-bad">매물 {{ course.endedItemCount }}개가 판매 종료됐어요</p>
               <p v-if="course.changedItemCount > course.endedItemCount" class="cr-pill cr-pill-warn">저장한 뒤 가격이나 내용이 바뀐 매물이 {{ course.changedItemCount - course.endedItemCount }}개 있어요</p>
             </div>
             <div class="cr-saved-price">
-              <del v-if="discountOf(course)">{{ won.format(course.originalTotal) }}원</del>
-              <strong>{{ won.format(course.totalPrice) }}원</strong>
-              <span v-if="discountOf(course)">{{ discountOf(course) }}% 할인</span>
-              <button type="button" class="cr-btn cr-btn-outline cr-btn-block" :aria-expanded="openedId === course.id"
+              <!-- 삭제는 오른쪽 위 휴지통. 확인 창은 겹쳐 띄워서 카드 높이가 그대로다 -->
+              <div class="cr-saved-tools">
+                <button type="button" class="cr-saved-delete" :class="{ 'cr-on': confirmingId === course.id }" :disabled="deleting"
+                        :aria-label="`${course.title} 삭제`" :aria-expanded="confirmingId === course.id" title="삭제"
+                        @click="confirmingId === course.id ? (confirmingId = null) : askDelete(course.id)"><CourseIcon name="trash" :size="18" /></button>
+                <div v-if="confirmingId === course.id" class="cr-confirm" role="group" :aria-label="`${course.title} 삭제 확인`">
+                  <span>이 코스를 삭제할까요?</span>
+                  <div>
+                    <button type="button" class="cr-confirm-no" :disabled="deleting" @click="confirmingId = null">취소</button>
+                    <button type="button" class="cr-confirm-yes" :disabled="deleting" @click="remove(course.id)">{{ deleting ? '삭제 중…' : '삭제' }}</button>
+                  </div>
+                  <p v-if="deleteError" class="cr-error-text" role="alert">{{ deleteError }}</p>
+                </div>
+              </div>
+              <div class="cr-saved-amount">
+                <del v-if="discountOf(course)">{{ won.format(course.originalTotal) }}원</del>
+                <strong>{{ won.format(course.totalPrice) }}원</strong>
+                <span v-if="discountOf(course)"><b>{{ discountOf(course) }}% 할인</b>{{ won.format(savedOf(course)) }}원 절약</span>
+              </div>
+              <button type="button" class="cr-btn cr-btn-navy cr-btn-block" :aria-expanded="openedId === course.id"
                       :aria-label="`${course.title} ${openedId === course.id ? '일정 닫기' : '일정 보기'}`" @click="toggle(course.id)">{{ openedId === course.id ? '일정 닫기' : '일정 보기' }}</button>
             </div>
           </div>
@@ -356,18 +407,11 @@ onUnmounted(() => {
                 </div>
               </div>
             </template>
-            <!-- 코스 삭제는 일정을 펼쳤을 때만 보인다 -->
-            <div class="cr-saved-manage">
-              <template v-if="confirmingId === course.id">
-                <span>이 코스를 삭제할까요?</span>
-                <button type="button" class="cr-link cr-link-danger" :disabled="deleting" @click="remove(course.id)">{{ deleting ? '삭제 중…' : '삭제하기' }}</button>
-                <button type="button" class="cr-link cr-link-quiet" :disabled="deleting" @click="confirmingId = null">취소</button>
-              </template>
-              <button v-else type="button" class="cr-link cr-link-quiet" :disabled="deleting" :aria-label="`${course.title} 삭제`" @click="askDelete(course.id)">코스 삭제</button>
-              <span v-if="confirmingId === course.id && deleteError" class="cr-error-text" role="alert">{{ deleteError }}</span>
-            </div>
           </div>
         </article>
+        <button v-if="courses.length > SHOWN" type="button" class="cr-saved-more" :aria-expanded="showAll" @click="showAll = !showAll">
+          {{ showAll ? '접기' : `저장한 코스 ${courses.length - SHOWN}개 더 보기` }}<CourseIcon name="chevron" :size="16" />
+        </button>
       </div>
     </template>
   </main>

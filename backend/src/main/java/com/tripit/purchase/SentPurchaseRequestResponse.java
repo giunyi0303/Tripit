@@ -15,6 +15,8 @@ public class SentPurchaseRequestResponse {
     private long productId;
     private String productTitle;
     private String productStatus;
+    private String productThumbnailUrl;
+    private String productType;
     private long sellerId;
     private String sellerNickname;
     private int priceSnapshot;

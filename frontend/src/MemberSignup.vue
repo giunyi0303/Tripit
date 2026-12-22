@@ -1,11 +1,23 @@
 <script setup>
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { sessionPost } from './security.js';
+import AuthShell from './AuthShell.vue';
+import CourseIcon from './CourseIcon.vue';
 
 const form = ref({ loginId: '', password: '', email: '', nickname: '' });
+const showPassword = ref(false);
 const saving = ref(false);
 const registered = ref(false);
 const feedback = ref('');
+const passwordLength = computed(() => Array.from(form.value.password).length);
+const ready = computed(() => {
+  const { loginId, email, nickname } = form.value;
+  return Boolean(loginId.trim() && email.trim() && nickname.trim()) && passwordLength.value >= 8 && passwordLength.value <= 18;
+});
+// 한글은 글자를 조합하는 동안에도 값을 바로 받아야 버튼이 제때 켜진다
+function setField(key, event) {
+  form.value[key] = event.target.value;
+}
 
 async function signup() {
   if (saving.value) return;
@@ -17,8 +29,7 @@ async function signup() {
     feedback.value = '아이디, 닉네임, 비밀번호를 입력해 주세요.';
     return;
   }
-  const passwordLength = Array.from(password).length;
-  if (passwordLength < 8 || passwordLength > 18) {
+  if (passwordLength.value < 8 || passwordLength.value > 18) {
     feedback.value = '비밀번호는 8자 이상 18자 이하로 입력해 주세요.';
     return;
   }
@@ -49,38 +60,47 @@ async function signup() {
 </script>
 
 <template>
-  <main class="container signup-page">
-    <section class="intro">
-      <h1>회원가입</h1>
-      <p>트립잇에서 사용할 계정을 만들어 주세요.</p>
-    </section>
-
-    <section v-if="registered" class="message" aria-labelledby="signup-complete">
-      <h2 id="signup-complete" role="status">회원가입이 완료됐어요.</h2>
-      <a href="#/login">로그인하기</a>
-    </section>
-
-    <form v-else class="sell-form" @submit.prevent="signup">
-      <fieldset :disabled="saving">
-        <legend>계정 정보</legend>
-        <div class="sell-fields">
-          <label class="sell-wide">아이디
-            <input v-model="form.loginId" name="loginId" required maxlength="50" autocomplete="username">
+  <AuthShell>
+    <template v-if="registered">
+      <div class="au-done" role="status">
+        <span class="au-done-icon"><CourseIcon name="check" :size="30" /></span>
+        <h1 class="au-title">회원가입이 완료됐어요</h1>
+        <p class="au-sub">{{ form.nickname.trim() }}님, 이제 로그인해서 트립잇을 시작해 보세요.</p>
+        <a class="au-submit" href="#/login">로그인하기</a>
+      </div>
+    </template>
+    <template v-else>
+      <h1 id="signup-heading" class="au-title">회원가입</h1>
+      <p class="au-sub">트립잇에서 사용할 계정을 만들어 주세요.</p>
+      <form class="au-fields" aria-labelledby="signup-heading" @submit.prevent="signup">
+        <fieldset :disabled="saving">
+          <label class="au-field">아이디
+            <span class="au-input"><input :value="form.loginId" name="loginId" required maxlength="50" autocomplete="username"
+                                          placeholder="아이디를 입력해 주세요" @input="setField('loginId', $event)"></span>
           </label>
-          <label class="sell-wide">비밀번호
-            <input v-model="form.password" name="password" type="password" required aria-describedby="signup-password-help" autocomplete="new-password">
-            <small id="signup-password-help">8자 이상 18자 이하로 입력해 주세요.</small>
+          <label class="au-field">비밀번호
+            <span class="au-input">
+              <input v-model="form.password" name="password" :type="showPassword ? 'text' : 'password'" required aria-describedby="signup-password-help"
+                     autocomplete="new-password" placeholder="비밀번호를 입력해 주세요">
+              <button type="button" class="au-eye" :aria-label="showPassword ? '비밀번호 숨기기' : '비밀번호 보기'" :aria-pressed="showPassword" @click="showPassword = !showPassword">
+                <CourseIcon :name="showPassword ? 'eyeOff' : 'eye'" :size="20" />
+              </button>
+            </span>
+            <small id="signup-password-help" class="au-help" :class="{ 'au-help-ok': passwordLength >= 8 && passwordLength <= 18 }">8자 이상 18자 이하로 입력해 주세요.</small>
           </label>
-          <label class="sell-wide">이메일
-            <input v-model="form.email" name="email" type="email" required maxlength="254" autocomplete="email">
+          <label class="au-field">이메일
+            <span class="au-input"><input :value="form.email" name="email" type="email" required maxlength="254" autocomplete="email"
+                                          placeholder="example@email.com" @input="setField('email', $event)"></span>
           </label>
-          <label class="sell-wide">닉네임
-            <input v-model="form.nickname" name="nickname" required maxlength="50" autocomplete="nickname">
+          <label class="au-field">닉네임
+            <span class="au-input"><input :value="form.nickname" name="nickname" required maxlength="50" autocomplete="nickname"
+                                          placeholder="다른 회원에게 보이는 이름이에요" @input="setField('nickname', $event)"></span>
           </label>
-        </div>
-      </fieldset>
-      <p v-if="feedback" class="signup-error" role="alert">{{ feedback }}</p>
-      <button type="submit" :disabled="saving">{{ saving ? '가입 중…' : '회원가입' }}</button>
-    </form>
-  </main>
+        </fieldset>
+        <p v-if="feedback" class="au-error" role="alert">{{ feedback }}</p>
+        <button class="au-submit" type="submit" :disabled="saving || !ready">{{ saving ? '가입 중…' : '회원가입' }}</button>
+      </form>
+      <p class="au-switch">이미 계정이 있나요? <a href="#/login">로그인</a></p>
+    </template>
+  </AuthShell>
 </template>

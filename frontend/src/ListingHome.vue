@@ -1,8 +1,17 @@
 <script setup>
 import {computed, onMounted, onUnmounted, ref, watch} from 'vue';
 import { discountPercent } from './productPrice.js';
-import { isTourPhoto, tourPhotoCredit } from './photoCredit.js';
+import { isTourPhoto } from './photoCredit.js';
+import CourseArt from './CourseArt.vue';
+import ShortcutArt from './ShortcutArt.vue';
+import CourseIcon from './CourseIcon.vue';
 import './Market.css';
+// 메인의 유형 바로가기 카드에 쓰는 그림과 설명
+const shortcutInfo = {
+  STAY: { scene: 'city', note: '호텔, 펜션, 스테이' },
+  EXPERIENCE: { scene: 'surf', note: '액티비티, 투어, 강습' },
+  TICKET: { scene: 'gallery', note: '입장권, 관람권' },
+};
 
 const typeLabels = {STAY: '숙박권', EXPERIENCE: '체험권', TICKET: '이용권'};
 const won = new Intl.NumberFormat('ko-KR');
@@ -154,15 +163,18 @@ onUnmounted(() => {
       </div>
     </section>
 
-    <small class="travel-hero-credit">{{ tourPhotoCredit }}</small>
-
     <div class="market-shortcuts">
       <button v-for="(label, type) in typeLabels" :key="type" type="button"
               :aria-pressed="typeFilter === type" @click="filterType(type)">
-        <span class="market-shortcut-icon" aria-hidden="true">{{ type === 'STAY' ? '▤' : type === 'EXPERIENCE' ? '◇' : '▱' }}</span>
-        {{ label }}
+        <span class="market-shortcut-art" aria-hidden="true"><ShortcutArt :kind="type" /></span>
+        <span class="market-shortcut-text"><b>{{ label }}</b><small>{{ shortcutInfo[type].note }}</small></span>
+        <CourseIcon name="chevronRight" :size="18" class="market-shortcut-go" />
       </button>
-      <a href="#/courses"><span class="market-shortcut-icon" aria-hidden="true">✧</span>AI 코스 추천</a>
+      <a href="#/courses" class="market-shortcut-ai">
+        <span class="market-shortcut-art" aria-hidden="true"><ShortcutArt kind="AI" /></span>
+        <span class="market-shortcut-text"><b>AI 코스 추천</b><small>조건만 고르면 완성</small></span>
+        <CourseIcon name="chevronRight" :size="18" class="market-shortcut-go" />
+      </a>
     </div>
 
     <section class="market-listing-section" aria-labelledby="latest-title">
@@ -207,23 +219,26 @@ onUnmounted(() => {
           </a>
         </li>
       </ul>
-      <p v-if="listings.some(listing => isTourPhoto(listing.thumbnailUrl))"><small>매물 {{ tourPhotoCredit }} (근처 장소 사진)</small></p>
       <nav v-if="status === 'ready' && totalPages > 1" class="listing-pagination" aria-label="매물 페이지">
         <button type="button" :disabled="page === 0" @click="changePage(page - 1)">이전</button>
         <span aria-live="polite">{{ page + 1 }} / {{ totalPages }} 페이지</span>
         <button type="button" :disabled="page + 1 >= totalPages" @click="changePage(page + 1)">다음</button>
       </nav>
     </section>
-    <section class="market-course-callout home-course-callout" aria-labelledby="home-course-title">
-      <div class="home-course-intro">
-        <h2 id="home-course-title">AI 맞춤 여행 코스 추천</h2>
-        <p>날짜, 인원, 예산에 맞는 여행 일정을 찾아보세요.</p>
-        <a class="market-button" href="#/courses">코스 추천 보기 →</a>
-      </div>
+    <section class="home-course-callout" aria-labelledby="home-course-title">
+      <header class="home-course-head">
+        <div>
+          <h2 id="home-course-title">AI 맞춤 여행 코스 추천</h2>
+          <p>날짜, 인원, 예산에 맞는 여행 일정을 찾아보세요.</p>
+        </div>
+        <a class="home-course-button" href="#/courses">코스 추천 보기</a>
+      </header>
       <ul class="home-course-previews">
-        <li v-for="course in coursePreviews" :key="course.image" class="home-course-card">
-          <img :src="course.image" alt="" loading="lazy">
-          <span>{{ course.courseLabel }}</span>
+        <li v-for="course in coursePreviews" :key="course.image">
+          <a class="home-course-card" href="#/courses">
+            <img :src="course.image" alt="" loading="lazy">
+            <span class="home-course-label">{{ course.courseLabel }}<i aria-hidden="true"><CourseIcon name="chevronRight" :size="16" /></i></span>
+          </a>
         </li>
       </ul>
     </section>
@@ -323,47 +338,23 @@ onUnmounted(() => {
 .travel-card-body h3, .travel-card-body p { margin: 0; }
 .listing-use { color: #526071; font-size: 13px; }
 .travel-card-body .market-price { margin-top: auto; padding-top: 5px; }
-.home-course-callout {
-  display: grid;
-  grid-template-columns: minmax(180px, .9fr) minmax(0, 3fr);
-  gap: 16px;
-  padding: clamp(14px, 2vw, 20px);
-  background: #fff2e7;
-}
-.home-course-intro h2 { font-size: clamp(18px, 2vw, 22px); }
-.home-course-intro p { margin: 7px 0 12px; color: #526071; font-size: 14px; }
-.home-course-intro .market-button { display: inline-block; }
-.home-course-previews {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.home-course-card {
-  position: relative;
-  isolation: isolate;
-  display: flex;
-  aspect-ratio: 16 / 8;
-  align-items: flex-end;
-  overflow: hidden;
-  border-radius: 12px;
-  padding: 12px;
-  background: #19283a;
-  color: white;
-  font-size: 14px;
-  font-weight: 700;
-}
-.home-course-card img, .home-course-card::after { position: absolute; inset: 0; width: 100%; height: 100%; }
-.home-course-card img { z-index: -2; object-fit: cover; }
-.home-course-card::after {
-  z-index: -1;
-  content: '';
-  background: linear-gradient(transparent 20%, #101b29dc);
-}
+.market-home { width: min(1240px, calc(100% - 96px)); }
+@media (max-width: 700px) { .market-home { width: calc(100% - 40px); } }
+.market-listing-section > h2 { margin: 0 0 14px; font-size: 24px; font-weight: 800; letter-spacing: -.03em; line-height: 1.3; }
+.home-course-callout { margin-top: 12px; padding-block: 20px 8px; border-top: 1px solid #eee6df; }
+.home-course-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 20px; margin-bottom: 18px; }
+.home-course-head h2 { margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -.03em; line-height: 1.3; }
+.home-course-head p { margin: 6px 0 0; color: #526071; font-size: 14px; }
+.home-course-button { display: inline-flex; align-items: center; height: 44px; padding: 0 22px; border-radius: 12px; background: #a8431c; color: white; font-size: 15px; font-weight: 400; text-decoration: none; box-shadow: 0 6px 16px rgba(168, 67, 28, .2); transition: background-color .15s; }
+.home-course-button:hover { background: #8c3514; }
+.home-course-previews { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.home-course-card { position: relative; display: flex; aspect-ratio: 4 / 3; align-items: flex-end; overflow: hidden; padding: 12px; border-radius: 20px; background: #f3ece5; color: #19283a; text-decoration: none; box-shadow: 0 2px 4px rgba(31, 42, 55, .04), 0 10px 24px rgba(31, 42, 55, .06); }
+.home-course-card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform .35s; }
+.home-course-card:hover img { transform: scale(1.04); }
+.home-course-label { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 10px 10px 10px 16px; border-radius: 14px; background: #ffffffeb; font-size: 15px; font-weight: 800; letter-spacing: -.02em; box-shadow: 0 4px 12px rgba(31, 42, 55, .08); }
+.home-course-label i { display: grid; flex: none; width: 30px; height: 30px; place-items: center; border-radius: 50%; background: #fde3d6; color: #a8431c; }
 @media (max-width: 900px) {
-  .home-course-callout { grid-template-columns: minmax(0, 1fr); }
+  .home-course-previews { gap: 12px; }
 }
 @media (max-width: 720px) {
   .market-listings { gap: 12px; }
@@ -372,8 +363,9 @@ onUnmounted(() => {
   }
 }
 @media (max-width: 480px) {
-  .home-course-previews { gap: 8px; }
-  .home-course-card { aspect-ratio: 1; padding: 7px; font-size: 12px; }
+  .home-course-previews { grid-template-columns: minmax(0, 1fr); }
+  .home-course-card { aspect-ratio: 16 / 9; }
+  .home-course-button { width: 100%; justify-content: center; }
 }
 @media (prefers-reduced-motion: reduce) {
   .travel-hero-images img { transition: none; }

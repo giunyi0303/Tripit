@@ -69,7 +69,9 @@
         )
     </insert>
     <select id="findBySellerId" resultType="com.tripit.product.MyProductSummaryResponse">
-        SELECT id, title, price,
+        SELECT id, title, type, price, original_price, capacity, thumbnail_url, region_name,
+        DATE_FORMAT(usage_start_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS usage_start_at,
+        DATE_FORMAT(usage_end_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS usage_end_at,
         CASE
         WHEN status = 'ON_SALE' AND sale_ends_at &lt;= UTC_TIMESTAMP(6)
         THEN 'EXPIRED'
@@ -97,7 +99,7 @@
     </update>
     <select id="findDetailByIdAndSellerId"
             resultType="com.tripit.product.MyProductDetailResponse">
-        SELECT id, title, type, price, original_price, capacity,
+        SELECT id, title, type, price, original_price, capacity, thumbnail_url, region_name,
         <include refid="deliveryMethod"/> AS delivery_method,
         DATE_FORMAT(usage_start_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS usage_start_at,
         DATE_FORMAT(usage_end_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS usage_end_at,

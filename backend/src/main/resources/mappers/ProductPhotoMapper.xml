@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tripit.external.place.ProductPhotoMapper">
+    <select id="findWithoutPhoto" resultType="com.tripit.external.place.ProductPhotoMapper$ProductPoint">
+        SELECT id, lat, lng FROM (
+            SELECT p.id,
+            COALESCE(p.latitude, (SELECT AVG(o.latitude) FROM products o WHERE o.region = p.region AND o.latitude IS NOT NULL)) AS lat,
+            COALESCE(p.longitude, (SELECT AVG(o.longitude) FROM products o WHERE o.region = p.region AND o.longitude IS NOT NULL)) AS lng
+            FROM products p
+            WHERE p.thumbnail_url IS NULL AND p.status = 'ON_SALE' AND p.id &gt; #{afterId}
+            AND (p.latitude IS NOT NULL OR p.region IS NOT NULL)
+        ) t
+        WHERE lat IS NOT NULL AND lng IS NOT NULL
+        ORDER BY id
+        LIMIT #{limit}
+    </select>
+
+    <update id="setThumbnail">
+        UPDATE products SET thumbnail_url = #{url} WHERE id = #{id} AND thumbnail_url IS NULL
+    </update>
+</mapper>

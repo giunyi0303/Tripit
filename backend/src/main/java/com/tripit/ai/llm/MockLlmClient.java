@@ -10,6 +10,7 @@ import com.tripit.condition.CourseConditions;
 import java.text.NumberFormat;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.random.RandomGenerator;
@@ -34,6 +35,8 @@ public class MockLlmClient implements LlmClient {
     private static final Pattern PREVIOUS = Pattern.compile("이전 조건\\s*=\\s*(\\{.*})");
 
     /** 이 필드가 프롬프트의 출력 형식에 있으면 희망사항까지 답한다 (parse_v3부터) */
+    private static final Pattern QUANTITY = Pattern.compile("\\d+(박|일|인|명|매|회|시간)?");
+    private static final Pattern TICKET_WORD = Pattern.compile(".*(입장권|이용권|체험권|숙박권|티켓)");
     private static final String WISH_FIELD = "\"avoid\"";
     /** 이 필드가 프롬프트의 출력 형식에 있으면 예산을 금액과 기준으로 나눠 답한다 (parse_v5) */
     private static final String BUDGET_AMOUNT_FIELD = "\"budgetAmount\"";
@@ -67,6 +70,7 @@ public class MockLlmClient implements LlmClient {
             case PARSE -> conditions(request);
             case EDIT -> edit(request);
             case REASON -> reason(request.userMessage());
+            case PLACE -> placeQuery(request.userMessage());
         };
         long latency = (System.nanoTime() - started) / 1_000_000;
         return new LlmResponse(content, MODEL, estimateTokens(request.systemPrompt()) + estimateTokens(request.userMessage()),
@@ -91,6 +95,21 @@ public class MockLlmClient implements LlmClient {
             missing = missing.stream().map(field -> "budget".equals(field) ? "budgetAmount" : field).toList();
         }
         json.set("missingFields", objectMapper.valueToTree(missing));
+        return json.toString();
+    }
+
+    /** 상품명에서 수량·상품 종류 단어를 빼고 앞 두 단어를 검색어로 쓴다. 예: "강릉 바다 전망 호텔 1박" → "강릉 바다" */
+    private String placeQuery(String title) {
+        List<String> words = Arrays.stream(title.strip().split("\\s+"))
+                .filter(word -> !word.isBlank() && !QUANTITY.matcher(word).matches() && !TICKET_WORD.matcher(word).matches())
+                .limit(2)
+                .toList();
+        ObjectNode json = objectMapper.createObjectNode();
+        if (words.isEmpty()) {
+            json.putNull("query");
+        } else {
+            json.put("query", String.join(" ", words));
+        }
         return json.toString();
     }
 

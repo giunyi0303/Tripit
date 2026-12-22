@@ -20,13 +20,12 @@ watch(() => props.signedInAs, loadUnread, { immediate: true });
 </script>
 
 <template>
-  <nav class="cr-menu" aria-label="코스 메뉴">
+  <!-- 로그인하지 않으면 탭이 "코스 추천" 하나뿐이라 메뉴를 숨긴다 -->
+  <nav v-if="signedInAs" class="cr-menu" aria-label="코스 메뉴">
     <a href="#/courses" :aria-current="current === 'recommend' ? 'page' : undefined">코스 추천</a>
-    <template v-if="signedInAs">
-      <a href="#/courses/saved" :aria-current="current === 'saved' ? 'page' : undefined">저장한 코스</a>
-      <a href="#/courses/alerts" :aria-current="current === 'alerts' ? 'page' : undefined">
-        코스 알림<span v-if="unread && current !== 'alerts'" class="cr-menu-unread" :aria-label="`안 읽은 알림 ${unread}개`">{{ unread > 9 ? '9+' : unread }}</span>
-      </a>
-    </template>
+    <a href="#/courses/saved" :aria-current="current === 'saved' ? 'page' : undefined">저장한 코스</a>
+    <a href="#/courses/alerts" :aria-current="current === 'alerts' ? 'page' : undefined">
+      코스 알림<span v-if="unread" class="cr-menu-unread" :aria-label="`안 읽은 알림 ${unread}개`">{{ unread > 9 ? '9+' : unread }}</span>
+    </a>
   </nav>
 </template>

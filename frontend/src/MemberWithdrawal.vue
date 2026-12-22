@@ -1,9 +1,11 @@
 <script setup>
 import { ref } from 'vue';
 import { sessionPost } from './security.js';
+import CourseIcon from './CourseIcon.vue';
 
 const emit = defineEmits(['withdrawn']);
 const currentPassword = ref('');
+const showPassword = ref(false);
 const activeCount = ref(null);
 const busy = ref(false);
 const error = ref('');
@@ -62,25 +64,30 @@ async function submit() {
 </script>
 
 <template>
-  <section class="profile-card withdrawal-card" aria-labelledby="withdrawal-heading">
+  <section class="mp-card" aria-labelledby="withdrawal-heading">
     <h2 id="withdrawal-heading">회원탈퇴</h2>
-    <form class="profile-edit" @submit.prevent="submit">
+    <form class="mp-leave-form" @submit.prevent="submit">
       <template v-if="activeCount === null">
-        <p>정말 탈퇴하시겠어요? 탈퇴하면 이 계정으로 다시 로그인할 수 없어요.</p>
-        <label class="withdrawal-password">현재 비밀번호
-          <input v-model="currentPassword" type="password" autocomplete="current-password" :disabled="busy" required>
+        <p class="mp-lead">정말 탈퇴하시겠어요? 탈퇴하면 이 계정으로 다시 로그인할 수 없어요.</p>
+        <label class="mp-field">현재 비밀번호
+          <span class="mp-input">
+            <input v-model="currentPassword" :type="showPassword ? 'text' : 'password'" autocomplete="current-password" :disabled="busy" required>
+            <button type="button" class="mp-eye" :aria-label="showPassword ? '비밀번호 숨기기' : '비밀번호 보기'" :aria-pressed="showPassword" @click="showPassword = !showPassword">
+              <CourseIcon :name="showPassword ? 'eyeOff' : 'eye'" :size="20" />
+            </button>
+          </span>
         </label>
       </template>
-      <div v-else class="withdrawal-impact" role="status">
-        <strong>판매 중인 매물 {{ activeCount }}건이 내려가요.</strong>
+      <div v-else class="mp-impact" role="status">
+        <b>판매 중인 매물 {{ activeCount }}건이 내려가요.</b>
         <p>탈퇴하면 해당 매물이 판매 중지되어 공개 목록에서 사라져요.</p>
       </div>
-      <p v-if="error" class="signup-error" role="alert">{{ error }}</p>
-      <div class="profile-actions">
-        <button type="submit" class="withdrawal-action" :disabled="busy">
+      <p v-if="error" class="mp-error" role="alert">{{ error }}</p>
+      <div class="mp-actions">
+        <a v-if="!busy" href="#/my/profile" class="mp-text-btn">취소</a>
+        <button type="submit" class="mp-btn mp-btn-danger" :disabled="busy">
           {{ busy ? '확인 중…' : activeCount === null ? '탈퇴 계속하기' : '매물 내리고 탈퇴하기' }}
         </button>
-        <a v-if="!busy" href="#/my/profile" class="password-cancel">취소</a>
       </div>
     </form>
   </section>

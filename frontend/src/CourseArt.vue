@@ -51,6 +51,24 @@ const windows = [0, 1, 2, 3, 4];
       <g fill="#f2b33d"><circle cx="12" cy="122" r="3" /><circle cx="22" cy="128" r="3" /><circle cx="46" cy="122" r="3" /><circle cx="54" cy="130" r="3" /><circle cx="78" cy="128" r="3" /><circle cx="110" cy="121" r="3" /><circle cx="118" cy="130" r="3" /><circle cx="142" cy="128" r="3" /><circle cx="174" cy="121" r="3" /><circle cx="182" cy="130" r="3" /><circle cx="206" cy="128" r="3" /><circle cx="238" cy="122" r="3" /><circle cx="246" cy="130" r="3" /><circle cx="270" cy="128" r="3" /></g>
       <path d="M0 148h300" stroke="#55606b" stroke-width="6" opacity=".5" />
     </template>
+    <template v-else-if="scene === 'gallery'">
+      <rect width="300" height="160" fill="#ece2d6" />
+      <rect x="34" y="20" width="92" height="74" fill="#fff" stroke="#7a5236" stroke-width="5" />
+      <path d="M46 84 L70 52 L84 70 L96 58 L114 84Z" fill="#5f9776" />
+      <path d="M212 26 h36 l10 24 h-56z" fill="#cf6a45" />
+      <path d="M230 50 V100 M206 100 h48 M210 100 V160 M250 100 V160" stroke="#7a5236" stroke-width="5" fill="none" />
+      <rect y="138" width="300" height="22" fill="#e0d3c3" />
+    </template>
+    <template v-else-if="scene === 'route'">
+      <rect width="300" height="160" fill="#fae1d3" />
+      <circle cx="210" cy="44" r="17" fill="#fdf0e3" />
+      <path d="M0 108 C40 84 80 74 112 82 C150 92 160 110 210 106 C250 102 280 84 300 78 V160 H0Z" fill="#f1bc9e" />
+      <path d="M0 132 C70 116 150 112 300 126 V160 H0Z" fill="#e69c7d" />
+      <path d="M64 128 C70 106 86 96 106 98 S140 106 160 104 S188 92 202 70" stroke="#fff" stroke-width="3" stroke-dasharray="1 7" stroke-linecap="round" fill="none" />
+      <circle cx="64" cy="129" r="7" fill="#24304f" />
+      <path d="M206 70 C192 54 188 47 188 38 a18 18 0 0 1 36 0 C224 47 220 54 206 70Z" fill="#e0592a" transform="translate(-4 0)" />
+      <circle cx="202" cy="37" r="6.5" fill="#fff" />
+    </template>
     <template v-else-if="scene === 'anywhere'">
       <rect width="300" height="160" fill="#fbe3d4" />
       <path d="M0 112 C60 96 120 104 180 96 C230 90 270 96 300 92 V160 H0Z" fill="#f2c2a6" />

@@ -15,6 +15,9 @@ public class ReceivedPurchaseRequestResponse {
     private long productId;
     private String productTitle;
     private String productStatus;
+    private String productThumbnailUrl;
+    private String productType;
+    private OffsetDateTime productSaleEndsAt;
     private long buyerId;
     private String buyerNickname;
     private int priceSnapshot;
@@ -34,6 +37,10 @@ public class ReceivedPurchaseRequestResponse {
 
     public void setTransferDueAtUtc(LocalDateTime transferDueAtUtc) {
         transferDueAt = transferDueAtUtc == null ? null : transferDueAtUtc.atOffset(ZoneOffset.UTC);
+    }
+
+    public void setProductSaleEndsAtUtc(LocalDateTime utc) {
+        productSaleEndsAt = utc == null ? null : utc.atOffset(ZoneOffset.UTC);
     }
 
     public void setCreatedAtUtc(LocalDateTime createdAtUtc) {

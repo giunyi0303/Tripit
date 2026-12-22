@@ -1,15 +1,19 @@
 <script setup>
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { sessionPost } from './security.js';
+import AuthShell from './AuthShell.vue';
+import CourseIcon from './CourseIcon.vue';
 
 const emit = defineEmits(['signed-in']);
 const loginId = ref('');
 const password = ref('');
+const showPassword = ref(false);
 const busy = ref(false);
 const feedback = ref('');
+const ready = computed(() => Boolean(loginId.value.trim() && password.value));
 
 async function login() {
-  if (busy.value) return;
+  if (busy.value || !ready.value) return;
   busy.value = true;
   feedback.value = '';
 
@@ -34,27 +38,27 @@ async function login() {
 </script>
 
 <template>
-  <main class="container login-page">
-    <section class="login-card" aria-labelledby="login-heading">
-      <h1 id="login-heading">로그인</h1>
-      <p>트립잇 계정으로 로그인해 주세요.</p>
-      <form @submit.prevent="login">
-        <fieldset :disabled="busy">
-          <div class="sell-fields">
-            <label class="sell-wide">아이디
-              <input v-model="loginId" name="loginId" required autocomplete="username" maxlength="50">
-            </label>
-            <label class="sell-wide">비밀번호
-              <input v-model="password" name="password" type="password" required autocomplete="current-password">
-            </label>
-          </div>
-        </fieldset>
-        <p v-if="feedback" class="signup-error" role="alert">{{ feedback }}</p>
-        <button class="login-submit" type="submit" :disabled="busy">{{ busy ? '로그인 중…' : '로그인' }}</button>
-      </form>
-      <div class="login-links">
-        <a href="#/signup">회원가입</a>
-      </div>
-    </section>
-  </main>
+  <AuthShell>
+    <h1 id="login-heading" class="au-title">로그인</h1>
+    <p class="au-sub">트립잇 계정으로 로그인해 주세요.</p>
+    <form class="au-fields" aria-labelledby="login-heading" @submit.prevent="login">
+      <fieldset :disabled="busy">
+        <label class="au-field">아이디
+          <span class="au-input"><input :value="loginId" name="loginId" required autocomplete="username" maxlength="50"
+                                        placeholder="아이디를 입력해 주세요" @input="loginId = $event.target.value"></span>
+        </label>
+        <label class="au-field">비밀번호
+          <span class="au-input">
+            <input v-model="password" name="password" :type="showPassword ? 'text' : 'password'" required autocomplete="current-password" placeholder="비밀번호를 입력해 주세요">
+            <button type="button" class="au-eye" :aria-label="showPassword ? '비밀번호 숨기기' : '비밀번호 보기'" :aria-pressed="showPassword" @click="showPassword = !showPassword">
+              <CourseIcon :name="showPassword ? 'eyeOff' : 'eye'" :size="20" />
+            </button>
+          </span>
+        </label>
+      </fieldset>
+      <p v-if="feedback" class="au-error" role="alert">{{ feedback }}</p>
+      <button class="au-submit login-submit" type="submit" :disabled="busy || !ready">{{ busy ? '로그인 중…' : '로그인' }}</button>
+    </form>
+    <p class="au-switch">아직 계정이 없나요? <a href="#/signup">회원가입</a></p>
+  </AuthShell>
 </template>

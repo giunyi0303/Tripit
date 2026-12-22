@@ -31,6 +31,7 @@
 [전체 README](../README.md)의 순서(`mysql-dev.sql`, `mysql-planned-features.sql`, `mysql-demo-seed.sql`)대로 DB를 만든 뒤 아래를 더 한다. 프론트엔드와 백엔드에 새 패키지를 추가하지 않았으므로 원래대로 `npm install`과 Gradle 빌드만 하면 된다.
 
 1. 코스 알림 테이블: `mysql -u root -p --default-character-set=utf8mb4 < backend/db/mysql-course-alerts.sql` ([코스 알림](#코스-알림))
+1. 받은 코스 알림 지우기: 위 파일을 실행한 DB에 `mysql -u root -p --default-character-set=utf8mb4 < backend/db/mysql-course-alert-hidden.sql`을 한 번 더 실행한다 ([코스 알림](#코스-알림))
 1. 매물 태그 테이블: `mysql -u root -p --default-character-set=utf8mb4 < backend/db/mysql-product-tags.sql` ([매물 규칙 태그](#매물-규칙-태그)). 없어도 추천은 되고, 그때마다 제목으로 계산한다
 2. 시연용 매물(선택): `backend/db/mysql-course-seed.sql`, `backend/db/mysql-demo-photos.sql` ([시연용 매물](#시연용-매물))
 3. 키(선택): `backend/.env`에 GMS·카카오·TourAPI 키와 `TRIPIT_DEV_IDS`, `frontend/.env.local`에 `VITE_KAKAO_MAP_KEY` ([키 설정](#키-설정)). `.env.example` 그대로(`LLM_PROVIDER=mock`)면 키 없이 뜨고 LLM 대신 모의 응답을 쓴다. 키가 없으면 이동시간은 직선거리로 추정하고, 주변 장소는 비우고, 지도 자리에는 안내 문구가 나온다. `LLM_PROVIDER=openai`로 바꾸면 GMS 키가 꼭 있어야 한다.
@@ -196,6 +197,7 @@
 | `GET /api/notifications` | 없음 | `200`, `unreadCount`, `items` 최근 20개 (`id`, `type`, `title`, `body`, `productId`, `link`, `createdAt`, `read`) |
 | `POST /api/notifications/{id}/read`, `POST /api/notifications/read-all` | 없음 | `204` |
 | `GET /api/locations` | `query` (쿼리 문자열) | `200`, 장소 최대 5개 (`name`, `address`, `region`, `regionName`, `latitude`, `longitude`) |
+| `GET /api/locations/suggest` (로그인) | `title` (쿼리 문자열, 상품명 150자 이하) | `200`, `location`, `source` (`TITLE` 상품명으로 바로 찾음, `AI` LLM이 뽑은 검색어로 찾음), `query`. 못 찾으면 `204`, 장소 검색을 못 하면 `503` ([상품명으로 장소 미리 찾기](#상품명으로-장소-미리-찾기)) |
 
 `recommend`의 요청 본문은 다음과 같다. 모든 값이 선택이고 정하지 않은 값은 `null`로 둔다. `previousConditions`도 `nights`를 뺀 같은 형식이다.
 
@@ -653,6 +655,14 @@ DB의 UTC 시각은 조회할 때 한국 시간으로 바꿔 계산한다.
 
 이동시간 검증과 주변 장소는 각각 2초까지 기다린다(`tripit.course.verify.deadline`, `tripit.course.filler.deadline`). 처음에 1초였지만 서버 시작 후 첫 호출이 시간을 넘긴 적이 있어 늘렸다. 이후 서버를 4번 새로 켜서 확인한 첫 추천은 0.9~1.1초였고 실패는 없었다(2026-12-14).
 
+## 상품명으로 장소 미리 찾기
+
+코스 추천은 지역과 좌표가 있는 매물만 쓴다. 판매자가 장소를 고르지 않으면 그 매물은 추천에 나오지 않으므로, 판매하기 2단계에 들어올 때 상품명으로 장소를 미리 찾아 채워 둔다. 판매자는 맞는지 보고 지우거나 다시 찾을 수 있다.
+
+1. 상품명 그대로, 그리고 수량(`1박`, `2인`)과 상품 종류(`입장권` 등) 단어를 뺀 상품명으로 카카오 장소 검색을 한다. 찾으면 `source=TITLE`.
+2. 못 찾으면 LLM(`prompts/place_v1.txt`)이 상품명에서 검색어를 하나 뽑고(예: 「부산 영도 흰여울 바다 스테이 1박」 → `부산 영도 흰여울`), 그 검색어로 다시 찾는다. 찾으면 `source=AI`. 위치를 알 수 있는 말이 없으면 LLM은 `null`을 돌려주고 `204`다.
+3. LLM 호출은 `ai_call_logs`에 `call_type=PLACE`로 남는다. 같은 상품명은 메모리에 둔 결과를 다시 쓴다(500개까지). 모의 LLM은 수량을 뺀 앞 두 단어를 검색어로 준다.
+
 ## 추천 이유 생성
 
 `ReasonService`가 코스마다 LLM을 병렬로 호출한다. 할인액과 할인율은 서버가 계산해 넘기고, LLM에는 해당 코스의 데이터만 준다. 프롬프트는 `prompts/reason_v2.txt`, 제한 시간은 5초다.
@@ -712,7 +722,10 @@ DB의 UTC 시각은 조회할 때 한국 시간으로 바꿔 계산한다.
 
 ```sh
 mysql -u root -p --default-character-set=utf8mb4 < backend/db/mysql-course-alerts.sql
+mysql -u root -p --default-character-set=utf8mb4 < backend/db/mysql-course-alert-hidden.sql
 ```
+
+받은 코스 알림은 `코스 알림` 화면에서 하나씩(`DELETE /api/notifications/{id}`) 또는 모두(`DELETE /api/notifications`) 지울 수 있다. `notifications` 행은 지우지 않고 `course_alert_hits.hidden_at`에 지운 시각만 남긴다. 그래서 기다리는 알림의 "알림 N번 받음"과 LLM 지표 대시보드의 발송·열람 통계는 그대로다. `mysql-course-alert-hidden.sql`을 실행하지 않은 DB에서는 받은 알림 목록을 불러오지 못하므로 꼭 실행한다.
 
 ## 실패 시 동작
 

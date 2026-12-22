@@ -9,5 +9,7 @@ public enum LlmTask {
     /** 이전 조건 + 후속 문장 → 바꿀 필드만 담은 JSON */
     EDIT,
     /** 코스 데이터 → 추천 이유 문장 */
-    REASON
+    REASON,
+    /** 매물 상품명 → 장소 검색어 */
+    PLACE
 }

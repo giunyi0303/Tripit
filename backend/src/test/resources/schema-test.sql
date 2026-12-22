@@ -279,6 +279,7 @@ CREATE TABLE IF NOT EXISTS course_alert_hits (
     notification_id BIGINT NOT NULL,
     check_ms INT NOT NULL,
     created_at DATETIME(6) NOT NULL,
+    hidden_at DATETIME(6),
     UNIQUE (alert_id, product_id),
     FOREIGN KEY (alert_id) REFERENCES course_alerts(id) ON DELETE CASCADE,
     FOREIGN KEY (product_id) REFERENCES products(id),

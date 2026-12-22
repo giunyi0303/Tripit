@@ -1,4 +1,5 @@
 <script setup>
+import { askConfirm } from './confirmDialog.js';
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { sessionRequest } from './security.js';
 import { issueReasonLabels, issueStatusLabels } from './purchaseIssues.js';
@@ -119,7 +120,14 @@ async function save() {
   const item = target.value;
   if (!item || !reason.value.trim() || saving.value) return;
   const action = productMode.value ? '판매 중지' : item.tradingRestricted ? '거래 이용 제한 해제' : '거래 이용 제한';
-  if (!window.confirm((productMode.value ? item.title : item.nickname) + '의 ' + action + '을 진행할까요?')) return;
+  const confirmed = await askConfirm({
+    title: action + '을 진행할까요?',
+    message: (productMode.value ? item.title : item.nickname) + '에 적용돼요.',
+    confirmLabel: '진행하기',
+    icon: 'info',
+    tone: 'dark',
+  });
+  if (!confirmed) return;
   saving.value = true;
   detailError.value = '';
   try {
