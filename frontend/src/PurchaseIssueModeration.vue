@@ -255,7 +255,7 @@ onUnmounted(() => lifetime.abort());
 
 <template>
   <main class="container account-page">
-    <h1>거래 문제 관리</h1>
+    <header class="admin-page-heading"><span class="admin-eyebrow">TRIP:IT ADMIN</span><h1>거래 문제 관리</h1><p>접수된 신고와 증빙을 확인하고 처리 결과를 관리하세요.</p></header>
     <p v-if="checkingSession" role="status">로그인 정보를 확인하는 중이에요.</p>
     <p v-else-if="!signedInAs"><a href="#/login">로그인</a> 후 신고 목록을 확인할 수 있어요.</p>
     <template v-else>
@@ -294,7 +294,7 @@ onUnmounted(() => lifetime.abort());
                   aria-controls="issue-detail" :disabled="busy || loading" @click="selectIssue(item)">
             <span class="issue-row-heading">
               <strong>{{ item.productTitle }}</strong>
-              <span class="issue-status">{{ issueStatusLabels[item.status] ?? item.status }}</span>
+              <span class="issue-status" :data-status="item.status">{{ issueStatusLabels[item.status] ?? item.status }}</span>
             </span>
             <span>{{ issueReasonLabels[item.reason] ?? item.reason }}</span>
             <span class="issue-row-meta">

@@ -2,8 +2,8 @@
 CREATE TABLE IF NOT EXISTS members (
     id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
     login_id VARCHAR(50) NOT NULL UNIQUE,
-    password_hash VARCHAR(255) NOT NULL,
-    email VARCHAR(254) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NULL,
+    email VARCHAR(254) NULL UNIQUE,
     nickname VARCHAR(50) NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     member_role VARCHAR(20) NOT NULL DEFAULT 'USER',
@@ -11,6 +11,17 @@ CREATE TABLE IF NOT EXISTS members (
     restriction_version INT NOT NULL DEFAULT 0,
     created_at DATETIME(6) NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS member_oauth_accounts (
+    provider VARCHAR(20) NOT NULL,
+    provider_user_id VARCHAR(100) NOT NULL,
+    member_id BIGINT NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (provider, provider_user_id),
+    UNIQUE KEY uq_member_oauth_provider (member_id, provider),
+    CONSTRAINT fk_member_oauth_member FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
+);
+
 
 CREATE TABLE IF NOT EXISTS products (
     id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,

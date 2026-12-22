@@ -26,10 +26,8 @@ function openPurchase(notification) {
   emit('purchase-notification-opened', notification);
 }
 
-const tabs = computed(() => props.canManagePurchaseIssues ? [
-  { path: '#/admin/purchase-issues', label: '거래 문제 관리' },
-  { path: '#/admin/products', label: '매물 관리' },
-  { path: '#/admin/members', label: '회원 관리' },
+const tabs = computed(() => props.currentHash?.startsWith('#/admin/') ? [
+  { path: '#/', label: '서비스로 돌아가기' },
 ] : [
   { path: '#/', label: '양도 상품' },
   { path: '#/courses', label: '코스 추천' },
@@ -112,6 +110,7 @@ onUnmounted(() => {
            :aria-current="activeTab === tab.path ? 'page' : undefined"
            @click="closePanel">{{ tab.label }}</a>
       </nav>
+      <span v-if="currentHash?.startsWith('#/admin/')" class="trip-selected">운영자</span>
       <div ref="controls" class="trip-controls">
         <!-- 로그인하지 않았으면 알림과 프로필 대신 로그인 | 회원가입만 보인다 -->
         <p v-if="!signedInAs && !checkingSession" class="trip-auth">
@@ -199,7 +198,7 @@ onUnmounted(() => {
             <div class="trip-pf-menu">
               <a href="#/my/profile" class="trip-pf-row" @click="closePanel"><span class="trip-pf-icon"><CourseIcon name="smile" :size="20" /></span>내 정보<CourseIcon name="chevronRight" :size="18" /></a>
               <a v-if="!canManagePurchaseIssues" href="#/my/sales" class="trip-pf-row" @click="closePanel"><span class="trip-pf-icon"><CourseIcon name="ticket" :size="20" /></span>내 판매 내역<CourseIcon name="chevronRight" :size="18" /></a>
-              <a v-if="canManagePurchaseIssues" href="#/admin/purchase-issues" class="trip-pf-row" @click="closePanel"><span class="trip-pf-icon"><CourseIcon name="shield" :size="20" /></span>거래 문제 관리<CourseIcon name="chevronRight" :size="18" /></a>
+              <a v-if="canManagePurchaseIssues" href="#/admin/purchase-issues" class="trip-pf-row" @click="closePanel"><span class="trip-pf-icon"><CourseIcon name="shield" :size="20" /></span>운영자 센터<CourseIcon name="chevronRight" :size="18" /></a>
             </div>
             <button type="button" class="trip-panel-foot" :disabled="loggingOut" @click="$emit('logout')"><CourseIcon name="exit" :size="18" />로그아웃</button>
           </template>

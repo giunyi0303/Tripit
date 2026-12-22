@@ -1,0 +1,86 @@
+.admin-center { min-height: calc(100vh - 69px); background: #faf8f5; padding: 32px 0 60px; }
+.admin-layout { width: min(1312px, calc(100% - 40px)); margin: auto; display: grid; grid-template-columns: 224px minmax(0, 1fr); gap: 32px; align-items: start; }
+.admin-sidebar { position: sticky; top: 24px; padding: 24px 14px; background: white; border: 1px solid #eee6df; border-radius: 20px; }
+.admin-identity { display: flex; align-items: center; gap: 10px; padding: 0 8px 26px; }
+.admin-identity > span { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 14px; background: #fff0e4; color: #cc591f; }
+.admin-identity b { font-size: 17px; letter-spacing: -.04em; }
+.admin-identity small { display: block; margin-top: 4px; color: #89909a; font-size: 11px; }
+.admin-sidebar nav { display: grid; gap: 6px; }
+.admin-sidebar a { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 12px; color: #677181; text-decoration: none; border-radius: 12px; font-size: 14px; font-weight: 600; }
+.admin-sidebar nav a > svg:last-child { margin-left: auto; }
+.admin-sidebar a:hover { background: #faf6f1; color: #aa431f; }
+.admin-sidebar a[aria-current="page"] { background: #fff0e4; color: #bd4e20; }
+.admin-sidebar .admin-return { border-top: 1px solid #eee6df; border-radius: 0; margin-top: 24px; padding-top: 22px; font-size: 13px; }
+.admin-sidebar-note { padding: 0 12px; font-size: 12px; color: #8b9199; }
+.admin-content { min-width: 0; }
+.admin-breadcrumb { margin: 4px 0 20px; color: #8a919a; font-size: 12px; }
+.admin-breadcrumb span { color: #526071; }
+.admin-center .account-page { width: 100%; padding: 0; margin: 28px 0 0; }
+.admin-page-heading { margin-bottom: 24px; }
+.admin-eyebrow { display: block; margin-bottom: 8px; color: #bd5c30; font-size: 10px; letter-spacing: .16em; font-weight: 750; }
+.admin-center h1 { font-size: 28px; letter-spacing: -.045em; }
+.admin-page-heading p { margin-top: 10px; font-size: 14px; color: #79818c; }
+.admin-center .pending-counts { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; padding: 0; border: 0; }
+.admin-center .pending-counts a { position: relative; align-items: start; gap: 14px; flex-direction: column; padding: 20px 22px; border-color: #eee6df; border-radius: 16px; font-size: 13px; color: #677181; box-shadow: 0 3px 12px #34241603; }
+.admin-center .pending-counts a:hover { border-color: #eaa77e; background: #fffaf6; }
+.admin-center .pending-counts strong { font-size: 30px; letter-spacing: -.04em; color: #253448; line-height: 1; }
+.admin-center .pending-counts a:last-of-type strong { color: #c35a27; }
+.admin-center .admin-search, .admin-center .issue-search { padding: 20px; background: white; border: 1px solid #eee6df; border-radius: 16px; gap: 12px; }
+.admin-center label { color: #526071; font-size: 12px; font-weight: 650; }
+.admin-center input, .admin-center select, .admin-center textarea { max-width: 100%; min-width: 0; min-height: 44px; padding: 11px 12px; border: 1px solid #e5ded7; border-radius: 10px; background: #fffdfa; color: #253448; font: inherit; font-size: 14px; }
+.admin-center :is(input, select, textarea):focus-visible { outline: 2px solid #ee9a69; outline-offset: 2px; }
+.admin-center button { min-height: 40px; padding: 10px 16px; border-radius: 10px; font-size: 13px; font-weight: 650; }
+.admin-center button:disabled { opacity: .5; cursor: not-allowed; }
+.admin-center a:focus-visible, .admin-center button:focus-visible { outline: 2px solid #d76b36; outline-offset: 3px; }
+.admin-center .issue-tabs { gap: 6px; padding: 6px; background: #f0ece7; border: 0; border-radius: 13px; }
+.admin-center .issue-tabs button { border: 0; border-radius: 9px; padding: 10px 14px; }
+.admin-center .issue-tabs button[aria-pressed="true"] { background: white; color: #b74b1d; box-shadow: 0 2px 6px #3424160a; }
+.admin-center .admin-row, .admin-center .issue-row { margin: 0; gap: 9px; padding: 20px; border-color: #eae3dc; border-radius: 15px; box-shadow: 0 2px 6px #34241603; }
+.admin-center .admin-row:hover, .admin-center .issue-row:hover { border-color: #e6b08e; }
+.admin-center .admin-row.selected, .admin-center .issue-row.selected { background: #fff6ed; border-color: #e89b68; box-shadow: inset 3px 0 #ef702f; }
+.admin-center .admin-row > span { color: #7b838e; font-size: 12px; font-weight: 400; line-height: 1.6; }
+.admin-center .issue-row-heading strong { margin: 0; font-size: 14px; line-height: 1.5; }
+.admin-center .issue-status { font-size: 11px; background: #f0ede8; color: #677181; padding: 5px 9px; }
+.admin-center .issue-status[data-status="SUBMITTED"] { background: #fff0df; color: #a65a18; }
+.admin-center .issue-status[data-status="IN_REVIEW"] { background: #eaf1fb; color: #416b9c; }
+.admin-center .issue-status[data-status="REFUND_APPROVED"] { background: #fce8e6; color: #ad4540; }
+.admin-center .issue-status[data-status="REFUNDED"] { background: #eaf4ec; color: #3f7a50; }
+.admin-center .admin-detail, .admin-center .issue-card { margin: 0; padding: 24px; border: 1px solid #eae3dc; background: white; border-radius: 18px; box-shadow: 0 4px 20px #34241604; }
+.admin-center .admin-detail h2, .admin-center .issue-card h2 { font-size: 20px; line-height: 1.45; }
+.admin-center .admin-detail h3, .admin-center .issue-card h3 { font-size: 14px; margin-bottom: 14px; }
+.admin-center .admin-detail p, .admin-center .issue-card p { font-size: 13px; }
+.admin-center .admin-detail header button, .admin-center .issue-detail-heading button { margin: 0; background: #f6f2ed; color: #677181; }
+.admin-center .admin-action, .admin-center .issue-form { max-width: none; padding: 18px; background: #faf8f5; border-radius: 12px; }
+.admin-center .admin-danger { background: #b9473e; }
+.admin-center .issue-card dt { color: #7b838e; font-size: 12px; }
+.admin-center .issue-card dd { font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; }
+.admin-center .issue-history li::marker { color: #bd5c30; }
+.admin-center .admin-access { padding: 32px; border: 1px solid #eee6df; background: white; border-radius: 18px; }
+.admin-access a { display: inline-block; margin-top: 18px; color: #aa431f; }
+@media (max-width: 1100px) {
+  .admin-layout { grid-template-columns: 190px minmax(0, 1fr); gap: 20px; }
+  .admin-center .admin-workspace.has-detail, .admin-center .issue-workspace.has-detail { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .admin-center { padding-top: 16px; }
+  .admin-layout { width: calc(100% - 28px); grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .admin-sidebar { position: static; padding: 14px; }
+  .admin-identity { padding-bottom: 14px; }
+  .admin-sidebar nav { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .admin-sidebar nav a { justify-content: center; gap: 6px; padding: 10px 4px; font-size: 12px; }
+  .admin-sidebar nav a > svg:last-child, .admin-sidebar-note, .admin-sidebar .admin-return { display: none; }
+  .admin-breadcrumb { margin-top: 0; }
+  .admin-center .pending-counts { gap: 8px; }
+  .admin-center .pending-counts a { padding: 16px 12px; font-size: 11px; }
+  .admin-center .pending-counts strong { font-size: 26px; }
+  .admin-center .admin-detail, .admin-center .issue-card { padding: 18px; }
+  .admin-center .admin-search > div, .admin-center .issue-search > div { min-width: 0; }
+}
+.session-loading { padding-block: 48px; }
+.admin-topbar { display: flex; align-items: center; gap: 16px; min-height: 69px; padding: 12px max(20px, calc((100% - 1312px) / 2)); border-bottom: 1px solid #eee6df; background: white; }
+.admin-topbar img { display: block; width: 132px; }
+.admin-operator-badge { padding: 5px 9px; border-radius: 8px; color: #b74b1d; background: #fff0e4; font-size: 12px; font-weight: 700; }
+.admin-account { margin-left: auto; display: flex; align-items: center; gap: 18px; font-size: 13px; }
+.admin-account small { display: block; margin-top: 3px; color: #89909a; font-size: 11px; }
+.admin-account button { display: flex; align-items: center; gap: 6px; margin: 0; padding: 9px 12px; background: #f6f2ed; color: #677181; font-size: 12px; }
+@media (max-width: 480px) { .admin-topbar { flex-wrap: wrap; gap: 10px; padding: 12px 14px; } .admin-topbar img { width: 105px; } .admin-account { gap: 8px; } .admin-account > span { max-width: 80px; overflow-wrap: anywhere; } }

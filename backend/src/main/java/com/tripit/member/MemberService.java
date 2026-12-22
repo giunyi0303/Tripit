@@ -25,6 +25,9 @@ public class MemberService {
     private final PasswordEncoder passwordEncoder;
 
     public void createMember(MemberCreateRequest request) {
+        if (request.getEmail() == null || request.getEmail().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "이메일을 입력해 주세요.");
+        }
         validateNewPassword(request.getPassword());
         String passwordHash = passwordEncoder.encode(request.getPassword());
 
@@ -97,6 +100,9 @@ public class MemberService {
         }
 
         String existingHash = member.getPasswordHash();
+        if (existingHash == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "카카오 가입 계정은 비밀번호를 변경할 수 없어요.");
+        }
         if (!passwordEncoder.matches(currentPassword, existingHash)) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST, "현재 비밀번호가 올바르지 않습니다."
@@ -139,6 +145,9 @@ public class MemberService {
         }
 
         String existingHash = member.getPasswordHash();
+        if (existingHash == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "카카오 가입 계정은 카카오 본인 확인 후 탈퇴해야 해요.");
+        }
         if (!passwordEncoder.matches(currentPassword, existingHash)) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST, "현재 비밀번호가 올바르지 않습니다."

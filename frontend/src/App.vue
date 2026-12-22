@@ -21,10 +21,11 @@ import SavedCourses from './SavedCourses.vue';
 import LlmDashboard from './LlmDashboard.vue';
 import PurchaseIssueModeration from './PurchaseIssueModeration.vue';
 import AdminModeration from './AdminModeration.vue';
-import AdminPendingCounts from './AdminPendingCounts.vue';
+import AdminShell from './AdminShell.vue';
 import CourseAlerts from './CourseAlerts.vue';
 import PreviewTab from './PreviewTab.vue';
 import { sessionPost } from './security.js';
+import { realtimeTransport, startRealtimePolling } from './realtime.js';
 import './App.css';
 
 const sellHash = '#/sell';
@@ -71,6 +72,7 @@ function accountWithdrawn() {
 }
 const signedInAs = ref('');
 const canManagePurchaseIssues = ref(false);
+const checkingAdminAccess = ref(false);
 const adminVersion = ref(0);
 const adminParams = computed(() => new URLSearchParams(currentHash.value.split('?')[1] || ''));
 const nickname = ref('');
@@ -94,7 +96,9 @@ const socketVersion = ref(0);
 
 watch(signedInAs, async (loginId, _previous, onCleanup) => {
   canManagePurchaseIssues.value = false;
+  checkingAdminAccess.value = false;
   if (!loginId) return;
+  checkingAdminAccess.value = true;
   const request = new AbortController();
   onCleanup(() => request.abort());
   try {
@@ -104,8 +108,10 @@ watch(signedInAs, async (loginId, _previous, onCleanup) => {
     if (!request.signal.aborted) canManagePurchaseIssues.value = access.canManageIssues === true;
   } catch {
     // Keep the operator menu hidden until access can be verified.
+  } finally {
+    if (!request.signal.aborted) checkingAdminAccess.value = false;
   }
-});
+}, { flush: 'sync' });
 
 watch(signedInAs, (loginId, _previous, onCleanup) => {
   chatEvent.value = null;
@@ -114,6 +120,7 @@ watch(signedInAs, (loginId, _previous, onCleanup) => {
   if (!loginId) return;
 
   let socket;
+  let stopPolling;
   let reconnectTimer;
   let retryDelay = 1000;
   let stopped = false;
@@ -226,9 +233,17 @@ watch(signedInAs, (loginId, _previous, onCleanup) => {
     openPurchaseNotification = undefined;
     lifetime.abort();
     window.clearTimeout(reconnectTimer);
+    stopPolling?.();
     socket?.close();
   });
-  connect();
+  if (realtimeTransport === 'polling') {
+    stopPolling = startRealtimePolling(async () => {
+      await Promise.all([loadNotifications(), loadPurchaseNotifications()]);
+      if (!stopped) socketVersion.value += 1;
+    });
+  } else {
+    connect();
+  }
 });
 
 
@@ -300,6 +315,13 @@ if (new URLSearchParams(window.location.search).has('paymentResult') && !window.
   window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/trades`);
 }
 const currentHash = ref(window.location.hash);
+const isAdminRoute = computed(() => currentHash.value.startsWith('#/admin/purchase-issues')
+  || ['#/admin/products', '#/admin/members'].includes(currentHash.value));
+watch([currentHash, canManagePurchaseIssues], () => {
+  if (canManagePurchaseIssues.value && !isAdminRoute.value) {
+    window.location.replace('#/admin/purchase-issues');
+  }
+}, { flush: 'sync' });
 const memberProfile = ref(null);
 const publicProductId = computed(() => currentHash.value.match(/^#\/products\/([1-9][0-9]*)$/)?.[1]);
 const loginProductId = computed(() => currentHash.value.match(/^#\/login\?product=([1-9][0-9]*)$/)?.[1]);
@@ -352,12 +374,11 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <TripHeader :current-hash="currentHash" :signed-in-as="signedInAs" :nickname="nickname"
+  <TripHeader v-if="!checkingSession && !checkingAdminAccess && !canManagePurchaseIssues && !isAdminRoute" :current-hash="currentHash" :signed-in-as="signedInAs" :nickname="nickname"
                :checking-session="checkingSession" :logging-out="loggingOut"
               :chat-notifications="chatNotifications" :purchase-notifications="purchaseNotifications"
               :can-manage-purchase-issues="canManagePurchaseIssues"
               @purchase-notification-opened="openPurchaseNotification?.($event)" @logout="logout" />
-  <AdminPendingCounts v-if="canManagePurchaseIssues" :key="signedInAs" :version="adminVersion" />
   <div v-if="toastNotice" class="tp-toast" :class="`tp-toast-${toastKind}`" role="status">
     <span class="tp-toast-icon" aria-hidden="true"><CourseIcon :name="toastKind === 'error' ? 'info' : toastKind === 'neutral' ? 'minus' : 'check'" :size="20" /></span>
     <span class="tp-toast-text"><b>{{ toastNotice.split('\n')[0] }}</b><span v-if="toastNotice.includes('\n')">{{ toastNotice.split('\n')[1] }}</span></span>
@@ -365,10 +386,25 @@ onUnmounted(() => {
   </div>
   <ConfirmDialog />
   <p v-if="authFeedback" class="container signup-error" role="alert">{{ authFeedback }}</p>
-  <SellListing v-if="currentHash === sellHash" />
+  <p v-if="checkingSession || checkingAdminAccess" class="container session-loading" role="status">로그인 정보를 확인하고 있어요.</p>
+  <AdminShell v-else-if="canManagePurchaseIssues || isAdminRoute"
+              :current-hash="isAdminRoute ? currentHash : '#/admin/purchase-issues'" :signed-in-as="signedInAs" :nickname="nickname"
+              :checking-session="checkingSession || checkingAdminAccess" :logging-out="loggingOut"
+              :can-manage="canManagePurchaseIssues" :version="adminVersion" @logout="logout">
+    <AdminModeration v-if="['#/admin/products', '#/admin/members'].includes(currentHash)"
+                     :key="signedInAs + currentHash" :mode="currentHash.endsWith('/products') ? 'products' : 'members'"
+                     :signed-in-as="signedInAs" :checking-session="checkingSession"
+                     @updated="adminVersion++" @purchase-notice="showToast" />
+    <PurchaseIssueModeration v-else :key="signedInAs"
+                             :signed-in-as="signedInAs" :checking-session="checkingSession" @purchase-notice="showToast"
+                             :initial-request-id="adminParams.get('requestId') || ''" :initial-filter="adminParams.get('filter') || ''"
+                             @updated="adminVersion++" />
+  </AdminShell>
+  <SellListing v-else-if="currentHash === sellHash" />
   <PostBoard v-else-if="currentHash === boardHash" />
   <MemberSignup v-else-if="currentHash === signupHash" />
-  <MemberLogin v-else-if="currentHash === loginHash || loginProductId || loginRoomId || loginNext" @signed-in="signedIn" />
+  <MemberLogin v-else-if="currentHash === loginHash || currentHash === '#/login?kakao=failed' || loginProductId || loginRoomId || loginNext"
+               :kakao-failed="currentHash === '#/login?kakao=failed'" @signed-in="signedIn" />
   <main v-else-if="salesPage || currentHash === profileHash || currentHash === passwordHash || currentHash === withdrawalHash" class="container mp-page">
     <h1 class="mp-hidden">내 계정</h1>
     <p v-if="checkingSession" role="status">로그인 상태를 확인 중이에요.</p>
@@ -388,14 +424,6 @@ onUnmounted(() => {
   <SavedCourses v-else-if="currentHash === '#/courses/saved'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
   <CourseAlerts v-else-if="currentHash === '#/courses/alerts'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
   <LlmDashboard v-else-if="currentHash === '#/dev/llm'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
-  <PurchaseIssueModeration v-else-if="currentHash.startsWith('#/admin/purchase-issues')" :key="signedInAs"
-                           :signed-in-as="signedInAs" :checking-session="checkingSession" @purchase-notice="showToast"
-                           :initial-request-id="adminParams.get('requestId') || ''" :initial-filter="adminParams.get('filter') || ''"
-                           @updated="adminVersion++" />
-  <AdminModeration v-else-if="['#/admin/products', '#/admin/members'].includes(currentHash)"
-                   :key="signedInAs + currentHash" :mode="currentHash.endsWith('/products') ? 'products' : 'members'"
-                   :signed-in-as="signedInAs" :checking-session="checkingSession"
-                   @updated="adminVersion++" @purchase-notice="showToast" />
   <PreviewTab v-else-if="chatRoomId || ['#/courses', '#/courses/saved', '#/chat', '#/trades', '#/trades/sales'].includes(currentHash)"
               :key="`${signedInAs}:${currentHash}:${currentHash.startsWith('#/trades') ? tradeViewVersion : 0}`" :route="chatRoomId ? '#/chat' : currentHash" :room="currentRoom"
               :room-id="chatRoomId" :chat-event="chatEvent" :socket-version="socketVersion"
@@ -406,7 +434,7 @@ onUnmounted(() => {
                  @chat-opened="openChatRoom" @purchase-notice="showToast"
                  @profile-opened="memberProfile = $event" />
   <ListingHome v-else v-model:view="listingView" />
-  <PublicMemberProfile v-if="memberProfile" v-bind="memberProfile"
+  <PublicMemberProfile v-if="memberProfile && !checkingSession && !checkingAdminAccess && !canManagePurchaseIssues" v-bind="memberProfile"
                        :signed-in="Boolean(signedInAs)" @close="memberProfile = null"
                        @chat-opened="openChatRoom" />
 </template>

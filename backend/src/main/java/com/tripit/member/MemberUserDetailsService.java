@@ -17,7 +17,7 @@ public class MemberUserDetailsService implements UserDetailsService {
     public UserDetails loadUserByUsername(String loginId) {
         MemberLoginInfo member = memberMapper.findByLoginId(loginId);
 
-        if (member == null) {
+        if (member == null || member.getPasswordHash() == null) {
             throw new UsernameNotFoundException("회원을 찾을 수 없습니다.");
         }
 

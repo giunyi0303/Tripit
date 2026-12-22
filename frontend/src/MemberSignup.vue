@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { sessionPost } from './security.js';
 import AuthShell from './AuthShell.vue';
 import CourseIcon from './CourseIcon.vue';
+import KakaoLoginButton from './KakaoLoginButton.vue';
 
 const form = ref({ loginId: '', password: '', email: '', nickname: '' });
 const showPassword = ref(false);
@@ -100,6 +101,7 @@ async function signup() {
         <p v-if="feedback" class="au-error" role="alert">{{ feedback }}</p>
         <button class="au-submit" type="submit" :disabled="saving || !ready">{{ saving ? '가입 중…' : '회원가입' }}</button>
       </form>
+      <KakaoLoginButton :disabled="saving" />
       <p class="au-switch">이미 계정이 있나요? <a href="#/login">로그인</a></p>
     </template>
   </AuthShell>

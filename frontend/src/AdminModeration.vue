@@ -166,14 +166,14 @@ onUnmounted(() => lifetime.abort());
 
 <template>
   <main class="container account-page">
-    <h1>{{ title }}</h1>
+    <header class="admin-page-heading"><span class="admin-eyebrow">TRIP:IT ADMIN</span><h1>{{ title }}</h1><p>{{ productMode ? '신고된 매물을 확인하고 판매 상태를 관리하세요.' : '회원의 거래·신고 이력과 이용 제한 상태를 확인하세요.' }}</p></header>
     <p v-if="checkingSession" role="status">로그인 정보를 확인하는 중이에요.</p>
     <p v-else-if="!signedInAs"><a href="#/login">로그인</a> 후 이용해 주세요.</p>
     <template v-else>
       <form class="admin-search" @submit.prevent="search">
         <div>
           <label for="admin-query">{{ productMode ? '매물명 또는 매물 번호' : '아이디·닉네임 또는 회원 번호' }}</label>
-          <input id="admin-query" v-model="queryDraft" type="search" maxlength="100" :disabled="loading || saving" />
+          <input id="admin-query" v-model="queryDraft" :placeholder="productMode ? '매물명 또는 번호로 검색' : '아이디, 닉네임 또는 번호로 검색'" type="search" maxlength="100" :disabled="loading || saving" />
         </div>
         <div>
           <label for="admin-filter">조회 조건</label>
@@ -220,7 +220,7 @@ onUnmounted(() => lifetime.abort());
               <p v-else>신규 매물 등록·구매 요청·요청 수락·신규 채팅 개설을 제한해요. 기존 거래의 양도·인수·환불은 처리할 수 있어요.</p>
               <label for="moderation-reason">{{ productMode ? '판매 중지 사유' : target.tradingRestricted ? '제한 해제 사유' : '이용 제한 사유' }}</label>
               <textarea id="moderation-reason" v-model="reason" maxlength="500" rows="3" required :disabled="saving" />
-              <button :disabled="saving || !reason.trim()">{{ productMode ? '판매 중지' : target.tradingRestricted ? '이용 제한 해제' : '거래 이용 제한' }}</button>
+              <button :class="{ 'admin-danger': productMode || !target.tradingRestricted }" :disabled="saving || !reason.trim()">{{ productMode ? '판매 중지' : target.tradingRestricted ? '이용 제한 해제' : '거래 이용 제한' }}</button>
             </form>
             <p v-else-if="productMode">운영자가 판매를 중지한 매물이에요.</p>
             <p v-else-if="target.role === 'ADMIN'">운영자 계정이에요.</p>

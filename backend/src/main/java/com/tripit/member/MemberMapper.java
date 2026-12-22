@@ -18,6 +18,10 @@ public interface MemberMapper {
     // 로그인 조회
     MemberLoginInfo findByLoginId(@Param("loginId") String loginId);
 
+    MemberLoginInfo findByKakaoId(@Param("kakaoId") String kakaoId);
+    int insertKakaoMember(@Param("loginId") String loginId, @Param("nickname") String nickname);
+    int insertKakaoAccount(@Param("kakaoId") String kakaoId, @Param("memberId") long memberId);
+
     boolean isActiveAdmin(@Param("loginId") String loginId);
 
     List<Long> findActiveAdminIds();

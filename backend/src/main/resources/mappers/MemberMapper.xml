@@ -3,6 +3,19 @@
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 
 <mapper namespace="com.tripit.member.MemberMapper">
+    <select id="findByKakaoId" resultType="com.tripit.member.MemberLoginInfo">
+        SELECT m.id, m.login_id, m.password_hash, m.status, m.trading_restricted
+        FROM member_oauth_accounts a JOIN members m ON m.id = a.member_id
+        WHERE a.provider = 'KAKAO' AND a.provider_user_id = #{kakaoId}
+    </select>
+    <insert id="insertKakaoMember">
+        INSERT INTO members (login_id, password_hash, email, nickname, member_role, created_at)
+        VALUES (#{loginId}, NULL, NULL, #{nickname}, 'USER', UTC_TIMESTAMP(6))
+    </insert>
+    <insert id="insertKakaoAccount">
+        INSERT INTO member_oauth_accounts (provider, provider_user_id, member_id, created_at)
+        VALUES ('KAKAO', #{kakaoId}, #{memberId}, UTC_TIMESTAMP(6))
+    </insert>
     <insert id="insertMember">
         INSERT INTO members (
         login_id, password_hash, email, nickname, created_at

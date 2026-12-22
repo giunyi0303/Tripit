@@ -3,8 +3,10 @@ import { computed, ref } from 'vue';
 import { sessionPost } from './security.js';
 import AuthShell from './AuthShell.vue';
 import CourseIcon from './CourseIcon.vue';
+import KakaoLoginButton from './KakaoLoginButton.vue';
 
 const emit = defineEmits(['signed-in']);
+defineProps({ kakaoFailed: Boolean });
 const loginId = ref('');
 const password = ref('');
 const showPassword = ref(false);
@@ -41,6 +43,7 @@ async function login() {
   <AuthShell>
     <h1 id="login-heading" class="au-title">로그인</h1>
     <p class="au-sub">트립잇 계정으로 로그인해 주세요.</p>
+    <p v-if="kakaoFailed" class="au-error" role="alert">카카오 로그인을 완료하지 못했어요. 동의 여부와 계정 상태를 확인하고 다시 시도해 주세요.</p>
     <form class="au-fields" aria-labelledby="login-heading" @submit.prevent="login">
       <fieldset :disabled="busy">
         <label class="au-field">아이디
@@ -59,6 +62,7 @@ async function login() {
       <p v-if="feedback" class="au-error" role="alert">{{ feedback }}</p>
       <button class="au-submit login-submit" type="submit" :disabled="busy || !ready">{{ busy ? '로그인 중…' : '로그인' }}</button>
     </form>
+    <KakaoLoginButton :disabled="busy" />
     <p class="au-switch">아직 계정이 없나요? <a href="#/signup">회원가입</a></p>
   </AuthShell>
 </template>

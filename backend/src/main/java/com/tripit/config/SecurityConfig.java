@@ -1,28 +1,36 @@
 package com.tripit.config;
 
 import com.tripit.purchase.PurchaseIssueAccess;
+import com.tripit.member.KakaoOAuth2UserService;
 
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 
 @Configuration
 public class SecurityConfig {
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http, PurchaseIssueAccess purchaseIssueAccess)
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, PurchaseIssueAccess purchaseIssueAccess,
+            ObjectProvider<ClientRegistrationRepository> registrations, KakaoOAuth2UserService kakaoUsers,
+            @Value("${tripit.auth.frontend-base-url}") String frontendBaseUrl)
             throws Exception {
         http
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        .requestMatchers("/oauth2/authorization/kakao", "/login/oauth2/code/kakao").permitAll()
                         .requestMatchers(
                                 HttpMethod.GET,
+                                "/api/health",
                                 "/api/products",
                                 "/api/products/{productId}",
                                 "/api/posts",
@@ -60,6 +68,17 @@ public class SecurityConfig {
                                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED))
                 );
 
+        if (registrations.getIfAvailable() != null) {
+            http.oauth2Login(oauth -> oauth
+                    .userInfoEndpoint(userInfo -> userInfo.userService(kakaoUsers))
+                    .successHandler((request, response, authentication) -> {
+                        String destination = purchaseIssueAccess.canManage(authentication)
+                                ? "/#/admin/purchase-issues" : "/#/";
+                        response.sendRedirect(frontendBaseUrl + destination);
+                    })
+                    .failureHandler((request, response, exception) ->
+                            response.sendRedirect(frontendBaseUrl + "/#/login?kakao=failed")));
+        }
         return http.build();
     }
 }

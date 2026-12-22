@@ -1,0 +1,17 @@
+# Railway backend service variables. Replace the MySQL service name if yours differs.
+# These are Railway reference expressions, not values for a local .env file.
+SPRING_PROFILES_ACTIVE=prod
+TRIPIT_DB_URL=jdbc:mysql://${{MySQL.MYSQLHOST}}:${{MySQL.MYSQLPORT}}/${{MySQL.MYSQLDATABASE}}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
+TRIPIT_DB_USERNAME=${{MySQL.MYSQLUSER}}
+TRIPIT_DB_PASSWORD=${{MySQL.MYSQLPASSWORD}}
+TRIPIT_FRONTEND_BASE_URL=https://YOUR-STABLE-PROJECT.vercel.app
+KAKAO_LOGIN_REDIRECT_URI=https://YOUR-STABLE-PROJECT.vercel.app/login/oauth2/code/kakao
+KAKAO_LOGIN_CLIENT_ID=
+KAKAO_LOGIN_CLIENT_SECRET=
+LLM_PROVIDER=mock
+# Optional: copy the required values privately into Railway, never into Git.
+KAKAO_REST_API_KEY=
+TOUR_API_KEY=
+TOSS_PAYMENT_CLIENT_KEY=
+TOSS_PAYMENT_SECRET_KEY=
+TRIPIT_DEV_IDS=

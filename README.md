@@ -25,6 +25,11 @@
 - 팀 제출본에는 조건 입력 폼과 자연어 입력을 같은 추천 흐름으로 연결하는 계획이 있다. 외부 관광 데이터는 주변 장소 보완에 활용하며 판매 매물은 서비스 DB에서 읽는다.
 - 거래 연동 시 주문 확보가 먼저 완료되면 탈퇴를 보류하고, 탈퇴가 먼저 완료되면 주문에서 매물 확보를 거절하도록 테스트할 예정이다.
 
+## 시연 배포
+
+Railway 백엔드·MySQL과 Vercel 프론트의 설정·순서는 [배포 안내](deploy/README.md)를 따른다.
+실제 Railway 주소를 넣기 전에는 Vercel 배포가 차단된다. 로컬 환경은 기존 방식으로 실행한다.
+
 ## 로컬 실행
 
 Java 17, MySQL 8, Node.js 20.19 이상 또는 22.12 이상이 필요하다. IntelliJ에서 프로젝트 루트를 열고 `backend/build.gradle`을 Gradle 프로젝트로 연결한다.
@@ -71,6 +76,19 @@ npm run dev
 Vite가 표시한 주소(기본 `http://localhost:5173`)로 접속한다. Vue의 `/api` 요청은 Spring의 `8080` 포트로 전달된다.
 
 클립 등급 기능은 기존 DB에 `backend/db/mysql-purchase-issue-penalties.sql`을 실행한다. 정상 구매·판매 완료마다 각각 1점을 집계하며 전액 환불 건은 제외한다. 등급은 0~2점 새싹 거래자, 3~9점 성장하는 거래자, 10~29점 믿음직한 거래자, 30점 이상 든든한 거래자다. 신고 전액 취소 승인 시 판매자에게 조건 불일치 3점, 예약 확인 불가·이미 사용된 티켓 5점을 자동 감점한다. 기타 사유는 추가 감점이 없다. 운영자는 신고 카드의 감점 기록 확인에서 정정 사유를 남기고 감점을 취소할 수 있다.
+
+### 카카오 로그인
+
+기존 개발 DB에는 `backend/db/mysql-kakao-login.sql`을 실행한다. 새 DB의 `mysql-dev.sql`에는 같은 스키마가 포함되어 있다.
+카카오 계정 연결은 `member_oauth_accounts`의 공급자·고유 회원번호로 식별하며 기존 일반 계정과 자동 병합하지 않는다.
+카카오 가입자는 이메일·비밀번호 없이 일반 회원으로 생성된다. 닉네임 미제공 시 `카카오 회원`을 기본값으로 사용하며 내 정보에서 변경할 수 있다.
+
+`backend/.env`에 `KAKAO_LOGIN_CLIENT_ID`, `KAKAO_LOGIN_CLIENT_SECRET`, `KAKAO_LOGIN_REDIRECT_URI`를 설정한다.
+콜백 기본값은 `http://localhost:8080/login/oauth2/code/kakao`이고 카카오 콘솔에 동일하게 등록해야 한다.
+로그인 시작 주소는 `http://localhost:8080/oauth2/authorization/kakao`이다. 성공하면 기존 `/api/me`와 호환되는 세션을 생성한다.
+프론트 복귀 주소는 `TRIPIT_FRONTEND_BASE_URL`로 지정하며 기본값은 `http://localhost:5173`이다.
+실패하면 `/#/login?kakao=failed`로 돌아간다. 탈퇴 계정은 재생성하거나 로그인시키지 않는다.
+현재 단계는 백엔드 계정 연결·세션 생성까지이며, 로그인 버튼 및 카카오 재인증을 이용한 탈퇴는 별도 구현 대상이다.
 
 ### 거래 문제 신고 운영자 설정
 
