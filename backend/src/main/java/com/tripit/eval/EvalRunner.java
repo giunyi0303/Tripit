@@ -36,6 +36,8 @@ public class EvalRunner implements ApplicationRunner {
     private static final long SEED = 7;
     private static final double FAILURE_RATE = 0.3;
     private static final int RETRY_REPEAT = 3;
+    /** 지금 쓰는 버전과, 금액 계산을 서버로 옮긴 버전 */
+    private static final List<String> CALC_VERSIONS = List.of("rule", "parse_v3", "parse_v5");
     /** parse_v2는 이전 조건을 넘기지 않던 방식이다. */
     private static final List<String> EDIT_VERSIONS = List.of("parse_v2", "rule", "parse_edit_v1");
 
@@ -49,6 +51,7 @@ public class EvalRunner implements ApplicationRunner {
     private final PurposeEvaluator purposeEvaluator;
     private final RetryEvaluator retryEvaluator;
     private final StrategyEvaluator strategyEvaluator;
+    private final CalcEvaluator calcEvaluator;
     private final EvalMapper mapper;
     private final ObjectMapper objectMapper;
     private final ApplicationContext context;
@@ -62,11 +65,13 @@ public class EvalRunner implements ApplicationRunner {
     private final Resource editCasesFile;
     private final Resource wishCasesFile;
     private final List<String> wishVersions;
+    private final Resource calcCasesFile;
+    private final int calcRepeat;
 
     public EvalRunner(ParseEvaluator parseEvaluator, QualityEvaluator qualityEvaluator, UrgencyEvaluator urgencyEvaluator,
                       StyleEvaluator styleEvaluator, PreferenceEvaluator preferenceEvaluator, WishEvaluator wishEvaluator, FlowEvaluator flowEvaluator,
                       PurposeEvaluator purposeEvaluator,
-                      RetryEvaluator retryEvaluator, StrategyEvaluator strategyEvaluator, EvalMapper mapper, ObjectMapper objectMapper, ApplicationContext context, Clock clock,
+                      RetryEvaluator retryEvaluator, StrategyEvaluator strategyEvaluator, CalcEvaluator calcEvaluator, EvalMapper mapper, ObjectMapper objectMapper, ApplicationContext context, Clock clock,
                       @Value("${tripit.eval.targets:parse,edit,retry,quality,flow}") List<String> targets,
                       @Value("${tripit.eval.versions:rule,parse_v1,parse_v2}") List<String> versions,
                       @Value("${tripit.eval.scenarios:100}") int scenarios,
@@ -75,7 +80,9 @@ public class EvalRunner implements ApplicationRunner {
                       @Value("${tripit.eval.new-cases:classpath:eval/strategy_cases.jsonl}") Resource newCasesFile,
                       @Value("${tripit.eval.edit-cases:classpath:eval/edit_cases.jsonl}") Resource editCasesFile,
                       @Value("${tripit.eval.wish-cases:classpath:eval/wish_cases.jsonl}") Resource wishCasesFile,
-                      @Value("${tripit.eval.wish-versions:rule,parse_v3,parse_v4}") List<String> wishVersions) {
+                      @Value("${tripit.eval.wish-versions:rule,parse_v3,parse_v4}") List<String> wishVersions,
+                      @Value("${tripit.eval.calc-cases:classpath:eval/calc_cases.jsonl}") Resource calcCasesFile,
+                      @Value("${tripit.eval.calc-repeat:1}") int calcRepeat) {
         this.parseEvaluator = parseEvaluator;
         this.qualityEvaluator = qualityEvaluator;
         this.urgencyEvaluator = urgencyEvaluator;
@@ -86,6 +93,7 @@ public class EvalRunner implements ApplicationRunner {
         this.purposeEvaluator = purposeEvaluator;
         this.retryEvaluator = retryEvaluator;
         this.strategyEvaluator = strategyEvaluator;
+        this.calcEvaluator = calcEvaluator;
         this.mapper = mapper;
         this.objectMapper = objectMapper;
         this.context = context;
@@ -99,6 +107,8 @@ public class EvalRunner implements ApplicationRunner {
         this.editCasesFile = editCasesFile;
         this.wishCasesFile = wishCasesFile;
         this.wishVersions = wishVersions;
+        this.calcCasesFile = calcCasesFile;
+        this.calcRepeat = calcRepeat;
     }
 
     @Override
@@ -141,6 +151,10 @@ public class EvalRunner implements ApplicationRunner {
         if (targets.contains("wish")) {
             List<WishEvaluator.WishCase> wishCases = WishEvaluator.WishCase.load(wishCasesFile, objectMapper);
             out.append(wishEvaluator.run(wishVersions, wishCases).toTable()).append('\n');
+        }
+        if (targets.contains("calc")) {
+            List<EvalCase> calcCases = EvalCase.load(calcCasesFile, objectMapper);
+            out.append(calcEvaluator.run(CALC_VERSIONS, calcCases, calcRepeat).toTable()).append('\n');
         }
         if (targets.contains("quality")) {
             out.append(qualityEvaluator.run(scenarios, SEED, regions).toTable()).append('\n');

@@ -31,6 +31,7 @@
 [전체 README](../README.md)의 순서(`mysql-dev.sql`, `mysql-planned-features.sql`, `mysql-demo-seed.sql`)대로 DB를 만든 뒤 아래를 더 한다. 프론트엔드와 백엔드에 새 패키지를 추가하지 않았으므로 원래대로 `npm install`과 Gradle 빌드만 하면 된다.
 
 1. 코스 알림 테이블: `mysql -u root -p --default-character-set=utf8mb4 < backend/db/mysql-course-alerts.sql` ([코스 알림](#코스-알림))
+1. 받은 코스 알림 지우기: 위 파일을 실행한 DB에 `mysql -u root -p --default-character-set=utf8mb4 < backend/db/mysql-course-alert-hidden.sql`을 한 번 더 실행한다 ([코스 알림](#코스-알림))
 1. 매물 태그 테이블: `mysql -u root -p --default-character-set=utf8mb4 < backend/db/mysql-product-tags.sql` ([매물 규칙 태그](#매물-규칙-태그)). 없어도 추천은 되고, 그때마다 제목으로 계산한다
 2. 시연용 매물(선택): `backend/db/mysql-course-seed.sql`, `backend/db/mysql-demo-photos.sql` ([시연용 매물](#시연용-매물))
 3. 키(선택): `backend/.env`에 GMS·카카오·TourAPI 키와 `TRIPIT_DEV_IDS`, `frontend/.env.local`에 `VITE_KAKAO_MAP_KEY` ([키 설정](#키-설정)). `.env.example` 그대로(`LLM_PROVIDER=mock`)면 키 없이 뜨고 LLM 대신 모의 응답을 쓴다. 키가 없으면 이동시간은 직선거리로 추정하고, 주변 장소는 비우고, 지도 자리에는 안내 문구가 나온다. `LLM_PROVIDER=openai`로 바꾸면 GMS 키가 꼭 있어야 한다.
@@ -196,6 +197,7 @@
 | `GET /api/notifications` | 없음 | `200`, `unreadCount`, `items` 최근 20개 (`id`, `type`, `title`, `body`, `productId`, `link`, `createdAt`, `read`) |
 | `POST /api/notifications/{id}/read`, `POST /api/notifications/read-all` | 없음 | `204` |
 | `GET /api/locations` | `query` (쿼리 문자열) | `200`, 장소 최대 5개 (`name`, `address`, `region`, `regionName`, `latitude`, `longitude`) |
+| `GET /api/locations/suggest` (로그인) | `title` (쿼리 문자열, 상품명 150자 이하) | `200`, `location`, `source` (`TITLE` 상품명으로 바로 찾음, `AI` LLM이 뽑은 검색어로 찾음), `query`. 못 찾으면 `204`, 장소 검색을 못 하면 `503` ([상품명으로 장소 미리 찾기](#상품명으로-장소-미리-찾기)) |
 
 `recommend`의 요청 본문은 다음과 같다. 모든 값이 선택이고 정하지 않은 값은 `null`로 둔다. `previousConditions`도 `nights`를 뺀 같은 형식이다.
 
@@ -308,7 +310,7 @@ DELETE p FROM products p JOIN members m ON m.id = p.seller_id WHERE m.login_id I
 
 | 설정 | 값 |
 | --- | --- |
-| 프롬프트 | `prompts/parse_v3.txt` (`tripit.ai.parse.prompt-version`). `parse_v2`에 희망사항을 더한 것이다 |
+| 프롬프트 | `prompts/parse_v5.txt` (`tripit.ai.parse.prompt-version`). `parse_v3`(희망사항 포함)에서 예산 계산을 서버로 옮긴 것이다 |
 | 응답 스키마 | `schema/parse-output-v3.schema.json` (`parse_v1`, `parse_v2`는 `schema/parse-output.schema.json`) |
 | 다시 요청 프롬프트 | `prompts/parse_retry_v1.txt` (`tripit.ai.parse.retry-prompt-version`) |
 | 응답 제한 시간 | 다시 요청까지 합쳐 6초 (`tripit.ai.parse.timeout`) |
@@ -421,7 +423,7 @@ DELETE p FROM products p JOIN members m ON m.id = p.seller_id WHERE m.login_id I
 | "서핑은 꼭 하고 싶어" | 경포 서핑 강습 + 경포 오션뷰 호텔 + 사천 목공예 미술관 (169,000원). 3개 코스 모두 서핑 포함 |
 | "바다는 좋은데 서핑은 싫어" | 초당 두부 쿠킹 클래스 + 안목 바다 앞 게스트하우스 + 안목 카페 로스팅 클래스 (126,000원). 3개 코스 모두 서핑 없음 |
 
-지금 쓰는 프롬프트는 `parse_v3`다. [희망사항 읽기](#희망사항-읽기)와 기존 52문장 [문장 변환 정확도](#문장-변환-정확도)를 GMS로 재서 `parse_v2`보다 떨어지지 않는 것을 확인하고 바꿨다(2026-12-15). 되돌리려면 `tripit.ai.parse.prompt-version=parse_v2`로 둔다. `parse_v4`(꼭 할 활동, 숙소 조건, 여행 스타일)는 GMS로 재기 전이라 아직 쓰지 않는다. `parse_v3`로도 규칙 보정 덕분에 위 기능은 동작한다.
+지금 쓰는 프롬프트는 `parse_v3`에서 예산 계산만 서버로 옮긴 `parse_v5`다([날짜·금액 계산](#날짜금액-계산)). `parse_v3`는 [희망사항 읽기](#희망사항-읽기)와 기존 52문장 [문장 변환 정확도](#문장-변환-정확도)를 GMS로 재서 `parse_v2`보다 떨어지지 않는 것을 확인하고 바꿨다(2026-12-15). 되돌리려면 `tripit.ai.parse.prompt-version=parse_v2`로 둔다. `parse_v4`(꼭 할 활동, 숙소 조건, 여행 스타일)는 GMS로 재기 전이라 아직 쓰지 않는다. `parse_v3`로도 규칙 보정 덕분에 위 기능은 동작한다.
 
 ## 코스 조합
 
@@ -653,6 +655,14 @@ DB의 UTC 시각은 조회할 때 한국 시간으로 바꿔 계산한다.
 
 이동시간 검증과 주변 장소는 각각 2초까지 기다린다(`tripit.course.verify.deadline`, `tripit.course.filler.deadline`). 처음에 1초였지만 서버 시작 후 첫 호출이 시간을 넘긴 적이 있어 늘렸다. 이후 서버를 4번 새로 켜서 확인한 첫 추천은 0.9~1.1초였고 실패는 없었다(2026-12-14).
 
+## 상품명으로 장소 미리 찾기
+
+코스 추천은 지역과 좌표가 있는 매물만 쓴다. 판매자가 장소를 고르지 않으면 그 매물은 추천에 나오지 않으므로, 판매하기 2단계에 들어올 때 상품명으로 장소를 미리 찾아 채워 둔다. 판매자는 맞는지 보고 지우거나 다시 찾을 수 있다.
+
+1. 상품명 그대로, 그리고 수량(`1박`, `2인`)과 상품 종류(`입장권` 등) 단어를 뺀 상품명으로 카카오 장소 검색을 한다. 찾으면 `source=TITLE`.
+2. 못 찾으면 LLM(`prompts/place_v1.txt`)이 상품명에서 검색어를 하나 뽑고(예: 「부산 영도 흰여울 바다 스테이 1박」 → `부산 영도 흰여울`), 그 검색어로 다시 찾는다. 찾으면 `source=AI`. 위치를 알 수 있는 말이 없으면 LLM은 `null`을 돌려주고 `204`다.
+3. LLM 호출은 `ai_call_logs`에 `call_type=PLACE`로 남는다. 같은 상품명은 메모리에 둔 결과를 다시 쓴다(500개까지). 모의 LLM은 수량을 뺀 앞 두 단어를 검색어로 준다.
+
 ## 추천 이유 생성
 
 `ReasonService`가 코스마다 LLM을 병렬로 호출한다. 할인액과 할인율은 서버가 계산해 넘기고, LLM에는 해당 코스의 데이터만 준다. 프롬프트는 `prompts/reason_v2.txt`, 제한 시간은 5초다.
@@ -712,7 +722,10 @@ DB의 UTC 시각은 조회할 때 한국 시간으로 바꿔 계산한다.
 
 ```sh
 mysql -u root -p --default-character-set=utf8mb4 < backend/db/mysql-course-alerts.sql
+mysql -u root -p --default-character-set=utf8mb4 < backend/db/mysql-course-alert-hidden.sql
 ```
+
+받은 코스 알림은 `코스 알림` 화면에서 하나씩(`DELETE /api/notifications/{id}`) 또는 모두(`DELETE /api/notifications`) 지울 수 있다. `notifications` 행은 지우지 않고 `course_alert_hits.hidden_at`에 지운 시각만 남긴다. 그래서 기다리는 알림의 "알림 N번 받음"과 LLM 지표 대시보드의 발송·열람 통계는 그대로다. `mysql-course-alert-hidden.sql`을 실행하지 않은 DB에서는 받은 알림 목록을 불러오지 못하므로 꼭 실행한다.
 
 ## 실패 시 동작
 
@@ -802,11 +815,11 @@ cd backend
 ./gradlew bootRun --args='--spring.profiles.active=mysql,eval'
 ```
 
-[시연용 매물](#시연용-매물)을 먼저 넣어야 한다. **실제 LLM을 700번 정도 호출하므로** 필요할 때만 실행한다. 25분쯤 걸린다. `quality`와 `urgency`는 LLM을 쓰지 않는다. 결과는 `build/eval`에 텍스트로 남고, 문장 변환 결과는 `eval_cases`와 `eval_results`에도 쌓인다. 일부만 재려면 `--tripit.eval.targets=quality`처럼 `parse`, `edit`(이어서 고치기), `retry`(다시 요청, 합치는 방식), `quality`, `flow`, `urgency`(사용일 임박 가산점), `wish`(희망사항 읽기) 중에서 고른다. `urgency`와 `wish`는 기본 목록에 없다.
+[시연용 매물](#시연용-매물)을 먼저 넣어야 한다. **실제 LLM을 700번 정도 호출하므로** 필요할 때만 실행한다. 25분쯤 걸린다. `quality`와 `urgency`는 LLM을 쓰지 않는다. 결과는 `build/eval`에 텍스트로 남고, 문장 변환 결과는 `eval_cases`와 `eval_results`에도 쌓인다. 일부만 재려면 `--tripit.eval.targets=quality`처럼 `parse`, `edit`(이어서 고치기), `retry`(다시 요청, 합치는 방식), `quality`, `flow`, `urgency`(사용일 임박 가산점), `wish`(희망사항 읽기), `calc`(날짜·금액 계산) 중에서 고른다. `urgency`, `wish`, `calc`는 기본 목록에 없다.
 
 ### 문장 변환 정확도
 
-| 항목 | 규칙 파서 | `parse_v1` | `parse_v2` | `parse_v3` (사용 중) |
+| 항목 | 규칙 파서 | `parse_v1` | `parse_v2` | `parse_v3` |
 | --- | ---: | ---: | ---: | ---: |
 | 필드 정확도 | 83.4% → 94.2% | 93.8% | 96.4% | **96.9%** |
 | 8개 필드 모두 일치 | 40.4% → 69.2% | 71.2% | 80.8% | **82.7%** |
@@ -817,6 +830,35 @@ cd backend
 - 규칙 파서의 뒤쪽 값은 이 측정을 보고 월 없는 날짜, `내일모레` 등을 읽게 고친 뒤의 값이다. 같은 문장으로 다시 쟀으므로 실제보다 높을 수 있다. 선호 태그 정답은 규칙 파서의 키워드와 같은 기준이라 규칙 파서에 유리하다.
 - `parse_v2`가 자주 틀린 것은 `다음 주 토요일`의 날짜 계산, `1박당 20만 원`에 인원까지 곱하는 경우, 월 없이 쓴 `20일`이다. `parse_v3`도 같은 곳에서 틀렸다(희망사항만 더한 버전이라).
 - `parse_v3`는 2026-12-15에 한 번 쟀다(52회 호출). `parse_v2`와의 차이(모두 일치 1문장)는 LLM 답이 매번 조금씩 달라 생기는 차이 안에 있다. 떨어지지 않았다는 것만 확인한 것이다.
+
+### 날짜·금액 계산
+
+`parse_v5`는 `parse_v3`에서 예산만 바꾼 버전이다. LLM은 말한 금액(`budgetAmount`)과 기준(`budgetUnits`: 1인당, 1박당)만 뽑고, 인원과 박 수를 곱하는 계산은 `BudgetCalculator`가 한다. 규칙 파서도 같은 코드를 쓴다. 응답 형식은 그대로다.
+
+2026-12-22에 GMS `gpt-4.1-mini`로 `eval/calc_cases.jsonl`의 40문장을 버전마다 한 번씩 쟀다(80회 호출).
+
+| 항목 | 규칙 파서 | `parse_v3` | `parse_v5` (사용 중) |
+| --- | ---: | ---: | ---: |
+| 예산 | 80.0% | 72.5% | **100.0%** |
+| - 1박당 (14문장) | 100.0% | 28.6% | 100.0% |
+| - 1인당 (10문장) | 90.0% | 90.0% | 100.0% |
+| - 1인당 1박당 (6문장) | 0.0% | 100.0% | 100.0% |
+| - 총액 (10문장) | 90.0% | 100.0% | 100.0% |
+| 시작일 | 100.0% | 82.5% | 87.5% |
+| 8개 필드 모두 일치 | 77.5% | 57.5% | **82.5%** |
+| 평균 응답 시간 | 1ms 미만 | 1.7초 | 1.9초 |
+| 평균 토큰 | 0 | 3,455 | 3,701 |
+
+- `parse_v3`가 틀린 `1박당` 10문장은 인원을 잘못 곱한 것이 9개(박 수에 인원까지 곱함 6, 박 수 대신 인원을 곱함 3), 곱셈 결과가 맞지 않는 것이 1개다.
+- 날짜는 두 버전의 지시가 같으므로 시작일 차이(2문장)는 LLM 답이 흔들린 것으로 본다. `parse_v5`가 날짜를 틀린 5문장은 모두 `다음 주 ○요일`을 이번 주로 읽은 것이다. 규칙 파서는 모두 맞혔다.
+- 문장은 지어낸 것이고 정답은 `parse_v5`를 만들기 전에 정했다. 모두 규칙 파서만으로 끝나지 않고 LLM까지 가는 문장이라 전체 사용자 문장의 정확도가 아니다. 한 번만 쟀다.
+- 기존 52문장과 희망사항 문장은 `parse_v5`로 다시 재지 않았다.
+
+```sh
+./gradlew bootRun --args='--spring.profiles.active=mysql,eval --tripit.eval.targets=calc'
+```
+
+여러 번 재려면 `--tripit.eval.calc-repeat=3`을 더한다. `LLM_PROVIDER=mock`이면 규칙 파서 결과가 나오므로 정확도로 볼 수 없다.
 
 ### 검증에 걸린 답 다시 요청하기
 
@@ -969,7 +1011,7 @@ cd backend
 
 아래 표는 `eval/wish_cases.jsonl`의 처음 40문장으로 잰 것이다. 싫은 취향 8, 일정 밀도 9, 고정 조건 6, 반영하지 못하는 말 10, 아이·실내 5문장에 희망사항이 없는 문장 4개를 섞었다(한 문장에 여러 개가 있기도 하다). 정답은 실행 전에 정했다. 아이·실내는 처음에 반영하지 못하는 말이었는데 [매물 규칙 태그](#매물-규칙-태그)를 만든 뒤 선호로 정답을 바꿨다. `--tripit.eval.targets=wish`로 재며 규칙 파서, `parse_v2`, `parse_v3`를 비교한다. LLM 버전마다 [보정](#희망사항-싫은-것-일정-바꾸면-안-되는-조건)을 한 줄 더 보여주는데, 같은 답으로 계산하므로 LLM을 더 부르지 않는다. 2026-12-15에 GMS `gpt-4.1-mini`로 80회 호출해 쟀다.
 
-| 항목 | 규칙 파서 | `parse_v2` | `parse_v2` + 보정 (전 서비스) | `parse_v3` (사용 중) |
+| 항목 | 규칙 파서 | `parse_v2` | `parse_v2` + 보정 (전 서비스) | `parse_v3` |
 | --- | ---: | ---: | ---: | ---: |
 | 전부 맞음 | 92.5% | 15.0% | 77.5% | **90.0%** |
 | 피할 취향 | 100% | 80.0% | 100% | 100% |
@@ -1108,4 +1150,5 @@ LLM 실패를 확인하려면 호출의 일부를 일부러 실패시킬 수 있
 
 - [ ] 이용 장소 입력을 매물 담당과 확인하고, 매물 수정 화면에도 추가
 - [ ] 실제 사용자 문장을 모아 정확도 다시 측정 (`eval/parse_cases.jsonl`에 추가)
-- [ ] 요일 계산과 `1박당` 예산을 보완한 다음 프롬프트. 지금 문장에 맞추지 않도록 새로 모은 문장으로 비교한다
+- [ ] 기존 52문장과 희망사항 문장을 `parse_v5`로 다시 재서 떨어진 곳이 없는지 확인
+- [ ] 요일 계산도 서버로 옮기기. LLM은 "다음 주 + 토요일"만 뽑는다

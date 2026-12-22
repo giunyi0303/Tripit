@@ -19,8 +19,10 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.time.format.TextStyle;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -45,6 +47,7 @@ public class LlmConditionParser implements ConditionParser {
     private final ConditionSchemaValidator editSchemaValidator = ConditionSchemaValidator.forEdit();
     private final ConditionSchemaValidator wishSchemaValidator = ConditionSchemaValidator.forWishes();
     private final ConditionSchemaValidator mustSchemaValidator = ConditionSchemaValidator.forMusts();
+    private final ConditionSchemaValidator budgetSchemaValidator = ConditionSchemaValidator.forBudgetUnits();
     private final ConditionValidator conditionValidator;
     private final ObjectMapper objectMapper;
     private final ParseProperties props;
@@ -110,13 +113,16 @@ public class LlmConditionParser implements ConditionParser {
 
     /**
      * 고치는 말은 바꿀 필드만 받는다. parse_v3부터는 희망사항 필드가, parse_v4부터는 꼭 할 활동과 숙소 조건이
-     * 있는 스키마를 쓴다.
+     * 있는 스키마를 쓴다. parse_v5는 parse_v3에서 예산만 금액과 기준으로 나눈 것이라 꼭 할 활동 칸이 없다.
      */
     private ConditionSchemaValidator schemaFor(String promptVersion, CourseConditions previous) {
         if (previous != null) {
             return editSchemaValidator;
         }
         int version = promptVersion.matches("parse_v\\d+") ? Integer.parseInt(promptVersion.substring(7)) : 0;
+        if (version == 5) {
+            return budgetSchemaValidator;
+        }
         return version >= 4 ? mustSchemaValidator : version >= 3 ? wishSchemaValidator : schemaValidator;
     }
 
@@ -172,6 +178,9 @@ public class LlmConditionParser implements ConditionParser {
                     response.content(), validFields(node, invalidFields));
         }
 
+        if (validator == budgetSchemaValidator) {
+            node = withTotalBudget((ObjectNode) node, request.userMessage());
+        }
         CourseConditions conditions;
         List<String> unsupported = new ArrayList<>();
         try {
@@ -192,6 +201,26 @@ public class LlmConditionParser implements ConditionParser {
                     response.content(), validFields(node, conditionValidator.invalidFields(conditions, today)));
         }
         return ParseAttempt.success(conditions, usage, unsupported);
+    }
+
+    /** 말한 금액과 기준을 총예산으로 바꾼다. 곱셈은 LLM이 자주 틀려서 서버가 한다. */
+    private static ObjectNode withTotalBudget(ObjectNode node, String sentence) {
+        ObjectNode result = node.deepCopy();
+        JsonNode amount = result.remove("budgetAmount");
+        Set<String> units = new HashSet<>();
+        result.remove("budgetUnits").forEach(unit -> units.add(unit.asString()));
+        Integer people = node.path("people").isNull() ? null : Integer.valueOf(node.path("people").asInt());
+        Integer total = amount.isNull() || !amount.canConvertToLong() ? null : BudgetCalculator.total(amount.asLong(),
+                units.contains("PER_PERSON"), units.contains("PER_NIGHT"), people, nights(node, sentence));
+        return result.put("budget", total);
+    }
+
+    /** 조건 JSON에는 박 수가 없어서, 날짜 없이 "2박 3일"만 말한 문장은 규칙으로 읽는다. */
+    private static Integer nights(ObjectNode node, String sentence) {
+        String start = node.path("startDate").asString("");
+        String end = node.path("endDate").asString("");
+        return isDate(start) && isDate(end) ? Integer.valueOf((int) ChronoUnit.DAYS.between(LocalDate.parse(start), LocalDate.parse(end)))
+                : RuleConditionParser.parseNights(RuleConditionParser.normalize(sentence));
     }
 
     /** 조건 필드 중 검증에 걸리지 않았고 값으로 바꿀 수 있는 것만 남긴다. */

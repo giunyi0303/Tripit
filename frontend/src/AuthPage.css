@@ -1,0 +1,75 @@
+/* 로그인·회원가입 화면. 모든 규칙은 .au 아래에서만 쓴다 */
+.au {
+  --au-ink: #1f2a37; --au-sub: #526071; --au-mute: #8a94a0; --au-line: #e9e1d9; --au-accent: #a8431c; --au-field: #faf7f3;
+  display: grid; place-items: center; min-height: calc(100vh - 140px); padding-block: 48px 72px; color: var(--au-ink);
+}
+.au :where(h1, h2, p, ul, fieldset) { margin: 0; }
+.au :where(p) { color: inherit; line-height: 1.55; }
+.au :where(ul) { padding: 0; list-style: none; }
+.au :where(button) { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.au :where(fieldset) { min-width: 0; padding: 0; border: 0; }
+.au :where(a, button, input):focus-visible { outline: 2px solid var(--au-accent); outline-offset: 2px; }
+
+.au-card { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); width: min(940px, 100%); overflow: hidden; border-radius: 28px; background: white; box-shadow: 0 2px 4px rgba(31, 42, 55, .03), 0 24px 60px rgba(31, 42, 55, .08); }
+
+/* 왼쪽: 소개와 예시 티켓 */
+.au-intro { position: relative; display: grid; align-content: center; gap: 0; padding: 64px 44px; overflow: hidden; background: #fde3d6; }
+.au-intro::before { content: ""; position: absolute; right: -180px; bottom: -220px; width: 560px; height: 560px; border-radius: 50%; background: #fbcdb6; opacity: .75; }
+/* 오른쪽 폼과 나뉘는 티켓 점선과 홈 */
+.au-intro::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; border-right: 2px dashed #efc3ab; }
+.au-intro > * { position: relative; z-index: 1; }
+.au-intro h2 { font-size: clamp(26px, 2.6vw, 34px); font-weight: 900; line-height: 1.3; letter-spacing: -.04em; }
+.au-intro > p { margin-top: 14px; color: #6a5a4f; font-size: 15px; }
+.au-samples { display: grid; gap: 12px; margin-top: 30px; }
+.au-samples li { position: relative; display: grid; grid-template-columns: 96px minmax(0, 1fr) 106px; min-height: 92px; overflow: hidden; border-radius: 18px; background: white; box-shadow: 0 6px 18px rgba(168, 67, 28, .08); }
+.au-sample-art svg { width: 100%; height: 100%; }
+.au-sample-text { display: grid; align-content: center; gap: 3px; min-width: 0; padding: 0 16px; }
+.au-sample-text b { overflow: hidden; font-size: 16px; font-weight: 800; letter-spacing: -.02em; text-overflow: ellipsis; white-space: nowrap; }
+.au-sample-text small { color: var(--au-sub); font-size: 13px; }
+.au-sample-price { position: relative; display: grid; align-content: center; justify-items: center; gap: 2px; border-left: 1.5px dashed #f1d3c3; }
+.au-sample-price::before, .au-sample-price::after { content: ""; position: absolute; left: -8px; width: 14px; height: 14px; border-radius: 50%; background: #fbd9c8; }
+.au-sample-price::before { top: -7px; }
+.au-sample-price::after { bottom: -7px; }
+.au-sample-price em { color: var(--au-accent); font-size: 13px; font-style: normal; font-weight: 800; }
+.au-sample-price b { font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
+
+/* 오른쪽: 폼 */
+.au-form { position: relative; display: grid; align-content: center; padding: 56px 48px; }
+.au-form::before, .au-form::after { content: ""; position: absolute; left: -14px; width: 26px; height: 26px; border-radius: 50%; background: #fffdfa; }
+.au-form::before { top: -13px; }
+.au-form::after { bottom: -13px; }
+.au-title { font-size: clamp(28px, 2.8vw, 34px); font-weight: 900; letter-spacing: -.04em; }
+.au-sub { margin-top: 10px; color: var(--au-sub); font-size: 15px; }
+.au-fields { margin-top: 30px; }
+.au-fields fieldset { display: grid; gap: 18px; }
+.au-field { display: grid; gap: 8px; font-size: 14px; font-weight: 800; }
+.au-input { display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 16px; border: 1.5px solid var(--au-line); border-radius: 13px; background: var(--au-field); transition: border-color .15s, box-shadow .15s, background-color .15s; }
+.au-input:focus-within { border-color: var(--au-accent); background: white; box-shadow: 0 0 0 4px #fbe3d6; }
+.au-input input { flex: 1; width: 100%; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--au-ink); font: inherit; font-size: 15px; font-weight: 600; }
+.au-input input:focus { outline: none; }
+.au-input input::placeholder { color: #a39a91; font-weight: 500; }
+.au-eye { display: grid; flex: none; width: 34px; height: 34px; place-items: center; border-radius: 8px; color: var(--au-sub); }
+.au-eye:hover { background: #f1ebe5; color: var(--au-ink); }
+.au-help { color: var(--au-sub); font-size: 12px; font-weight: 500; }
+.au-help-ok { color: #1f6f5c; }
+.au-error { margin-top: 16px; padding: 10px 12px; border-radius: 10px; background: #fdf0ed; color: #b42318; font-size: 13px; }
+.au-submit { display: grid; width: 100%; height: 54px; margin-top: 24px; place-items: center; border-radius: 14px !important; background: var(--au-accent) !important; color: white !important; font-size: 16px; font-weight: 800; text-decoration: none; transition: background-color .15s; }
+.au-submit:hover:not(:disabled) { background: #8c3514 !important; }
+.au-submit:disabled { background: #efe7e0 !important; color: #8f8277 !important; cursor: not-allowed; }
+.au-switch { margin-top: 22px; color: var(--au-sub); font-size: 14px; text-align: center; }
+.au-switch a { margin-left: 4px; color: var(--au-accent); font-weight: 800; text-underline-offset: 4px; }
+.au-done { display: grid; justify-items: center; gap: 4px; text-align: center; }
+.au-done-icon { display: grid; width: 64px; height: 64px; margin-bottom: 14px; place-items: center; border-radius: 50%; background: #e8f2ef; color: #1f6f5c; }
+.au-done .au-sub { margin-bottom: 8px; }
+
+@media (max-width: 860px) {
+  .au { padding-block: 24px 48px; min-height: 0; }
+  .au-card { grid-template-columns: minmax(0, 1fr); border-radius: 24px; }
+  .au-intro { padding: 30px 24px; }
+  .au-intro::after { top: auto; left: 0; border-right: 0; border-bottom: 2px dashed #efc3ab; }
+  .au-intro h2 { font-size: 22px; }
+  .au-intro > p { margin-top: 6px; font-size: 13px; }
+  .au-samples { display: none; }
+  .au-form { padding: 32px 24px 36px; }
+  .au-form::before, .au-form::after { display: none; }
+}

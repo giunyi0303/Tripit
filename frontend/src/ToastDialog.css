@@ -1,0 +1,56 @@
+/* 알림 토스트와 확인 창. 모든 규칙은 .td- / .tp- 아래에서만 쓴다 */
+.tp-toast { position: fixed; z-index: 60; top: 18px; left: 50%; display: flex; align-items: center; gap: 14px; box-sizing: border-box; width: min(440px, calc(100vw - 32px)); padding: 14px 16px; border: 1px solid #eee3da; border-radius: 22px; background: white; color: #1f2a37; box-shadow: 0 14px 36px rgba(31, 42, 55, .16); transform: translateX(-50%); animation: tp-in .22s ease-out; }
+@keyframes tp-in { from { opacity: 0; transform: translate(-50%, -12px); } }
+.tp-toast-icon { display: grid; flex: none; width: 40px; height: 40px; place-items: center; border-radius: 50%; background: #20685b; color: white; }
+.tp-toast-neutral .tp-toast-icon { background: #7a8197; }
+.tp-toast-error .tp-toast-icon { background: #c9302c; }
+.tp-toast-text { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.tp-toast-text b { font-size: 15.5px; font-weight: 900; letter-spacing: -.02em; line-height: 1.35; }
+.tp-toast-text span { color: #6a7685; font-size: 13.5px; }
+.tp-toast-close { display: grid; flex: none; width: 30px; height: 30px; margin: 0; padding: 0; place-items: center; border: 0; border-radius: 50%; background: none; color: #8a94a0; cursor: pointer; }
+.tp-toast-close:hover { background: #f4efe9; color: #1f2a37; }
+
+.td-backdrop { position: fixed; z-index: 70; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(31, 42, 55, .42); }
+.td-dialog { display: grid; justify-items: center; box-sizing: border-box; width: min(420px, 100%); padding: 34px 28px 28px; border-radius: 30px; background: white; color: #1f2a37; box-shadow: 0 30px 80px rgba(31, 42, 55, .28); text-align: center; animation: td-in .18s ease-out; }
+@keyframes td-in { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+.td-icon { display: grid; width: 70px; height: 70px; place-items: center; border-radius: 50%; background: #efebe5; color: #4b5668; }
+.td-icon-check { background: #e2f1ec; color: #20685b; }
+.td-dialog h2 { margin: 20px 0 0; font-size: 22px; font-weight: 900; letter-spacing: -.03em; }
+.td-message { margin: 10px 0 0; color: #526071; font-size: 14.5px; line-height: 1.65; white-space: pre-line; }
+.td-product { display: flex; align-items: center; gap: 14px; box-sizing: border-box; width: 100%; margin-top: 22px; padding: 12px; border-radius: 18px; background: #faf6f1; text-align: left; }
+.td-product img { flex: none; width: 58px; height: 58px; border-radius: 12px; object-fit: cover; }
+.td-product span { display: grid; gap: 3px; min-width: 0; }
+.td-product b { font-size: 15px; font-weight: 900; overflow-wrap: anywhere; }
+.td-product small { color: #526071; font-size: 14px; }
+.td-actions { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; width: 100%; margin-top: 24px; }
+.td-btn { height: 52px; margin: 0; padding: 0; border: 0; border-radius: 16px; font: inherit; font-size: 16px; font-weight: 800; cursor: pointer; }
+.td-btn-outline { border: 1.5px solid #e3d9cf; background: white; color: #1f2a37; }
+.td-btn-outline:hover { border-color: #c9bcae; }
+.td-btn-dark { background: #3c4659; color: white; }
+.td-btn-dark:hover { background: #2d3546; }
+.td-btn-primary { background: #a8431c; color: white; }
+.td-btn-primary:hover { background: #8c3514; }
+
+/* 안에 입력칸이 있는 창: 왼쪽 정렬 */
+.td-form { justify-items: stretch; max-height: calc(100vh - 40px); overflow-y: auto; text-align: left; }
+.td-form h2 { margin: 0; font-size: 21px; }
+.td-form h2 label { font-weight: inherit; }
+.td-sub { margin: 6px 0 14px; color: #6a7685; font-size: 14px; }
+.td-form .tr-form, .td-form form { display: grid; gap: 12px; }
+.td-form .tr-actions { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; margin-top: 10px; }
+.td-form .tr-actions .tr-btn { height: 50px; border-radius: 15px !important; font-size: 15px; }
+.td-form .tr-error { margin: 0 !important; }
+
+/* 창 안의 글씨는 굵지 않게 */
+.td-dialog, .td-dialog *, .tp-toast, .tp-toast *, .trip-panel-notices, .trip-panel-notices *, .trip-panel-profile, .trip-panel-profile *,
+.cr-editor, .cr-editor *, .pp-dialog, .pp-dialog * { font-weight: 500 !important; }
+.td-dialog h2, .td-dialog b, .tp-toast-text b, .trip-panel-notices h2, .trip-feed-text b, .trip-pf-id b, .cr-editor h2 { font-weight: 600 !important; }
+.td-btn, .td-form .tr-btn, .trip-panel-foot, .trip-pf-row, .trip-more, .trip-notices-readall { font-weight: 600 !important; }
+.td-form { gap: 12px; }
+.td-form > * { margin: 0; }
+.td-sub { margin: -6px 0 4px !important; }
+.td-form .tr-field { display: grid; gap: 6px; font-size: 14px; color: #1f2a37; }
+.td-form textarea, .td-form select, .td-form input[type="file"] { width: 100%; box-sizing: border-box; padding: 12px 14px; border: 1.5px solid #e3d4c8; border-radius: 14px; background: white; color: #1f2a37; font: inherit; font-size: 14.5px; resize: vertical; }
+.td-form textarea:focus, .td-form select:focus { outline: 2px solid #a8431c; outline-offset: 1px; }
+.td-form .tr-actions { margin-top: 6px; }
+.td-form p { line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }

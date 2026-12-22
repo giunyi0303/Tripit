@@ -1,6 +1,9 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import ListingHome from './ListingHome.vue';
+import ConfirmDialog from './ConfirmDialog.vue';
+import CourseIcon from './CourseIcon.vue';
+import './ToastDialog.css';
 import ProductDetail from './ProductDetail.vue';
 import PublicMemberProfile from './PublicMemberProfile.vue';
 import SellListing from './SellListing.vue';
@@ -8,10 +11,10 @@ import PostBoard from './PostBoard.vue';
 import MemberSignup from './MemberSignup.vue';
 import MemberLogin from './MemberLogin.vue';
 import MySales from './MySales.vue';
+import MyPageShell from './MyPageShell.vue';
 import MyListingDetail from './MyListingDetail.vue';
 import MemberProfile from './MemberProfile.vue';
 import MemberWithdrawal from './MemberWithdrawal.vue';
-import MemberPasswordChange from './MemberPasswordChange.vue';
 import TripHeader from './TripHeader.vue';
 import CourseRecommend from './CourseRecommend.vue';
 import SavedCourses from './SavedCourses.vue';
@@ -33,6 +36,9 @@ const profileHash = '#/my/profile';
 const passwordHash = '#/my/profile/password';
 const withdrawalHash = '#/my/profile/withdrawal';
 const toastNotice = ref('');
+const toastKind = ref('success');
+// 내 정보에서 닉네임을 고치는 동안 여행자 패스 카드에 미리 보여 줄 이름
+const nicknamePreview = ref('');
 const openedRoom = ref(null);
 const listingView = ref({ page: 0, type: '', query: '' });
 let toastTimeout;
@@ -43,7 +49,9 @@ function showAccountNotice(message, destination) {
   showToast(message);
 }
 
+// 실패는 빨강, 거절·철회·숨김처럼 되돌리는 처리는 회색, 나머지는 초록으로 보인다. 줄바꿈 뒤는 보조 문구다
 function showToast(message) {
+  toastKind.value = /못했|실패|없어요/.test(message) ? 'error' : /거절|철회|숨겼|취소/.test(message) ? 'neutral' : 'success';
   toastNotice.value = message;
   clearTimeout(toastTimeout);
   toastTimeout = setTimeout(() => { toastNotice.value = ''; }, 4500);
@@ -265,6 +273,7 @@ function signedIn(loginId) {
   authFeedback.value = '';
   if (loginProductId.value) window.location.hash = `#/products/${loginProductId.value}`;
   else if (loginRoomId.value) window.location.hash = `#/chat/${loginRoomId.value}`;
+  else if (loginNext.value) window.location.hash = loginNext.value;
   else window.location.hash = '#/';
   void loadSession();
 }
@@ -295,6 +304,18 @@ const memberProfile = ref(null);
 const publicProductId = computed(() => currentHash.value.match(/^#\/products\/([1-9][0-9]*)$/)?.[1]);
 const loginProductId = computed(() => currentHash.value.match(/^#\/login\?product=([1-9][0-9]*)$/)?.[1]);
 const loginRoomId = computed(() => currentHash.value.match(/^#\/login\?room=([1-9][0-9]*)$/)?.[1]);
+// 판매하기·채팅·내 거래는 로그인한 회원만 쓴다. 로그인하지 않았으면 로그인 화면으로 보내고, 로그인하면 원래 가려던 곳으로 돌아간다
+const memberOnlyHash = hash => hash === '#/sell' || /^#\/(chat|trades)(\/|$)/.test(hash);
+const loginNext = computed(() => {
+  const next = currentHash.value.match(/^#\/login\?next=(.+)$/)?.[1];
+  const hash = next && `#/${decodeURIComponent(next)}`;
+  return hash && memberOnlyHash(hash) ? hash : '';
+});
+watch([currentHash, checkingSession, signedInAs], ([hash, checking, loginId]) => {
+  if (!checking && !loginId && memberOnlyHash(hash)) {
+    window.location.replace(`#/login?next=${encodeURIComponent(hash.slice(2))}`);
+  }
+}, { immediate: true });
 const chatRoomId = computed(() => currentHash.value.match(/^#\/chat\/([1-9][0-9]*)$/)?.[1]);
 const currentRoom = computed(() => {
   const room = openedRoom.value;
@@ -336,31 +357,32 @@ onUnmounted(() => {
               :chat-notifications="chatNotifications" :purchase-notifications="purchaseNotifications"
               :can-manage-purchase-issues="canManagePurchaseIssues"
               @purchase-notification-opened="openPurchaseNotification?.($event)" @logout="logout" />
-  <AdminPendingCounts v-if="canManagePurchaseIssues" :key="signedInAs" :version="adminVersion" />\n  <div v-if="toastNotice" class="profile-toast" role="status">{{ toastNotice }}</div>
+  <AdminPendingCounts v-if="canManagePurchaseIssues" :key="signedInAs" :version="adminVersion" />
+  <div v-if="toastNotice" class="tp-toast" :class="`tp-toast-${toastKind}`" role="status">
+    <span class="tp-toast-icon" aria-hidden="true"><CourseIcon :name="toastKind === 'error' ? 'info' : toastKind === 'neutral' ? 'minus' : 'check'" :size="20" /></span>
+    <span class="tp-toast-text"><b>{{ toastNotice.split('\n')[0] }}</b><span v-if="toastNotice.includes('\n')">{{ toastNotice.split('\n')[1] }}</span></span>
+    <button type="button" class="tp-toast-close" aria-label="알림 닫기" @click="toastNotice = ''"><CourseIcon name="close" :size="16" /></button>
+  </div>
+  <ConfirmDialog />
   <p v-if="authFeedback" class="container signup-error" role="alert">{{ authFeedback }}</p>
   <SellListing v-if="currentHash === sellHash" />
   <PostBoard v-else-if="currentHash === boardHash" />
   <MemberSignup v-else-if="currentHash === signupHash" />
-  <MemberLogin v-else-if="currentHash === loginHash || loginProductId || loginRoomId" @signed-in="signedIn" />
-  <main v-else-if="salesPage || currentHash === profileHash || currentHash === passwordHash || currentHash === withdrawalHash" class="container account-page">
-    <h1>마이페이지</h1>
+  <MemberLogin v-else-if="currentHash === loginHash || loginProductId || loginRoomId || loginNext" @signed-in="signedIn" />
+  <main v-else-if="salesPage || currentHash === profileHash || currentHash === passwordHash || currentHash === withdrawalHash" class="container mp-page">
+    <h1 class="mp-hidden">내 계정</h1>
     <p v-if="checkingSession" role="status">로그인 상태를 확인 중이에요.</p>
     <section v-else-if="!signedInAs" class="message">
       <p>판매 내역을 보려면 로그인해 주세요.</p>
       <a :href="loginHash">로그인</a>
     </section>
-    <template v-else>
-      <nav class="account-tabs" aria-label="마이페이지 메뉴">
-        <a :href="salesHash" :aria-current="salesPage ? 'page' : undefined">내 판매 내역</a>
-        <a :href="profileHash" :aria-current="currentHash === profileHash || currentHash === passwordHash || currentHash === withdrawalHash ? 'page' : undefined">내 정보</a>
-      </nav>
+    <MyPageShell v-else :login-id="signedInAs" :nickname="nickname" :preview="nicknamePreview" :tab="salesPage ? 'sales' : 'profile'">
       <MyListingDetail v-if="detailId" :key="detailId" :listing-id="detailId" />
       <MySales v-else-if="currentHash === salesHash" />
-      <MemberPasswordChange v-else-if="currentHash === passwordHash" @changed="passwordChanged" />
       <MemberWithdrawal v-else-if="currentHash === withdrawalHash" @withdrawn="accountWithdrawn" />
-      <MemberProfile v-else :key="signedInAs" :login-id="signedInAs" :nickname="nickname"
-                     @updated="nickname = $event" />
-    </template>
+      <MemberProfile v-else :key="signedInAs" :login-id="signedInAs" :nickname="nickname" :open-password="currentHash === passwordHash"
+                     @updated="nickname = $event" @preview="nicknamePreview = $event" @password-changed="passwordChanged" />
+    </MyPageShell>
   </main>
   <CourseRecommend v-else-if="currentHash === '#/courses' || currentHash.startsWith('#/courses?')" :signed-in-as="signedInAs" :checking-session="checkingSession" />
   <SavedCourses v-else-if="currentHash === '#/courses/saved'" :signed-in-as="signedInAs" :checking-session="checkingSession" />

@@ -15,4 +15,9 @@ public interface NotificationMapper {
     int markRead(@Param("id") long id, @Param("memberId") long memberId, @Param("now") LocalDateTime now);
 
     int markAllRead(@Param("memberId") long memberId, @Param("now") LocalDateTime now);
+
+    /** 받은 알림 하나를 목록에서 지운다. 다른 회원의 알림이면 아무것도 바꾸지 않는다 */
+    int hide(@Param("id") long id, @Param("memberId") long memberId, @Param("now") LocalDateTime now);
+
+    int hideAll(@Param("memberId") long memberId, @Param("now") LocalDateTime now);
 }

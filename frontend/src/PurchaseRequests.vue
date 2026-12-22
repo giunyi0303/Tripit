@@ -1,8 +1,14 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import ShortcutArt from './ShortcutArt.vue';
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import PurchaseIssueEvidence from './PurchaseIssueEvidence.vue';
 import { sessionPost } from './security.js';
+import { askConfirm } from './confirmDialog.js';
 import { openCardPayment } from './tossPayment.js';
+import { deadlineText, sceneOfListing, typeLabels } from './myListing.js';
+import CourseArt from './CourseArt.vue';
+import CourseIcon from './CourseIcon.vue';
+import './TradePage.css';
 import { issueReasonLabels as issueReasons, issueStatusLabels } from './purchaseIssues.js';
 
 const props = defineProps({ sent: Boolean });
@@ -55,15 +61,21 @@ const visibleRequests = computed(() => {
 const productGroups = computed(() => {
   const groups = new Map();
   for (const request of visibleRequests.value) {
-    if (!groups.has(request.productId)) {
-      groups.set(request.productId, {
+    // 보낸 요청은 요청 하나가 카드 하나, 받은 요청은 상품별로 묶는다
+    const key = props.sent ? `r${request.id}` : String(request.productId);
+    if (!groups.has(key)) {
+      groups.set(key, {
+        key,
         productId: request.productId,
         productTitle: request.productTitle,
         productStatus: request.productStatus,
+        thumbnailUrl: request.productThumbnailUrl,
+        type: request.productType,
+        saleEndsAt: request.productSaleEndsAt,
         requests: [],
       });
     }
-    groups.get(request.productId).requests.push(request);
+    groups.get(key).requests.push(request);
   }
   return Array.from(groups.values());
 });
@@ -87,6 +99,15 @@ const productStatusLabels = {
   SOLD: '판매 완료',
   EXPIRED: '판매 마감',
 };
+const failedPhotos = reactive(new Set());
+const hasPhoto = url => Boolean(url) && !failedPhotos.has(url);
+const shortClock = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit',
+});
+const steps = ['요청', '수락', '결제', '전달'];
+// 완료한 단계 수. 종료된 거래는 진행 표시를 하지 않는다
+const stepsDone = request => ({ REQUESTED: 1, ACCEPTED: 2, PAID: 3, CANCEL_REQUESTED: 3, TRANSFERRED: 4, COMPLETED: 4 })[request.status] ?? 0;
+const sceneOf = (title, type) => sceneOfListing({ title, type });
 const won = new Intl.NumberFormat('ko-KR');
 const clock = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul', dateStyle: 'medium', timeStyle: 'short',
@@ -418,8 +439,19 @@ async function submitRequestAction(request, action) {
   if (submitting.value || props.sent !== paying) return;
   if (request.status !== (paying ? 'ACCEPTED' : 'REQUESTED')) return;
 
-  if (!paying && !window.confirm(`${request.buyerNickname}님의 구매 요청을 ${action === 'accept' ? '수락' : '거절'}할까요?`)) {
-    return;
+  if (!paying) {
+    const accepting = action === 'accept';
+    const confirmed = await askConfirm({
+      title: accepting ? '이 요청을 수락할까요?' : '이 요청을 거절할까요?',
+      message: accepting
+        ? `수락하면 ${request.buyerNickname}님이\n24시간 안에 결제해요.`
+        : `거절하면 되돌릴 수 없고\n${request.buyerNickname}님에게 알림이 가요.`,
+      product: { title: request.productTitle, price: request.priceSnapshot, thumbnailUrl: request.productThumbnailUrl },
+      confirmLabel: accepting ? '수락하기' : '거절하기',
+      icon: accepting ? 'check' : 'close',
+      tone: accepting ? 'primary' : 'dark',
+    });
+    if (!confirmed) return;
   }
 
   submitting.value = true;
@@ -450,7 +482,7 @@ async function submitRequestAction(request, action) {
     } else if (response.status !== 204) {
       throw new Error('Purchase request action failed');
     } else if (!paying) {
-      emit('purchase-notice', action === 'accept' ? '구매 요청을 수락했어요.' : '구매 요청을 거절했어요.');
+      emit('purchase-notice', action === 'accept' ? '구매 요청을 수락했어요\n구매자의 결제를 기다려요' : '구매 요청을 거절했어요');
     }
     await loadRequests();
   } catch {
@@ -470,7 +502,15 @@ function canWithdraw(request) {
 
 async function withdrawRequest(request) {
   if (submitting.value || !canWithdraw(request)) return;
-  if (!window.confirm('이 구매 요청을 철회할까요?')) return;
+  const confirmed = await askConfirm({
+    title: '요청을 철회할까요?',
+    message: '철회하면 다시 구매 요청을 보내야 해요.',
+    product: { title: request.productTitle, price: request.priceSnapshot, thumbnailUrl: request.productThumbnailUrl },
+    confirmLabel: '철회하기',
+    icon: 'close',
+    tone: 'dark',
+  });
+  if (!confirmed) return;
 
   submitting.value = true;
   actionError.value = '';
@@ -559,7 +599,14 @@ async function confirmReceipt(request) {
   if (!props.sent || request.status !== 'TRANSFERRED' || receiptBlockedByIssue(request)
       || submitting.value || transferLoading.value
       || loadingTicketId.value !== null) return;
-  if (!window.confirm(`‘${request.productTitle}’의 티켓 또는 양도 정보를 받았나요? 인수 확인하면 거래가 완료돼요.`)) return;
+  const confirmed = await askConfirm({
+    title: '인수를 확인할까요?',
+    message: '티켓 또는 양도 정보를 받았다면 확인해 주세요.\n확인하면 거래가 완료돼요.',
+    product: { title: request.productTitle, price: request.priceSnapshot, thumbnailUrl: request.productThumbnailUrl },
+    confirmLabel: '인수 확인',
+    icon: 'check',
+  });
+  if (!confirmed) return;
 
   submitting.value = true;
   confirmingReceiptId.value = request.id;
@@ -658,163 +705,170 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="market-panel received-requests" aria-labelledby="received-requests-title">
-    <div class="received-heading">
-      <h2 id="received-requests-title">{{ sent ? '보낸 구매 요청' : '받은 구매 요청' }}</h2>
-      <button v-if="status === 'ready'" type="button" class="received-reject" :disabled="submitting"
-              :aria-pressed="showingHidden" @click="toggleHidden">
-        {{ showingHidden ? '기본 목록 보기' : '숨긴 거래 보기' }}
-      </button>
-      <button v-if="status === 'ready'" type="button" :disabled="submitting || transferLoading || loadingTicketId !== null" @click="loadRequests">새로고침</button>
+  <section class="tr" aria-labelledby="received-requests-title">
+    <h2 id="received-requests-title" class="tr-hidden">{{ showingHidden ? '숨긴 거래' : sent ? '보낸 구매 요청' : '받은 구매 요청' }}</h2>
+    <div v-if="status === 'ready'" class="tr-toolbar">
+      <div v-if="!showingHidden" class="tr-filters" role="group" aria-label="거래 상태 필터">
+        <button v-for="filter in statusFilters" :key="filter.key" type="button"
+                :disabled="submitting || transferLoading || loadingTicketId !== null"
+                :aria-pressed="statusFilter === filter.key" @click="selectStatusFilter(filter.key)">{{ filter.label }}</button>
+      </div>
+      <span v-else class="tr-filters-spacer"></span>
+      <div class="tr-tools">
+        <button type="button" :disabled="submitting" :aria-pressed="showingHidden" @click="toggleHidden">
+          <CourseIcon name="eye" :size="16" />{{ showingHidden ? '기본 목록 보기' : '숨긴 거래' }}
+        </button>
+        <button type="button" :disabled="submitting || transferLoading || loadingTicketId !== null" @click="loadRequests">
+          <CourseIcon name="refresh" :size="16" />새로고침
+        </button>
+      </div>
     </div>
-    <div v-if="status === 'ready' && !showingHidden" class="request-filters" role="group" aria-label="거래 상태 필터">
-      <button v-for="filter in statusFilters" :key="filter.key" type="button"
-              :disabled="submitting || transferLoading || loadingTicketId !== null"
-              :aria-pressed="statusFilter === filter.key" @click="selectStatusFilter(filter.key)">
-        {{ filter.label }}
-      </button>
-    </div>
-    <p v-if="actionError" class="signup-error" role="alert">{{ actionError }}</p>
-    <p v-if="status === 'loading'" role="status">구매 요청을 불러오는 중이에요.</p>
-    <p v-else-if="status === 'login'"><a href="#/login">로그인</a>하면 구매 요청을 볼 수 있어요.</p>
-    <div v-else-if="status === 'error'" role="alert">
+    <p v-if="actionError" class="tr-error" role="alert">{{ actionError }}</p>
+    <p v-if="status === 'loading'" class="tr-note" role="status">구매 요청을 불러오는 중이에요.</p>
+    <p v-else-if="status === 'login'" class="tr-note"><a href="#/login">로그인</a>하면 구매 요청을 볼 수 있어요.</p>
+    <div v-else-if="status === 'error'" class="tr-note" role="alert">
       <p>구매 요청을 불러오지 못했어요.</p>
-      <button type="button" @click="loadRequests">다시 시도</button>
+      <button type="button" class="tr-btn tr-btn-outline" @click="loadRequests">다시 시도</button>
     </div>
-    <p v-else-if="requests.length === 0">
-      {{ showingHidden ? '숨긴 거래가 없어요.' : sent ? '아직 보낸 구매 요청이 없어요.' : '아직 받은 구매 요청이 없어요.' }}
-    </p>
-    <p v-else-if="visibleRequests.length === 0">
-      {{ statusFilter === 'active' ? '진행 중인 거래가 없어요.' : '종료된 거래가 없어요.' }}
-    </p>
-    <div v-else class="received-groups">
-      <section v-for="group in productGroups" :key="group.productId"
-               class="received-group" :aria-labelledby="`request-product-${group.productId}`">
-        <header class="received-group-heading">
-          <h3 :id="`request-product-${group.productId}`">
-            <a :href="`#/products/${group.productId}`">{{ group.productTitle }}</a>
-          </h3>
-          <div class="received-group-meta">
-            <span v-if="productStatusLabels[group.productStatus]" class="received-product-status">
-              {{ productStatusLabels[group.productStatus] }}
-            </span>
-            <span>요청 {{ group.requests.length }}건</span>
+    <div v-else-if="requests.length === 0" class="tr-empty">
+      <span class="tr-empty-icon" aria-hidden="true"><CourseIcon name="ticket" :size="30" /></span>
+      <h3>{{ showingHidden ? '숨긴 거래가 없어요' : sent ? '아직 보낸 구매 요청이 없어요' : '아직 받은 구매 요청이 없어요' }}</h3>
+      <p v-if="!showingHidden">{{ sent ? '마음에 드는 매물에 구매 요청을 보내 보세요.' : '요청이 오면 알림으로 알려 드려요.' }}</p>
+      <a v-if="!showingHidden" class="tr-btn tr-btn-primary" :href="sent ? '#/' : '#/my/sales'">{{ sent ? '매물 둘러보기' : '내 매물 보기' }}</a>
+    </div>
+    <div v-else-if="visibleRequests.length === 0" class="tr-empty">
+      <h3>{{ statusFilter === 'active' ? '진행 중인 거래가 없어요' : '종료된 거래가 없어요' }}</h3>
+    </div>
+    <ul v-else class="tr-groups">
+      <li v-for="group in productGroups" :key="group.key" class="tr-card" :class="{ 'tr-card-sent': sent }"
+          :aria-labelledby="`request-product-${group.key}`">
+        <div class="tr-card-head">
+          <span class="tr-art">
+            <img v-if="hasPhoto(group.thumbnailUrl)" :src="group.thumbnailUrl" alt="" loading="lazy" @error="failedPhotos.add(group.thumbnailUrl)">
+            <ShortcutArt v-else :kind="group.type || 'STAY'" />
+          </span>
+          <div v-if="!sent" class="tr-card-title">
+            <p class="tr-meta">
+              <span v-if="productStatusLabels[group.productStatus]" class="tr-pill" :class="{ 'tr-pill-on': group.productStatus === 'ON_SALE' }">{{ productStatusLabels[group.productStatus] }}</span>
+              <span v-if="group.saleEndsAt">{{ deadlineText(group.saleEndsAt) }}</span>
+            </p>
+            <h3 :id="`request-product-${group.key}`"><a :href="`#/products/${group.productId}`">{{ group.productTitle }}<CourseIcon name="chevron" :size="16" /></a></h3>
+            <small>요청 {{ group.requests.length }}건</small>
           </div>
-        </header>
-        <ul class="received-list">
-          <li v-for="request in group.requests" :key="request.id" class="received-row">
-            <div class="received-info">
-              <div class="received-identity">
-                <span class="buyer-avatar" aria-hidden="true">{{ Array.from((sent ? request.sellerNickname : request.buyerNickname) || '')[0] }}</span>
-                <div class="received-buyer">
-                  <span class="buyer-label">{{ sent ? '판매자' : '구매자' }}</span>
-                  <button v-if="sent ? request.sellerId : request.buyerId" type="button" class="profile-trigger"
-                          aria-haspopup="dialog"
-                          @click="emit('profile-opened', { memberId: sent ? request.sellerId : request.buyerId, requestId: request.id })">
-                    {{ sent ? request.sellerNickname : request.buyerNickname }}
-                  </button>
-                  <strong v-else>{{ sent ? request.sellerNickname : request.buyerNickname }}</strong>
-                  <time :datetime="request.createdAt">{{ clock.format(new Date(request.createdAt)) }}</time>
+        </div>
+        <ul class="tr-reqs">
+          <li v-for="request in group.requests" :key="request.id" class="tr-req">
+            <div class="tr-req-main">
+              <div v-if="sent" class="tr-card-title">
+                <p class="tr-meta">
+                  <span class="tr-pill" :data-status="request.status">{{ statusLabels[request.status] ?? request.status }}</span>
+                  <span v-if="request.issueStatus" class="tr-pill tr-pill-issue" role="status">{{ issueStatusLabels[request.issueStatus] ?? request.issueStatus }}</span>
+                  <time :datetime="request.createdAt">{{ shortClock.format(new Date(request.createdAt)) }} 요청</time>
+                </p>
+                <h3 :id="`request-product-${group.key}`"><a :href="`#/products/${group.productId}`">{{ group.productTitle }}<CourseIcon name="chevron" :size="16" /></a></h3>
+              </div>
+              <div class="tr-who">
+                <span class="tr-avatar" aria-hidden="true">{{ Array.from((sent ? request.sellerNickname : request.buyerNickname) || '')[0] }}</span>
+                <div class="tr-who-text">
+                  <button v-if="sent ? request.sellerId : request.buyerId" type="button" class="tr-who-name"
+                          aria-haspopup="dialog" :aria-label="`${sent ? '판매자' : '구매자'} ${sent ? request.sellerNickname : request.buyerNickname} 프로필`"
+                          @click="emit('profile-opened', { memberId: sent ? request.sellerId : request.buyerId, requestId: request.id })">{{ sent ? request.sellerNickname : request.buyerNickname }}</button>
+                  <strong v-else class="tr-who-name">{{ sent ? request.sellerNickname : request.buyerNickname }}</strong>
+                  <small v-if="!sent"><time :datetime="request.createdAt">{{ shortClock.format(new Date(request.createdAt)) }}</time></small>
+                  <small v-else>{{ sent ? '판매자' : '구매자' }}</small>
                 </div>
               </div>
-              <div class="received-price">요청가 <strong>{{ won.format(request.priceSnapshot) }}원</strong></div>
+              <ol v-if="sent && stepsDone(request)" class="tr-steps" :aria-label="`진행 단계 ${stepsDone(request)}/4`">
+                <li v-for="(name, index) in steps" :key="name" :class="{ done: index < stepsDone(request), now: index === stepsDone(request) }">
+                  <i aria-hidden="true"><CourseIcon v-if="index < stepsDone(request)" name="check" :size="12" /></i>{{ name }}
+                </li>
+              </ol>
+              <p v-else-if="sent" class="tr-meta tr-meta-end">
+                <span class="tr-pill" :data-status="request.status">{{ statusLabels[request.status] ?? request.status }}</span>
+                <span v-if="request.issueStatus" class="tr-pill tr-pill-issue" role="status">{{ issueStatusLabels[request.issueStatus] ?? request.issueStatus }}</span>
+              </p>
             </div>
-            <div class="received-next">
-              <div class="received-summary">
-                <span class="received-status" :data-status="request.status">{{ statusLabels[request.status] ?? request.status }}</span>
-                <span v-if="request.issueStatus" class="received-status issue-status" role="status">
-                  {{ issueStatusLabels[request.issueStatus] ?? request.issueStatus }}
-                </span>
-                <p v-if="sent && request.status === 'TRANSFERRED' && receiptBlockedByIssue(request)" class="received-guidance">
-                  신고 처리 중에는 인수 확인을 할 수 없어요.
-                </p>
-                <p v-if="!sent && request.sellerResponseSubmitted" class="received-guidance" role="status">
-                  소명 제출 완료
-                </p>
-                <p v-if="request.issueDecisionReason" class="received-guidance issue-decision-reason">
-                  <strong>처리 사유</strong> {{ request.issueDecisionReason }}
-                </p>
-                <p v-if="request.issueStatus === 'REFUND_APPROVED'" class="received-guidance">
-                  토스 전액 취소가 확인되면 환불 완료로 바뀌어요.
-                </p>
-                <span v-if="request.status === 'ACCEPTED' && request.paymentDueAt" class="received-deadline">
-                  {{ paymentDeadlinePassed(request) ? "결제 기한이 지났어요." : "결제 기한" }}
+            <div class="tr-stub">
+              <div class="tr-price"><small>요청가</small><strong>{{ won.format(request.priceSnapshot) }}<span>원</span></strong></div>
+              <div class="tr-state">
+                <span v-if="!sent && request.status !== 'REQUESTED'" class="tr-pill" :data-status="request.status">{{ statusLabels[request.status] ?? request.status }}</span>
+                <span v-if="!sent && request.issueStatus" class="tr-pill tr-pill-issue" role="status">{{ issueStatusLabels[request.issueStatus] ?? request.issueStatus }}</span>
+                <p v-if="sent && request.status === 'TRANSFERRED' && receiptBlockedByIssue(request)" class="tr-guide">신고 처리 중에는 인수 확인을 할 수 없어요.</p>
+                <p v-if="!sent && request.sellerResponseSubmitted" class="tr-guide" role="status">소명 제출 완료</p>
+                <p v-if="request.issueDecisionReason" class="tr-guide tr-wrap"><strong>처리 사유</strong> {{ request.issueDecisionReason }}</p>
+                <p v-if="request.issueStatus === 'REFUND_APPROVED'" class="tr-guide">토스 전액 취소가 확인되면 환불 완료로 바뀌어요.</p>
+                <p v-if="request.status === 'ACCEPTED' && request.paymentDueAt" class="tr-guide">
+                  {{ paymentDeadlinePassed(request) ? '결제 기한이 지났어요.' : '결제 기한' }}
                   <time :datetime="request.paymentDueAt">{{ clock.format(new Date(request.paymentDueAt)) }}</time>
-                </span>
-                <span v-else-if="request.status === 'PAID' && request.transferDueAt" class="received-deadline">
+                </p>
+                <p v-else-if="request.status === 'PAID' && request.transferDueAt" class="tr-guide">
                   전달 기한 <time :datetime="request.transferDueAt">{{ clock.format(new Date(request.transferDueAt)) }}</time>
-                </span>
-                <p v-if="sent && request.status === 'REQUESTED'" class="received-guidance">판매자의 수락을 기다리고 있어요.</p>
-                <p v-else-if="!sent && request.status === 'ACCEPTED'" class="received-guidance">구매자의 결제를 기다리고 있어요.</p>
-                <p v-else-if="sent && request.status === 'PAID' && !canRequestCancellation(request)" class="received-guidance">판매자가 양도 정보를 등록하면 확인할 수 있어요.</p>
+                </p>
+                <p v-if="sent && request.status === 'REQUESTED'" class="tr-guide">판매자의 수락을 기다리고 있어요.</p>
+                <p v-else-if="!sent && request.status === 'ACCEPTED'" class="tr-guide">구매자의 결제를 기다리고 있어요.</p>
+                <p v-else-if="sent && request.status === 'PAID' && !canRequestCancellation(request)" class="tr-guide">판매자가 양도 정보를 등록하면 확인할 수 있어요.</p>
               </div>
-              <div v-if="!sent && request.status === 'REQUESTED'" class="received-actions">
-                <button type="button" class="received-reject" :disabled="submitting"
+              <div v-if="!sent && request.status === 'REQUESTED'" class="tr-actions">
+                <button type="button" class="tr-btn tr-btn-outline" :disabled="submitting"
                         @click="submitRequestAction(request, 'reject')">거절</button>
-                <button type="button" :disabled="submitting || group.productStatus !== 'ON_SALE'"
+                <button type="button" class="tr-btn tr-btn-primary" :disabled="submitting || group.productStatus !== 'ON_SALE'"
                         @click="submitRequestAction(request, 'accept')">수락</button>
               </div>
-              <div v-else-if="canWithdraw(request)" class="received-actions">
-                <button type="button" class="received-reject" :disabled="submitting"
+              <div v-else-if="canWithdraw(request)" class="tr-actions">
+                <button type="button" class="tr-btn tr-btn-outline" :disabled="submitting"
                         @click="withdrawRequest(request)">요청 철회</button>
-                <button v-if="request.status === 'ACCEPTED'" type="button"
+                <button v-if="request.status === 'ACCEPTED'" type="button" class="tr-btn tr-btn-primary"
                         :disabled="submitting || paymentDeadlinePassed(request)"
-                        @click="submitRequestAction(request, 'payment')">
-                  결제하기
-                </button>
+                        @click="submitRequestAction(request, 'payment')">결제하기</button>
               </div>
-              <div v-else-if="sent && request.canRequestAgain" class="received-actions">
-                <a :href="`#/products/${request.productId}`">다시 구매 요청</a>
+              <div v-else-if="sent && request.canRequestAgain" class="tr-actions">
+                <a class="tr-btn tr-btn-primary" :href="`#/products/${request.productId}`">다시 구매 요청</a>
               </div>
-              <div v-else-if="sent && ['TRANSFERRED', 'COMPLETED'].includes(request.status)" class="received-actions">
-                <button v-if="request.electronicTicketAvailable" type="button"
-                        :class="{ 'received-reject': request.status === 'TRANSFERRED' }"
+              <div v-else-if="sent && ['TRANSFERRED', 'COMPLETED'].includes(request.status)" class="tr-actions">
+                <button v-if="request.electronicTicketAvailable" type="button" class="tr-btn"
+                        :class="request.status === 'TRANSFERRED' ? 'tr-btn-outline' : 'tr-btn-primary'"
                         :disabled="submitting || loadingTicketId !== null" @click="openTicket(request)">
                   {{ loadingTicketId === request.id ? '불러오는 중…' : '티켓 보기' }}
                 </button>
-                <button v-else type="button" :class="{ 'received-reject': request.status === 'TRANSFERRED' }"
-                        :disabled="submitting || transferLoading" @click="openTransfer(request)">
-                  양도 정보 보기
-                </button>
-                <button v-if="request.status === 'TRANSFERRED'" type="button"
+                <button v-else type="button" class="tr-btn" :class="request.status === 'TRANSFERRED' ? 'tr-btn-outline' : 'tr-btn-primary'"
+                        :disabled="submitting || transferLoading" @click="openTransfer(request)">양도 정보 보기</button>
+                <button v-if="request.status === 'TRANSFERRED'" type="button" class="tr-btn tr-btn-primary"
                         :disabled="submitting || transferLoading || loadingTicketId !== null || receiptBlockedByIssue(request)"
                         @click="confirmReceipt(request)">
                   {{ confirmingReceiptId === request.id ? '확인 중…' : '인수 확인' }}
                 </button>
-                <button v-if="canReportIssue(request)"
-                        type="button" class="received-reject" :disabled="submitting"
+                <button v-if="canReportIssue(request)" type="button" class="tr-btn tr-btn-outline" :disabled="submitting"
                         @click="openIssueReport(request)">문제 신고</button>
               </div>
-              <div v-else-if="sent && request.status === 'CANCEL_REQUESTED'" class="received-actions">
-                <button type="button" class="received-reject" :disabled="submitting" @click="requestCancellation(request)">
+              <div v-else-if="sent && request.status === 'CANCEL_REQUESTED'" class="tr-actions">
+                <button type="button" class="tr-btn tr-btn-outline" :disabled="submitting" @click="requestCancellation(request)">
                   {{ cancellingRequestId === request.id ? '결제 취소 확인 중…' : '결제 취소 다시 시도' }}
                 </button>
               </div>
-              <div v-else-if="canRequestCancellation(request)" class="received-actions">
-                <button type="button" class="received-reject" :disabled="submitting" @click="requestCancellation(request)">
+              <div v-else-if="canRequestCancellation(request)" class="tr-actions">
+                <button type="button" class="tr-btn tr-btn-outline" :disabled="submitting" @click="requestCancellation(request)">
                   {{ cancellingRequestId === request.id ? '접수 중…' : '취소 요청' }}
                 </button>
               </div>
-              <div v-else-if="!sent && request.status === 'PAID'" class="received-actions">
-                <button type="button" :disabled="submitting || transferLoading" @click="openTransfer(request)">
-                  양도 정보 등록
-                </button>
+              <div v-else-if="!sent && request.status === 'PAID'" class="tr-actions">
+                <button type="button" class="tr-btn tr-btn-primary" :disabled="submitting || transferLoading" @click="openTransfer(request)">양도 정보 등록</button>
               </div>
-              <div v-if="showingHidden || canHideRequest(request)" class="received-actions">
-                <button type="button" class="received-reject" :disabled="submitting"
-                        @click="changeRequestVisibility(request)">
+              <div v-if="showingHidden || canHideRequest(request)" class="tr-actions">
+                <button type="button" class="tr-btn tr-btn-outline" :disabled="submitting" @click="changeRequestVisibility(request)">
                   {{ showingHidden ? '기본 목록으로 돌리기' : '목록에서 숨기기' }}
                 </button>
               </div>
-              <div v-if="canSubmitSellerResponse(request)" class="received-actions">
-                <button type="button" class="received-reject" :disabled="submitting"
-                        @click="openIssueReport(request)">소명 제출</button>
+              <div v-if="canSubmitSellerResponse(request)" class="tr-actions">
+                <button type="button" class="tr-btn tr-btn-outline" :disabled="submitting" @click="openIssueReport(request)">소명 제출</button>
               </div>
             </div>
-            <form v-if="issueRequestId === request.id" class="transfer-panel transfer-form"
+            <div v-if="issueRequestId === request.id" class="td-backdrop" @click.self="closeIssueReport" @keydown.esc="closeIssueReport">
+            <form class="td-dialog td-form" role="dialog" aria-modal="true"
                   :aria-label="sent ? '거래 문제 신고' : '판매자 소명'"
                   @submit.prevent="sent ? submitIssueReport(request) : submitSellerResponse(request)">
-              <dl v-if="!sent" class="issue-context">
+              <h2>{{ sent ? '문제를 신고할까요?' : '소명을 제출할까요?' }}</h2>
+              <p class="td-sub">{{ sent ? '운영팀이 확인하고 처리해요.' : '구매자가 신고한 내용에 답해 주세요.' }}</p>
+              <dl v-if="!sent" class="tr-context">
                 <dt>구매자 신고 사유</dt>
                 <dd>{{ issueReasons[request.issueReason] || '사유 없음' }}</dd>
                 <dt>구매자 신고 내용</dt>
@@ -822,215 +876,79 @@ onUnmounted(() => {
               </dl>
               <PurchaseIssueEvidence v-if="!sent" :key="request.id"
                 :url="`/api/me/purchase-requests/${request.id}/issue-report/evidence`" />
-              <label v-if="sent" class="issue-field">
+              <label v-if="sent" class="tr-field">
                 신고 사유
                 <select v-model="issueReason" :disabled="submitting" required>
                   <option disabled value="">사유를 선택해 주세요</option>
                   <option v-for="(label, value) in issueReasons" :key="value" :value="value">{{ label }}</option>
                 </select>
               </label>
-              <label class="issue-field">
+              <label class="tr-field">
                 {{ sent ? '문제 설명' : '소명 내용' }}
                 <textarea v-model="issueDescription" rows="4" maxlength="1000" :disabled="submitting" required />
               </label>
-              <div v-if="sent" class="issue-field">
-                <label class="issue-field">
+              <div v-if="sent" class="tr-field">
+                <label class="tr-field">
                   증빙 이미지 (선택)
-                  <input type="file" accept="image/jpeg,image/png" multiple :disabled="submitting"
-                         @change="addIssueImages">
+                  <input type="file" accept="image/jpeg,image/png" multiple :disabled="submitting" @change="addIssueImages">
                 </label>
                 <small>JPG·PNG 최대 5장 · 한 장당 2MB · 전체 5MB</small>
-                <ul v-if="issueImages.length" class="issue-image-list">
+                <ul v-if="issueImages.length" class="tr-images">
                   <li v-for="(image, index) in issueImages" :key="index">
                     <span>{{ image.name }}</span>
-                    <button type="button" class="received-reject" :disabled="submitting"
+                    <button type="button" class="tr-btn tr-btn-outline" :disabled="submitting"
                             :aria-label="`${image.name} 삭제`" @click="removeIssueImage(index)">삭제</button>
                   </li>
                 </ul>
-                <p v-if="issueImageError" class="signup-error" role="alert">{{ issueImageError }}</p>
+                <p v-if="issueImageError" class="tr-error" role="alert">{{ issueImageError }}</p>
               </div>
-              <p v-if="issueError" class="signup-error" role="alert">{{ issueError }}</p>
-              <div class="received-actions">
-                <button type="button" class="received-reject" :disabled="submitting" @click="closeIssueReport">닫기</button>
-                <button type="submit" :disabled="submitting || (sent && !issueReason) || !issueDescription.trim()">
+              <p v-if="issueError" class="tr-error" role="alert">{{ issueError }}</p>
+              <div class="tr-actions">
+                <button type="button" class="tr-btn tr-btn-outline" :disabled="submitting" @click="closeIssueReport">닫기</button>
+                <button type="submit" class="tr-btn tr-btn-primary" :disabled="submitting || (sent && !issueReason) || !issueDescription.trim()">
                   {{ submitting ? '제출 중…' : sent ? '신고 접수' : '소명 제출' }}
                 </button>
               </div>
             </form>
-            <div v-if="ticketPreview?.requestId === request.id" class="transfer-panel">
-              <strong>전자티켓</strong>
-              <img class="ticket-image" :src="ticketPreview.url" :alt="`${group.productTitle} 전자티켓`"
-                   @error="showTicketError">
-              <div class="received-actions">
-                <button type="button" class="received-reject" @click="closeTicket">닫기</button>
+            </div>
+            <div v-if="ticketPreview?.requestId === request.id" class="td-backdrop" @click.self="closeTicket" @keydown.esc="closeTicket">
+            <div class="td-dialog td-form" role="dialog" aria-modal="true" aria-label="전자티켓">
+              <h2>전자티켓</h2>
+              <img class="tr-ticket-image" :src="ticketPreview.url" :alt="`${group.productTitle} 전자티켓`" @error="showTicketError">
+              <div class="tr-actions">
+                <button type="button" class="tr-btn tr-btn-outline" @click="closeTicket">닫기</button>
               </div>
             </div>
-            <div v-if="transferRequestId === request.id" class="transfer-panel">
-              <form v-if="!sent" class="transfer-form" @submit.prevent="registerTransfer(request)">
-                <label :for="transferFormId">예약번호 및 양도 안내</label>
+            </div>
+            <div v-if="transferRequestId === request.id" class="td-backdrop" @click.self="closeTransfer" @keydown.esc="closeTransfer">
+            <div class="td-dialog td-form" role="dialog" aria-modal="true" aria-label="예약번호 및 양도 안내">
+              <form v-if="!sent" class="tr-form" @submit.prevent="registerTransfer(request)">
+                <h2><label :for="transferFormId">예약번호 및 양도 안내</label></h2>
+                <p class="td-sub">구매자가 이용하는 데 필요한 정보를 적어 주세요.</p>
                 <textarea :id="transferFormId" v-model="transferDetails" rows="4" maxlength="1000" required
                           :disabled="submitting" placeholder="구매자가 이용하는 데 필요한 정보를 입력해 주세요." />
-                <div class="received-actions">
-                  <button type="button" class="received-reject" :disabled="submitting" @click="closeTransfer">취소</button>
-                  <button type="submit" :disabled="submitting || !transferDetails.trim()">
+                <div class="tr-actions">
+                  <button type="button" class="tr-btn tr-btn-outline" :disabled="submitting" @click="closeTransfer">취소</button>
+                  <button type="submit" class="tr-btn tr-btn-primary" :disabled="submitting || !transferDetails.trim()">
                     {{ submitting ? '등록 중…' : '구매자에게 전달' }}
                   </button>
                 </div>
               </form>
               <template v-else>
-                <strong>예약번호 및 양도 안내</strong>
+                <h2>예약번호 및 양도 안내</h2>
                 <p v-if="transferLoading" role="status">양도 정보를 불러오는 중이에요.</p>
-                <p v-else-if="!transferError" class="transfer-details">{{ transferDetails }}</p>
-                <div class="received-actions">
-                  <button type="button" class="received-reject" :disabled="transferLoading" @click="closeTransfer">닫기</button>
+                <p v-else-if="!transferError" class="tr-wrap tr-pre">{{ transferDetails }}</p>
+                <div class="tr-actions">
+                  <button type="button" class="tr-btn tr-btn-outline" :disabled="transferLoading" @click="closeTransfer">닫기</button>
                 </div>
               </template>
-              <p v-if="transferError" role="alert" class="signup-error">{{ transferError }}</p>
+              <p v-if="transferError" role="alert" class="tr-error">{{ transferError }}</p>
+            </div>
             </div>
           </li>
         </ul>
-      </section>
-    </div>
+        <p v-if="!sent && group.requests.some(item => item.status === 'REQUESTED')" class="tr-note-bar">한 명을 수락하면 구매자가 24시간 안에 결제해요.</p>
+      </li>
+    </ul>
   </section>
 </template>
-
-<style scoped>
-.received-heading, .received-group-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-}
-.received-heading h2, .received-heading button, .received-group-heading h3 { margin: 0; }
-.received-heading button {
-  border: 1px solid #dfd4ca;
-  background: #fff;
-  color: #19283a;
-}
-.request-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
-.request-filters button { margin: 0; border: 1px solid #dfd4ca; background: #fff; color: #19283a; }
-.request-filters button[aria-pressed="true"] { border-color: #a44320; background: #f9e7da; color: #823216; }
-.received-groups { display: grid; gap: 16px; margin-top: 20px; }
-.received-group { border: 1px solid #e8ddd3; border-radius: 14px; overflow: hidden; }
-.received-group-heading { flex-wrap: wrap; padding: 15px 18px; background: #faf5f0; }
-.received-group-heading h3 { min-width: 0; font-size: 17px; overflow-wrap: anywhere; }
-.received-group-heading a { color: #19283a; font-weight: 700; text-underline-offset: 3px; }
-.received-group-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  color: #526071;
-  font-size: 13px;
-}
-.received-product-status {
-  padding: 3px 8px;
-  border: 1px solid #e8ddd3;
-  border-radius: 999px;
-  background: white;
-  font-weight: 650;
-}
-.received-list { margin: 0; padding: 0; list-style: none; }
-.received-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, .8fr);
-  gap: 12px 18px;
-  align-items: stretch;
-  border-top: 1px solid #eee3da;
-  padding: 14px 18px;
-}
-.received-info {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.received-identity { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.buyer-avatar {
-  display: grid;
-  flex: 0 0 38px;
-  height: 38px;
-  place-items: center;
-  border-radius: 50%;
-  background: #fae9dc;
-  color: #923919;
-  font-weight: 700;
-}
-.received-buyer, .received-summary { display: grid; gap: 4px; }
-.received-buyer { min-width: 0; overflow-wrap: anywhere; }
-.received-buyer strong { color: #19283a; font-size: 16px; }
-.buyer-label, .received-buyer time, .received-price, .received-deadline, .received-guidance {
-  color: #526071;
-  font-size: 13px;
-}
-.received-price strong { color: #19283a; font-size: 16px; }
-.received-next {
-  display: grid;
-  align-content: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid #eee3da;
-  border-radius: 10px;
-  background: #fdf9f5;
-}
-.received-summary { justify-items: start; }
-.received-guidance { margin: 0; }
-.received-status {
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: #f9e6d7;
-  color: #923919;
-  font-size: 13px;
-  font-weight: 700;
-}
-.received-status[data-status="COMPLETED"] { background: #e6f3e9; color: #1f5c39; }
-.received-status[data-status="CANCELED"], .received-status[data-status="WITHDRAWN"],
-.received-status[data-status="EXPIRED"], .received-status[data-status="SOLD_TO_OTHER"],
-.received-status[data-status="REJECTED"] { background: #eceef1; color: #465468; }
-.received-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-.received-actions button { min-height: 38px; margin: 0; padding: 6px 12px; font-size: 13px; }
-.received-actions a { align-self: center; color: #923919; font-size: 13px; font-weight: 700; }
-.received-actions .received-reject { background: white; color: #923919; border: 1px solid #dfc2b4; }
-.transfer-panel {
-  grid-column: 1 / -1;
-  display: grid;
-  gap: 10px;
-  padding: 14px;
-  border: 1px solid #eee3da;
-  border-radius: 10px;
-  background: #faf5f0;
-}
-.ticket-image { display: block; max-width: 100%; height: auto; margin-inline: auto; }
-.transfer-form { display: grid; gap: 10px; }
-.transfer-form label { font-weight: 700; }
-.issue-context { margin: 0; padding: 12px; background: white; border-radius: 8px; }
-.issue-context dt { font-weight: 700; }
-.issue-context dd { margin: 4px 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.issue-context dd:last-child { margin-bottom: 0; }
-.issue-field { display: grid; gap: 6px; min-width: 0; }
-.issue-image-list { margin: 0; padding: 0; list-style: none; }
-.issue-image-list li { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
-.issue-image-list span { overflow-wrap: anywhere; }
-.issue-status { background: #fff0ca; color: #6e4515; }
-.issue-decision-reason { white-space: pre-wrap; overflow-wrap: anywhere; }
-.transfer-form textarea {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 10px;
-  border: 1px solid #dfc2b4;
-  border-radius: 8px;
-  resize: vertical;
-  font: inherit;
-}
-.transfer-panel p { margin: 0; }
-.transfer-details { white-space: pre-wrap; overflow-wrap: anywhere; }
-@media (max-width: 720px) {
-  .received-row { grid-template-columns: minmax(0, 1fr); }
-}
-@media (max-width: 440px) {
-  .received-group-heading, .received-row { padding-inline: 12px; }
-  .buyer-avatar { flex-basis: 32px; height: 32px; }
-}
-</style>

@@ -1,4 +1,5 @@
 <script setup>
+import { askConfirm } from './confirmDialog.js';
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import PurchaseIssueEvidence from './PurchaseIssueEvidence.vue';
 import PurchaseIssuePenalty from './PurchaseIssuePenalty.vue';
@@ -171,10 +172,13 @@ async function saveStatus(issue, retry = false) {
   const refundAmount = status === 'REFUND_APPROVED' && !retry ? detail.value?.trade.paidAmount : null;
   if (status === 'REFUND_APPROVED' && !retry) {
     if (!refundAmount || detailLoading.value) return;
-    const confirmed = window.confirm(
-      issue.productTitle + '\n구매자에게 ' + money.format(refundAmount) + '원을 전액 환불합니다.'
-        + '\n처리 사유: ' + decisionReason + '\n승인하면 토스 결제 취소가 진행됩니다. 계속할까요?'
-    );
+    const confirmed = await askConfirm({
+      title: '전액 환불을 승인할까요?',
+      message: '구매자에게 ' + money.format(refundAmount) + '원을 전액 환불해요.\n처리 사유: ' + decisionReason + '\n승인하면 토스 결제 취소가 진행돼요.',
+      product: { title: issue.productTitle },
+      confirmLabel: '승인하기',
+      icon: 'check',
+    });
     if (!confirmed) return;
   }
   saving.value = true;

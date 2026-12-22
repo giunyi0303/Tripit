@@ -1,20 +1,26 @@
 /* 헤더 알림 패널과 종 아이콘의 안 읽은 수 */
 .trip-unread { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border: 2px solid white; border-radius: 999px; background: #c2410c; color: white; font-size: 10px; font-weight: 800; line-height: 14px; text-align: center; }
-.trip-notices { display: grid; gap: 8px; }
-.trip-notices > p { margin: 0; color: #526071; }
-.trip-notices ul { display: grid; gap: 6px; max-height: 340px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
-.trip-notices li button { display: grid; gap: 3px; width: 100%; padding: 10px 12px; border: 1px solid #eee3da; border-radius: 10px; background: white; color: #526071; text-align: left; cursor: pointer; }
-.trip-notices li button:hover { border-color: #d98b62; }
-.trip-notices li button.unread { border-color: #f1c7ae; background: #fff6f0; }
-.trip-notices li button.unread b::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: #c2410c; vertical-align: middle; }
-.trip-notices li b { color: #1f2a37; font-size: 14px; }
-.trip-notices li span { font-size: 13px; line-height: 1.45; }
-.trip-notices li small { color: #8a97a8; font-size: 12px; }
-.trip-notices-readall { justify-self: end; padding: 0; border: 0; background: none; color: #a53f1a; font-size: 13px; font-weight: 700; cursor: pointer; }
-.trip-notices-manage { justify-self: start; color: #a53f1a; font-size: 13px; font-weight: 700; }
-
-/* 헤더 종 아이콘: 채팅 알림 수(위 오른쪽)와 겹치지 않게 코스 알림 수는 아래 오른쪽에 */
-.trip-course-count { position: absolute; right: -4px; bottom: -4px; min-width: 16px; padding: 1px 3px; box-sizing: border-box; border: 2px solid white; border-radius: 10px; background: #1f6f5c; color: white; font-size: 10px; font-weight: 800; line-height: 12px; text-align: center; }
-/* 코스 알림이 있으면 종 패널의 "새 알림이 없어요"(채팅 알림 안내)를 숨긴다 */
-#trip-notifications:has(.trip-notices-has-items) > p { display: none; }
-#trip-notifications .trip-notices { margin-top: 4px; }
+.trip-notices { display: grid; gap: 0; }
+/* 채팅·구매·코스 알림이 같이 쓰는 목록 줄 */
+.trip-feed { display: grid; gap: 8px; max-height: 420px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.trip-feed-item { position: relative; display: flex; align-items: flex-start; gap: 12px; width: 100%; box-sizing: border-box; margin: 0; padding: 10px 12px; border: 0; border-radius: 18px; background: transparent; color: #1f2a37; font: inherit; text-align: left; text-decoration: none; cursor: pointer; transition: background-color .15s; }
+.trip-feed-item:hover { background: #faf6f1; }
+.trip-feed-item.unread { background: #fff1ea; }
+.trip-feed-thumb { position: relative; flex: none; display: block; width: 48px; height: 48px; }
+.trip-feed-thumb svg { display: block; width: 100%; height: 100%; border-radius: 13px; }
+.trip-feed-badge { position: absolute; right: -5px; bottom: -5px; display: grid; width: 22px; height: 22px; place-items: center; border: 2px solid white; border-radius: 50%; background: #98a0ab; color: white; }
+.trip-feed-item.unread .trip-feed-badge { background: #a8431c; border-color: #fff1ea; }
+.trip-feed-text { display: grid; flex: 1; gap: 3px; min-width: 0; }
+.trip-feed-text b { color: #1f2a37; font-size: 14px; font-weight: 900; letter-spacing: -.02em; line-height: 1.35; }
+.trip-feed-text span { color: #526071; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.trip-feed-text small { margin: 0; color: #8a97a8; font-size: 12px; }
+.trip-feed-item.unread::after { content: ''; position: absolute; top: 14px; right: 12px; width: 8px; height: 8px; border-radius: 50%; background: #e0592a; }
+.trip-feed-item.unread .trip-feed-text b { padding-right: 14px; }
+.trip-feed-label { margin: 12px 0 4px !important; padding-left: 4px; color: #526071; font-size: 13px; font-weight: 800; }
+.trip-feed-empty { margin: 0; padding: 22px 8px; color: #8a97a8; font-size: 14px; text-align: center; }
+.trip-notices-readall { position: absolute; top: 20px; right: 18px; z-index: 1; margin: 0; padding: 4px 6px; border: 0; border-radius: 8px; background: none; color: #a8431c; font-size: 13px; font-weight: 800; cursor: pointer; }
+.trip-notices-readall:hover { background: #fde8dd; }
+.trip-more { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 38px; margin: 8px 0 0; padding: 0; border: 0; border-radius: 12px; background: #faf6f1; color: #526071; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+.trip-more:hover { background: #fde8dd; color: #a8431c; }
+.trip-more em { color: #a8431c; font-style: normal; }
+.trip-np-body > .trip-feed + .trip-notices { margin-top: 8px; }

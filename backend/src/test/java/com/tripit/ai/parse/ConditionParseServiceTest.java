@@ -389,6 +389,55 @@ class ConditionParseServiceTest {
         assertThat(lastLog().getValidationError()).startsWith("BUSINESS_INVALID").contains("avoid");
     }
 
+    /** parse_v5 답. 날짜, 인원, 금액, 기준만 바꿔 쓴다 */
+    private static String v5(String start, String end, String people, String amount, String units) {
+        return """
+                {"startDate":%s,"endDate":%s,"people":%s,"budgetAmount":%s,"budgetUnits":%s,"region":"BUSAN",
+                 "productTypes":[],"preferences":[],"flexibleDays":0,"avoid":[],"pace":null,"fixedFields":[],
+                 "unsupported":[],"missingFields":[]}""".formatted(start, end, people, amount, units);
+    }
+
+    private Integer budgetOf(String sentence, String json) {
+        promptVersion = "parse_v5";
+        ParseResult result = service(r -> ok(json)).parse(sentence, null);
+        assertThat(result.fallback()).isFalse();
+        return result.conditions().budget();
+    }
+
+    @Test
+    void parse_v5는_금액과_기준만_받고_총예산은_서버가_계산한다() {
+        String start = "\"2027-01-02\"";
+        String end = "\"2027-01-04\"";
+        assertThat(budgetOf("셋이서 1박당 12만 원 정도", v5(start, end, "3", "120000", "[\"PER_NIGHT\"]"))).isEqualTo(240_000);
+        assertThat(requests.get(0).systemPrompt()).contains("\"budgetAmount\"").doesNotContain("\"budget\":");
+        assertThat(budgetOf("셋이서 1인당 12만 원 정도", v5(start, end, "3", "120000", "[\"PER_PERSON\"]"))).isEqualTo(360_000);
+        assertThat(budgetOf("셋이서 1인당 1박에 12만 원 정도", v5(start, end, "3", "120000", "[\"PER_PERSON\",\"PER_NIGHT\"]")))
+                .isEqualTo(720_000);
+        assertThat(budgetOf("셋이서 총 12만 원 정도", v5(start, end, "3", "120000", "[]"))).isEqualTo(120_000);
+    }
+
+    @Test
+    void parse_v5에서_인원이나_박_수를_모르면_총예산은_비운다() {
+        assertThat(budgetOf("1인당 12만 원 정도", v5("null", "null", "null", "120000", "[\"PER_PERSON\"]"))).isNull();
+        assertThat(budgetOf("둘이 1박당 12만 원 정도", v5("null", "null", "2", "120000", "[\"PER_NIGHT\"]"))).isNull();
+        assertThat(budgetOf("부산 정도", v5("null", "null", "2", "null", "[]"))).isNull();
+    }
+
+    @Test
+    void parse_v5는_날짜가_없으면_문장의_박_수로_계산한다() {
+        assertThat(budgetOf("2박 3일 부산 둘이 1박당 10만 원 정도", v5("null", "null", "2", "100000", "[\"PER_NIGHT\"]")))
+                .isEqualTo(200_000);
+    }
+
+    @Test
+    void parse_v5에서_정해지지_않은_기준은_스키마에서_걸러진다() {
+        promptVersion = "parse_v5";
+        ParseResult result = service(r -> ok(v5("null", "null", "2", "100000", "[\"PER_DAY\"]"))).parse("둘이 부산 정도", null);
+
+        assertThat(result.fallback()).isTrue();
+        assertThat(lastLog().getValidationError()).startsWith("SCHEMA_INVALID").contains("budgetUnits");
+    }
+
     private static final String MUSTS = "12월 18일부터 강릉 1박 2일 둘이 30만원, 바다는 좋은데 서핑은 싫고 요트는 꼭 타고 싶어";
 
     @Test

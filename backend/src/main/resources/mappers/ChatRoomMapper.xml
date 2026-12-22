@@ -82,6 +82,14 @@
         SELECT r.id AS room_id,
         p.id AS product_id,
         p.title AS product_title,
+        p.thumbnail_url AS product_thumbnail_url,
+        p.type AS product_type,
+        CASE
+        WHEN p.status = 'ON_SALE' AND p.sale_ends_at &lt;= UTC_TIMESTAMP(6) THEN 'EXPIRED'
+        ELSE p.status
+        END AS product_status,
+        CASE WHEN r.buyer_id = #{memberId} THEN 'BUYER' ELSE 'SELLER' END AS my_role,
+        other_member.id AS other_member_id,
         other_member.nickname AS other_member_nickname,
         last_msg.body AS last_message,
         DATE_FORMAT(

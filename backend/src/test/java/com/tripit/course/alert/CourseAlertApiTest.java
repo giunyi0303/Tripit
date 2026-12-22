@@ -157,6 +157,20 @@ class CourseAlertApiTest {
                 .andExpect(jsonPath("$.productsChecked").value(2))
                 .andExpect(jsonPath("$.notificationsSent").value(1))
                 .andExpect(jsonPath("$.openRate").value(1.0));
+
+        // 받은 알림 지우기: 다른 회원은 못 지우고, 본인이 지우면 목록에서만 빠진다
+        mvc.perform(delete("/api/notifications/" + notificationId).with(user("seller")).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/notifications").with(user("waiter"))).andExpect(jsonPath("$.items.length()").value(1));
+        mvc.perform(delete("/api/notifications/" + notificationId).with(user("waiter")).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/notifications").with(user("waiter")))
+                .andExpect(jsonPath("$.items.length()").value(0))
+                .andExpect(jsonPath("$.unreadCount").value(0));
+        // 받은 횟수와 발송 통계는 그대로 남는다
+        mvc.perform(get("/api/course-alerts").with(user("waiter"))).andExpect(jsonPath("$[0].hitCount").value(1));
+        mvc.perform(get("/api/dev/course-alert-stats").param("days", "0").with(user("dev")))
+                .andExpect(jsonPath("$.notificationsSent").value(1));
     }
 
     @Test

@@ -29,6 +29,8 @@ public class ConditionSchemaValidator {
     private static final String V3_SCHEMA_PATH = "schema/parse-output-v3.schema.json";
     /** parse_v4부터: 꼭 할 활동(requiredActivities)과 숙소 조건(stayPolicy)을 더한 출력 */
     private static final String V4_SCHEMA_PATH = "schema/parse-output-v4.schema.json";
+    /** parse_v5: parse_v3에서 예산을 말한 금액(budgetAmount)과 기준(budgetUnits)으로 나눈 출력 */
+    private static final String V5_SCHEMA_PATH = "schema/parse-output-v5.schema.json";
 
     private final String schemaText;
     private final Schema schema;
@@ -47,6 +49,10 @@ public class ConditionSchemaValidator {
 
     static ConditionSchemaValidator forMusts() {
         return new ConditionSchemaValidator(V4_SCHEMA_PATH);
+    }
+
+    static ConditionSchemaValidator forBudgetUnits() {
+        return new ConditionSchemaValidator(V5_SCHEMA_PATH);
     }
 
     private ConditionSchemaValidator(String path) {

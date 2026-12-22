@@ -1,13 +1,23 @@
 <script setup>
-import { ref } from 'vue';
+import { nextTick, onMounted, ref } from 'vue';
 import { sessionRequest } from './security.js';
+import CourseIcon from './CourseIcon.vue';
 
-const emit = defineEmits(['changed']);
+// 내 정보에서 "변경"을 누르면 비밀번호 줄 아래에 펼쳐지는 입력 칸
+const emit = defineEmits(['changed', 'cancel']);
 const saving = ref(false);
 const current = ref('');
 const password = ref('');
 const confirmation = ref('');
+const shown = ref({ current: false, password: false, confirmation: false });
 const error = ref('');
+const currentInput = ref(null);
+
+onMounted(async () => {
+  await nextTick();
+  currentInput.value?.focus();
+});
+
 async function changePassword() {
   if (saving.value) return;
   error.value = '';
@@ -58,26 +68,41 @@ async function changePassword() {
 </script>
 
 <template>
-  <section class="profile-card password-card" aria-labelledby="password-heading">
-    <h2 id="password-heading">비밀번호 변경</h2>
-    <form class="profile-edit" @submit.prevent="changePassword">
-      <fieldset :disabled="saving" class="password-fields">
-        <label>현재 비밀번호
-          <input ref="currentInput" v-model="current" type="password" autocomplete="current-password" required>
+  <form class="mp-panel" aria-label="비밀번호 변경" @submit.prevent="changePassword">
+    <fieldset :disabled="saving">
+      <label class="mp-field">현재 비밀번호
+        <span class="mp-input">
+          <input ref="currentInput" v-model="current" :type="shown.current ? 'text' : 'password'" autocomplete="current-password" required>
+          <button type="button" class="mp-eye" :aria-label="shown.current ? '현재 비밀번호 숨기기' : '현재 비밀번호 보기'" :aria-pressed="shown.current" @click="shown.current = !shown.current">
+            <CourseIcon :name="shown.current ? 'eyeOff' : 'eye'" :size="20" />
+          </button>
+        </span>
+      </label>
+      <div class="mp-field-pair">
+        <label class="mp-field"><span id="new-password-label">새 비밀번호</span>
+          <span class="mp-input">
+            <input v-model="password" :type="shown.password ? 'text' : 'password'" autocomplete="new-password" placeholder="8자 이상 18자 이하"
+                   aria-labelledby="new-password-label" aria-describedby="new-password-help" required>
+            <button type="button" class="mp-eye" :aria-label="shown.password ? '새 비밀번호 숨기기' : '새 비밀번호 보기'" :aria-pressed="shown.password" @click="shown.password = !shown.password">
+              <CourseIcon :name="shown.password ? 'eyeOff' : 'eye'" :size="20" />
+            </button>
+          </span>
+          <small id="new-password-help" class="mp-hidden">8자 이상 18자 이하로 입력해 주세요.</small>
         </label>
-        <label><span id="new-password-label">새 비밀번호</span>
-          <input v-model="password" type="password" autocomplete="new-password" aria-labelledby="new-password-label" aria-describedby="new-password-help" required>
-          <small id="new-password-help">8자 이상 18자 이하로 입력해 주세요.</small>
+        <label class="mp-field">새 비밀번호 확인
+          <span class="mp-input">
+            <input v-model="confirmation" :type="shown.confirmation ? 'text' : 'password'" autocomplete="new-password" placeholder="한 번 더 입력해 주세요" required>
+            <button type="button" class="mp-eye" :aria-label="shown.confirmation ? '확인 비밀번호 숨기기' : '확인 비밀번호 보기'" :aria-pressed="shown.confirmation" @click="shown.confirmation = !shown.confirmation">
+              <CourseIcon :name="shown.confirmation ? 'eyeOff' : 'eye'" :size="20" />
+            </button>
+          </span>
         </label>
-        <label>새 비밀번호 확인
-          <input v-model="confirmation" type="password" autocomplete="new-password" required>
-        </label>
-      </fieldset>
-      <p v-if="error" class="signup-error" role="alert">{{ error }}</p>
-      <div class="profile-actions">
-        <button type="submit" :disabled="saving">{{ saving ? '저장 중…' : '변경 저장' }}</button>
-        <a href="#/my/profile" class="password-cancel">취소</a>
       </div>
-    </form>
-  </section>
+    </fieldset>
+    <p v-if="error" class="mp-error" role="alert">{{ error }}</p>
+    <div class="mp-actions">
+      <button type="button" class="mp-text-btn" :disabled="saving" @click="emit('cancel')">취소</button>
+      <button type="submit" class="mp-btn mp-btn-primary" :disabled="saving">{{ saving ? '저장 중…' : '저장' }}</button>
+    </div>
+  </form>
 </template>

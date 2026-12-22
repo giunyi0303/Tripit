@@ -9,6 +9,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -57,6 +58,19 @@ public class NotificationController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void readAll(Principal principal) {
         mapper.markAllRead(memberId(principal), LocalDateTime.now(clock.withZone(ZoneOffset.UTC)));
+    }
+
+    /** 받은 알림 지우기. 없거나 다른 회원의 알림이어도 같은 응답을 준다 (알림이 있는지 알려주지 않으려고) */
+    @DeleteMapping("/api/notifications/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void hide(@PathVariable("id") long id, Principal principal) {
+        mapper.hide(id, memberId(principal), LocalDateTime.now(clock.withZone(ZoneOffset.UTC)));
+    }
+
+    @DeleteMapping("/api/notifications")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void hideAll(Principal principal) {
+        mapper.hideAll(memberId(principal), LocalDateTime.now(clock.withZone(ZoneOffset.UTC)));
     }
 
     private Item item(NotificationItem n) {

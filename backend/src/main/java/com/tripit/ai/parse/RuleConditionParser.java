@@ -544,20 +544,8 @@ public class RuleConditionParser implements ConditionParser {
             return null; // "20만 원 이상"은 상한을 알 수 없음
         }
         String before = text.substring(Math.max(0, money.start() - 8), money.start());
-        long total = money.amount();
-        if (PER_PERSON.matcher(before).find()) {
-            if (people == null) {
-                return null;
-            }
-            total *= people;
-        }
-        if (PER_NIGHT.matcher(before).find()) {
-            if (nights == null || nights == 0) {
-                return null;
-            }
-            total *= nights;
-        }
-        return total > 0 && total <= Integer.MAX_VALUE ? (int) total : null;
+        return BudgetCalculator.total(money.amount(), PER_PERSON.matcher(before).find(), PER_NIGHT.matcher(before).find(),
+                people, nights);
     }
 
     private static void addMoney(List<MoneyMention> mentions, boolean[] used, Matcher m, long amount) {

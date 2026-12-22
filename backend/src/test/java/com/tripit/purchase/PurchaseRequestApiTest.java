@@ -2140,6 +2140,10 @@ class PurchaseRequestApiTest {
         String rooms = "/api/chat/rooms";
         String room = rooms + "/10";
         mvc.perform(get(rooms).with(user("buyer"))).andExpect(jsonPath("$[0].unreadCount").value(1));
+        mvc.perform(get(rooms).with(user("buyer"))).andExpect(jsonPath("$[0].myRole").value("BUYER"))
+                .andExpect(jsonPath("$[0].productStatus").isNotEmpty()).andExpect(jsonPath("$[0].productType").isNotEmpty());
+        mvc.perform(get(rooms).with(user("seller"))).andExpect(jsonPath("$[0].myRole").value("SELLER"))
+                .andExpect(jsonPath("$[0].otherMemberId").isNumber());
         mvc.perform(post(room + "/leave").with(user("buyer")).with(csrf()))
                 .andExpect(status().isNoContent());
         mvc.perform(get(rooms).with(user("buyer"))).andExpect(jsonPath("$").isEmpty());

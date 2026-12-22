@@ -5,13 +5,15 @@
         SELECT n.id, n.type, n.title, n.body, n.product_id, h.alert_id, n.created_at, n.read_at
         FROM notifications n
         LEFT JOIN course_alert_hits h ON h.notification_id = n.id
-        WHERE n.member_id = #{memberId} AND n.type = 'COURSE_ALERT'
+        WHERE n.member_id = #{memberId} AND n.type = 'COURSE_ALERT' AND h.hidden_at IS NULL
         ORDER BY n.created_at DESC, n.id DESC
         LIMIT #{limit}
     </select>
 
     <select id="countUnread" resultType="int">
-        SELECT COUNT(*) FROM notifications WHERE member_id = #{memberId} AND type = 'COURSE_ALERT' AND read_at IS NULL
+        SELECT COUNT(*) FROM notifications n
+        LEFT JOIN course_alert_hits h ON h.notification_id = n.id
+        WHERE n.member_id = #{memberId} AND n.type = 'COURSE_ALERT' AND n.read_at IS NULL AND h.hidden_at IS NULL
     </select>
 
     <update id="markRead">
@@ -21,5 +23,18 @@
 
     <update id="markAllRead">
         UPDATE notifications SET read_at = #{now} WHERE member_id = #{memberId} AND type = 'COURSE_ALERT' AND read_at IS NULL
+    </update>
+
+    <!-- 받은 알림 지우기: 알림은 남기고 코스 알림 기록에 숨긴 시각만 적는다 (발송 통계를 지키려고) -->
+    <update id="hide">
+        UPDATE course_alert_hits SET hidden_at = #{now}
+        WHERE notification_id = #{id} AND hidden_at IS NULL
+          AND notification_id IN (SELECT id FROM notifications WHERE id = #{id} AND member_id = #{memberId} AND type = 'COURSE_ALERT')
+    </update>
+
+    <update id="hideAll">
+        UPDATE course_alert_hits SET hidden_at = #{now}
+        WHERE hidden_at IS NULL
+          AND notification_id IN (SELECT id FROM notifications WHERE member_id = #{memberId} AND type = 'COURSE_ALERT')
     </update>
 </mapper>
