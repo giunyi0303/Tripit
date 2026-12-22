@@ -4,13 +4,50 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://railway-backend.invalid/api/:path*" },
-    { "source": "/oauth2/:path*", "destination": "https://railway-backend.invalid/oauth2/:path*" },
-    { "source": "/login/oauth2/:path*", "destination": "https://railway-backend.invalid/login/oauth2/:path*" }
+    {
+      "source": "/api/:path*",
+      "destination": "https://tripit-production.up.railway.app/api/:path*"
+    },
+    {
+      "source": "/oauth2/:path*",
+      "destination": "https://tripit-production.up.railway.app/oauth2/:path*"
+    },
+    {
+      "source": "/login/oauth2/:path*",
+      "destination": "https://tripit-production.up.railway.app/login/oauth2/:path*"
+    }
   ],
   "headers": [
-    { "source": "/api/:path*", "headers": [{ "key": "Cache-Control", "value": "no-store" }, { "key": "CDN-Cache-Control", "value": "no-store" }] },
-    { "source": "/oauth2/:path*", "headers": [{ "key": "Cache-Control", "value": "no-store" }] },
-    { "source": "/login/oauth2/:path*", "headers": [{ "key": "Cache-Control", "value": "no-store" }] }
+    {
+      "source": "/api/:path*",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        },
+        {
+          "key": "CDN-Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    },
+    {
+      "source": "/oauth2/:path*",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    },
+    {
+      "source": "/login/oauth2/:path*",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    }
   ]
 }
