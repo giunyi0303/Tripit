@@ -14,4 +14,8 @@ public class ProductUpdateData {
     LocalDateTime usageStartUtc;
     LocalDateTime usageEndUtc;
     LocalDateTime saleEndsUtc;
+    String region;      // null이면 장소를 바꾸지 않는다
+    String regionName;
+    Double latitude;
+    Double longitude;
 }

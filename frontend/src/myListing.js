@@ -19,9 +19,9 @@ export function kstParts(value) {
   return { ymd: ymdFormat.format(date), month: Number(parts.month), day: Number(parts.day), weekday: parts.weekday, hour: Number(parts.hour) % 24, minute: Number(parts.minute) };
 }
 
-// "오후 3:00". 0시 정각은 "0:00"
+// "오후 3:00", 0시 정각은 "오전 12:00"
 export function timeText(t) {
-  return t.hour === 0 && t.minute === 0 ? '0:00' : `${t.hour < 12 ? '오전' : '오후'} ${t.hour % 12 || 12}:${String(t.minute).padStart(2, '0')}`;
+  return `${t.hour < 12 ? '오전' : '오후'} ${t.hour % 12 || 12}:${String(t.minute).padStart(2, '0')}`;
 }
 // "12월 24일(목) 오후 3:00"
 export function dateTimeText(value) {

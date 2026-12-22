@@ -579,7 +579,7 @@ const previewNote = computed(() => {
               </section>
 
               <section class="sl-section">
-                <h2>어디에서 이용하나요? <small>선택</small></h2>
+                <h2>장소가 어디인가요? <small>선택</small></h2>
                 <p v-if="suggestStatus === 'loading' && !form.location" class="sl-suggest" role="status"><CourseIcon name="sparkle" :size="16" />상품명으로 장소를 찾고 있어요…</p>
                 <p v-else-if="form.location?.suggested" class="sl-suggest">
                   <CourseIcon name="sparkle" :size="16" />{{ form.location.suggested === 'AI' ? 'AI가 상품명을 보고 찾은 장소예요.' : '상품명으로 찾은 장소예요.' }} 맞지 않으면 지우고 다시 찾아 주세요.

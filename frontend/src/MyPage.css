@@ -257,3 +257,21 @@
   .mp-field-pair { grid-template-columns: minmax(0, 1fr); }
   .mp-empty { padding: 40px 18px 44px; }
 }
+
+/* 매물 수정: 이용 장소 */
+.mp-place-box { display: grid; gap: 12px; }
+.mp-place-box > span { display: grid; gap: 2px; }
+.mp-place-box > span small { color: var(--mp-sub); font-size: 13px; }
+.mp-place { display: flex; align-items: center; gap: 14px; padding: 14px 18px 14px 14px; border-radius: 16px; background: #f9f5f1; }
+.mp-place-icon { display: grid; flex: none; width: 44px; height: 44px; place-items: center; border-radius: 12px; background: white; color: var(--mp-accent); }
+.mp-place > div { display: grid; flex: 1; min-width: 0; }
+.mp-place b { font-size: 15px; font-weight: 800; }
+.mp-place small { color: var(--mp-sub); font-size: 13px; overflow-wrap: anywhere; }
+.mp-search { display: flex; align-items: center; gap: 10px; }
+.mp-search .mp-input { flex: 1; }
+.mp-places { display: grid; gap: 6px; }
+.mp-places button { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; width: 100%; padding: 12px 14px; border: 1px solid var(--mp-line); border-radius: 12px; background: white; text-align: left; }
+.mp-places button:hover { border-color: var(--mp-accent); }
+.mp-places button svg { color: var(--mp-accent); }
+.mp-places small { color: var(--mp-sub); font-size: 13px; }
+@media (max-width: 640px) { .mp-search { flex-wrap: wrap; } .mp-search .mp-input { flex-basis: 100%; } }

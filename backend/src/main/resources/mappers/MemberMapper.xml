@@ -71,7 +71,7 @@
 
     <select id="findProfileByLoginId"
             resultType="com.tripit.member.MemberProfileResponse">
-        SELECT login_id, nickname
+        SELECT id AS member_id, login_id, nickname
         FROM members
         WHERE login_id = #{loginId}
         AND status = 'ACTIVE'

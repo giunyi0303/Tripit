@@ -34,6 +34,40 @@ const draft = reactive({
   times: Object.fromEntries(times.map(({ key }) => [key, { ...originalTimes[key] }])),
 });
 const saving = ref(false);
+// 이용 장소: 바꾸지 않으면 서버에 보내지 않고 기존 장소를 둔다
+const newPlace = ref(null);
+const changingPlace = ref(false);
+const placeQuery = ref('');
+const places = ref([]);
+const placeStatus = ref('');
+async function searchPlaces() {
+  const query = placeQuery.value.trim();
+  if (placeStatus.value === 'searching' || !query) return;
+  placeStatus.value = 'searching';
+  places.value = [];
+  try {
+    const response = await fetch(`/api/locations?${new URLSearchParams({ query })}`);
+    if (!response.ok) {
+      placeStatus.value = response.status === 401 || response.status === 403 ? '로그인이 끝났어요. 다시 로그인한 뒤 찾아 주세요.'
+        : response.status === 503 ? '지금은 장소 검색 서비스에 연결할 수 없어요.' : '장소를 검색하지 못했어요. 잠시 후 다시 시도해 주세요.';
+      return;
+    }
+    places.value = await response.json();
+    placeStatus.value = places.value.length ? '' : '찾은 장소가 없어요. 다른 이름이나 주소로 찾아보세요.';
+  } catch {
+    placeStatus.value = '서버에 연결하지 못했어요.';
+  }
+}
+function pickPlace(place) {
+  if (!place.region) {
+    placeStatus.value = '이 장소는 아직 지원하지 않는 지역이에요. 다른 장소를 골라 주세요.';
+    return;
+  }
+  newPlace.value = place;
+  changingPlace.value = false;
+  places.value = [];
+  placeQuery.value = '';
+}
 const error = ref('');
 
 const discount = computed(() => discountPercent(draft.originalPrice, draft.price));
@@ -82,11 +116,12 @@ async function save() {
         usageStartAt: requestTime('usageStartAt'),
         usageEndAt: requestTime('usageEndAt'),
         saleEndsAt: requestTime('saleEndsAt'),
+        ...(newPlace.value ? { region: newPlace.value.region, latitude: newPlace.value.latitude, longitude: newPlace.value.longitude } : {}),
       }),
     });
 
     if (response.status === 204) emit('saved');
-    else if (response.status === 400) error.value = '가격, 인원, 이용 일정과 판매 마감을 확인해 주세요.';
+    else if (response.status === 400) error.value = '가격, 인원, 이용 일정, 판매 마감과 이용 장소를 확인해 주세요.';
     else if (response.status === 404) error.value = '판매가 마감됐거나 수정할 수 없는 매물이에요.';
     else if (response.status === 401 || response.status === 403) error.value = '로그인 상태를 확인해 주세요.';
     else error.value = '변경 내용을 저장하지 못했어요. 다시 시도해 주세요.';
@@ -133,6 +168,33 @@ async function save() {
             <output aria-live="polite">{{ draft.capacity }}명</output>
             <button type="button" aria-label="한 명 늘리기" :disabled="draft.capacity >= 99" @click="changeCapacity(1)"><CourseIcon name="plus" :size="18" /></button>
           </div>
+        </div>
+
+        <div class="mp-place-box">
+          <span><b>이용 장소</b><small>장소가 있어야 AI 코스 추천에 이 매물이 나와요.</small></span>
+          <div v-if="newPlace" class="mp-place">
+            <span class="mp-place-icon"><CourseIcon name="pin" :size="20" /></span>
+            <div><b>{{ newPlace.name }}</b><small>{{ newPlace.address }}</small></div>
+            <button type="button" class="mp-text-btn" @click="newPlace = null">되돌리기</button>
+          </div>
+          <div v-else-if="!changingPlace" class="mp-place">
+            <span class="mp-place-icon"><CourseIcon name="pin" :size="20" /></span>
+            <div><b>{{ listing.regionName || '정하지 않음' }}</b><small>{{ listing.regionName ? '지금 저장된 지역이에요' : '장소가 없어 코스 추천에 나오지 않아요' }}</small></div>
+            <button type="button" class="mp-text-btn" @click="changingPlace = true">{{ listing.regionName ? '장소 바꾸기' : '장소 정하기' }}</button>
+          </div>
+          <template v-else>
+            <div class="mp-search">
+              <span class="mp-input"><input :value="placeQuery" maxlength="100" aria-label="장소 이름이나 주소" placeholder="장소 이름이나 주소" @input="placeQuery = $event.target.value" @keydown.enter.prevent="!$event.isComposing && searchPlaces()"></span>
+              <button type="button" class="mp-btn mp-btn-outline" :disabled="placeStatus === 'searching' || !placeQuery.trim()" @click="searchPlaces">{{ placeStatus === 'searching' ? '찾는 중…' : '장소 찾기' }}</button>
+              <button type="button" class="mp-text-btn" @click="changingPlace = false; places = []; placeStatus = ''">취소</button>
+            </div>
+            <ul v-if="places.length" class="mp-places">
+              <li v-for="place in places" :key="`${place.name}-${place.address}`">
+                <button type="button" @click="pickPlace(place)"><CourseIcon name="pin" :size="16" /><b>{{ place.name }}</b><small>{{ place.address }}</small></button>
+              </li>
+            </ul>
+            <p v-if="placeStatus && placeStatus !== 'searching'" class="mp-hint" role="status">{{ placeStatus }}</p>
+          </template>
         </div>
 
         <div class="mp-times">

@@ -78,18 +78,21 @@ public class ProductService {
 
     // 이용 장소는 선택 입력이다. 입력했으면 지역과 좌표가 모두 있어야 한다.
     private void applyLocation(ProductCreateRequest request) {
-        request.setRegionName(null);
-        if (request.getRegion() == null && request.getLatitude() == null && request.getLongitude() == null) {
-            return;
+        Region region = resolveLocation(request.getRegion(), request.getLatitude(), request.getLongitude());
+        request.setRegionName(region == null ? null : region.name());
+    }
+
+    // 셋 다 없으면 null(장소 없음), 일부만 있거나 범위를 벗어나면 잘못된 요청이다
+    private Region resolveLocation(String regionCode, Double latitude, Double longitude) {
+        if (regionCode == null && latitude == null && longitude == null) {
+            return null;
         }
-        Region region = regionRegistry.find(request.getRegion()).orElse(null);
-        Double latitude = request.getLatitude();
-        Double longitude = request.getLongitude();
+        Region region = regionRegistry.find(regionCode).orElse(null);
         if (region == null || latitude == null || longitude == null
                 || !(latitude >= 33 && latitude <= 39) || !(longitude >= 124 && longitude <= 132)) {
             throw new IllegalArgumentException("이용 장소를 다시 선택해 주세요.");
         }
-        request.setRegionName(region.name());
+        return region;
     }
 
     @Transactional
@@ -147,10 +150,14 @@ public class ProductService {
                 usageStartAt, usageEndAt, saleEndsAt
         );
 
+        Region region = resolveLocation(request.getRegion(), request.getLatitude(), request.getLongitude());
+
         long sellerId = lockActiveSellerId(loginId);
         ProductUpdateData data = new ProductUpdateData(
                 title.strip(), request.getPrice(), request.getOriginalPrice(), request.getCapacity(),
-                toUtc(usageStartAt), toUtc(usageEndAt), toUtc(saleEndsAt)
+                toUtc(usageStartAt), toUtc(usageEndAt), toUtc(saleEndsAt),
+                region == null ? null : region.code(), region == null ? null : region.name(),
+                region == null ? null : request.getLatitude(), region == null ? null : request.getLongitude()
         );
 
         if (productMapper.updateActiveProduct(productId, sellerId, data) == 0) {
