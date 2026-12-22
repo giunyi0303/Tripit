@@ -8,6 +8,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ProductionSettingsTest {
     @Test
+    void bootstrapIsAnExplicitOptInProfile() {
+        new ApplicationContextRunner()
+                .withInitializer(new ConfigDataApplicationContextInitializer())
+                .withPropertyValues("spring.profiles.active=prod,bootstrap")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    var env = context.getEnvironment();
+                    assertThat(env.getProperty("spring.sql.init.mode")).isEqualTo("always");
+                    assertThat(env.getProperty("spring.sql.init.schema-locations")).isEqualTo("classpath:db/railway-schema.sql");
+                    assertThat(context.getResource("classpath:db/railway-schema.sql").exists()).isTrue();
+                });
+    }
+
+    @Test
     void productionUsesRailwayPortAndSecureFirstPartySessionCookies() {
         new ApplicationContextRunner()
                 .withInitializer(new ConfigDataApplicationContextInitializer())
