@@ -3,7 +3,8 @@ import { onMounted, onUnmounted, ref, watch } from 'vue';
 import { dayColor, kakaoMapKey, loadKakaoMaps, stopNo } from './kakaoMap.js';
 
 // 일차별 일정 [{ dayNo, entries: [{ lat, lng, title, filler }] }]
-const props = defineProps({ days: { type: Array, required: true } });
+// focusDay: 그날(dayNo)만 그린다. 번호와 색은 전체 일정 기준 그대로다. 비우면 모든 날을 그린다
+const props = defineProps({ days: { type: Array, required: true }, focusDay: { type: Number, default: null } });
 
 const container = ref();
 const status = ref(kakaoMapKey ? 'loading' : 'no-key');
@@ -27,6 +28,7 @@ function draw() {
   const bounds = new kakao.maps.LatLngBounds();
   let points = 0;
   props.days.forEach((day, dayIndex) => {
+    if (props.focusDay != null && day.dayNo !== props.focusDay) return;
     const color = dayColor(dayIndex);
     const path = [];
     day.entries.forEach((entry, index) => {
@@ -66,6 +68,7 @@ onMounted(async () => {
 
 // 매물을 바꾸면 마커와 동선을 다시 그린다.
 watch(() => props.days, draw, { deep: true });
+watch(() => props.focusDay, draw);
 
 onUnmounted(() => {
   layers.forEach(layer => layer.setMap(null));

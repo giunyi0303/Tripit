@@ -6,8 +6,8 @@ const won = new Intl.NumberFormat('ko-KR');
 </script>
 
 <template>
-  <div class="course-tradeoffs">
-    <p class="course-tradeoffs-title">
+  <div class="cr-tradeoffs">
+    <p class="cr-tradeoffs-title">
       {{ tradeOffs.currentCourses ? `지금 조건으로는 코스가 ${tradeOffs.currentCourses}개예요.` : '지금 조건 그대로는 코스가 없어요.' }}
       하나만 바꾸면 더 있어요.
     </p>
