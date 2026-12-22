@@ -22,13 +22,17 @@ function openPurchase(notification) {
   emit('purchase-notification-opened', notification);
 }
 
-const tabs = [
+const tabs = computed(() => props.canManagePurchaseIssues ? [
+  { path: '#/admin/purchase-issues', label: '거래 문제 관리' },
+  { path: '#/admin/products', label: '매물 관리' },
+  { path: '#/admin/members', label: '회원 관리' },
+] : [
   { path: '#/', label: '양도 상품' },
   { path: '#/courses', label: '코스 추천' },
   { path: '#/sell', label: '판매하기' },
   { path: '#/chat', label: '채팅' },
   { path: '#/trades', label: '내 거래' },
-];
+]);
 const openPanel = ref('');
 const controls = ref();
 const bell = ref();
@@ -36,6 +40,7 @@ const profile = ref();
 const courseUnread = ref(0);
 const activeTab = computed(() => {
   const hash = props.currentHash || '#/';
+  if (hash.startsWith('#/admin/purchase-issues')) return '#/admin/purchase-issues';
   if (hash.startsWith('#/products/')) return '#/';
   if (hash.startsWith('#/chat/')) return '#/chat';
   if (hash === '#/trades/sales') return '#/trades';
@@ -139,7 +144,7 @@ onUnmounted(() => {
               <span class="trip-selected">선택됨</span>
             </div>
             <a href="#/my/profile" class="trip-panel-action" @click="closePanel">내 정보</a>
-            <a href="#/my/sales" class="trip-panel-action" @click="closePanel">내 판매 내역</a>
+            <a v-if="!canManagePurchaseIssues" href="#/my/sales" class="trip-panel-action" @click="closePanel">내 판매 내역</a>
             <a v-if="canManagePurchaseIssues" href="#/admin/purchase-issues" class="trip-panel-action" @click="closePanel">거래 문제 관리</a>
             <button type="button" class="trip-panel-action" :disabled="loggingOut"
                     @click="$emit('logout')">로그아웃</button>

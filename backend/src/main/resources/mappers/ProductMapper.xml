@@ -2,7 +2,9 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.tripit.product.ProductMapper">
     <sql id="activeSaleCondition">
-        status = 'ON_SALE' AND sale_ends_at &gt; UTC_TIMESTAMP(6)
+        status = 'ON_SALE' AND admin_stopped = FALSE AND sale_ends_at &gt; UTC_TIMESTAMP(6)
+        AND NOT EXISTS (SELECT 1 FROM members blocked
+                        WHERE blocked.id = products.seller_id AND blocked.trading_restricted = TRUE)
     </sql>
 
     <sql id="availableConditions">
@@ -145,7 +147,8 @@
         LEFT JOIN members m ON m.id = p.seller_id
         WHERE p.id = #{productId}
         AND (
-            (p.status = 'ON_SALE' AND p.sale_ends_at &gt; UTC_TIMESTAMP(6))
+            (p.status = 'ON_SALE' AND p.admin_stopped = FALSE AND p.sale_ends_at &gt; UTC_TIMESTAMP(6)
+             AND (m.id IS NULL OR m.trading_restricted = FALSE))
             <if test="loginId != null">
                 OR (p.status = 'RESERVED' AND EXISTS (
                     SELECT 1

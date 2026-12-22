@@ -70,7 +70,9 @@
                (et.product_id IS NOT NULL AND pp.approved_at IS NOT NULL
                    AND pp.payment_key IS NOT NULL AND pr.status IN ('TRANSFERRED', 'COMPLETED'))
                    AS electronic_ticket_available,
-               (p.status = 'ON_SALE' AND p.seller_id IS NOT NULL AND p.sale_ends_at &gt; UTC_TIMESTAMP(6)
+               (p.status = 'ON_SALE' AND p.admin_stopped = FALSE AND seller.trading_restricted = FALSE
+                   AND NOT EXISTS (SELECT 1 FROM members blocked WHERE blocked.id = pr.buyer_id AND blocked.trading_restricted = TRUE)
+                   AND p.seller_id IS NOT NULL AND p.sale_ends_at &gt; UTC_TIMESTAMP(6)
                    AND <include refid="withdrawalStatus"/> IN ('WITHDRAWN', 'EXPIRED')
                    AND NOT EXISTS (
                        SELECT 1 FROM purchase_requests newer
@@ -146,7 +148,8 @@
 
     <update id="releaseReservation">
         UPDATE products
-        SET status = CASE WHEN sale_ends_at &gt; UTC_TIMESTAMP(6) THEN 'ON_SALE' ELSE 'EXPIRED' END,
+        SET status = CASE WHEN admin_stopped = TRUE THEN 'STOPPED'
+                          WHEN sale_ends_at &gt; UTC_TIMESTAMP(6) THEN 'ON_SALE' ELSE 'EXPIRED' END,
             version = version + 1
         WHERE id = #{productId} AND status = 'RESERVED'
     </update>
@@ -156,7 +159,7 @@
         SET status = 'RESERVED', version = version + 1
         WHERE id = #{productId}
           AND seller_id = #{sellerId}
-          AND status = 'ON_SALE'
+          AND status = 'ON_SALE' AND admin_stopped = FALSE
           AND sale_ends_at &gt; UTC_TIMESTAMP(6)
     </update>
 
@@ -239,12 +242,16 @@
         WHERE id = #{requestId} AND buyer_id = #{buyerId} AND status = 'ACCEPTED'
     </update>
 
+    <select id="findProductSellerId" resultType="java.lang.Long">
+        SELECT seller_id FROM products WHERE id = #{productId}
+    </select>
+
     <select id="lockProduct"
             resultType="com.tripit.purchase.PurchaseRequestMapper$ProductForPurchase">
         SELECT id, seller_id,
                price,
                status,
-               (status = 'ON_SALE' AND sale_ends_at &gt; UTC_TIMESTAMP(6)) AS available
+               (status = 'ON_SALE' AND admin_stopped = FALSE AND sale_ends_at &gt; UTC_TIMESTAMP(6)) AS available
         FROM products
         WHERE id = #{productId}
         FOR UPDATE

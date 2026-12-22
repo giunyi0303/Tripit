@@ -16,7 +16,7 @@
         FROM products p
         JOIN members m ON m.id = p.seller_id
         WHERE p.id = #{productId}
-        AND p.status = 'ON_SALE'
+        AND p.status = 'ON_SALE' AND p.admin_stopped = FALSE AND m.trading_restricted = FALSE
         AND p.sale_ends_at &gt; UTC_TIMESTAMP(6)
         AND m.status = 'ACTIVE'
     </select>

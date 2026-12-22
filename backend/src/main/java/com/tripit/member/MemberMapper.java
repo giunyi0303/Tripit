@@ -24,6 +24,8 @@ public interface MemberMapper {
 
     Long lockActiveMemberId(@Param("loginId") String loginId);
 
+    Long lockActiveTradingMemberId(@Param("loginId") String loginId);
+
     Long lockActiveTradeMemberId(@Param("memberId") long memberId);
 
     boolean hasOngoingPurchase(@Param("memberId") long memberId);

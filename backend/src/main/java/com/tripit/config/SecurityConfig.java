@@ -37,7 +37,7 @@ public class SecurityConfig {
                                 "/api/courses/edit", "/api/courses/anchor")
                         .permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/admin/purchase-issues/access").authenticated()
-                        .requestMatchers("/api/admin/purchase-issues", "/api/admin/purchase-issues/**")
+                        .requestMatchers("/api/admin", "/api/admin/**")
                         .access((authentication, context) ->
                                 new AuthorizationDecision(purchaseIssueAccess.canManage(authentication.get())))
                         .anyRequest().authenticated()

@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.tripit.course.saved.SavedCourseMapper">
-    <sql id="sellable">p.status = #{onSale} AND p.sale_ends_at &gt; #{now}</sql>
+    <sql id="sellable">
+        p.status = #{onSale} AND p.admin_stopped = FALSE AND p.sale_ends_at &gt; #{now}
+        AND NOT EXISTS (SELECT 1 FROM members blocked
+                        WHERE blocked.id = p.seller_id AND blocked.trading_restricted = TRUE)
+    </sql>
 
     <insert id="insertCourse" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
         INSERT INTO courses (

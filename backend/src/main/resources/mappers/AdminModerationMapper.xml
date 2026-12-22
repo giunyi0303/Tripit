@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tripit.admin.AdminModerationMapper">
+    <select id="pendingCounts" resultType="com.tripit.admin.AdminModerationMapper$PendingCounts">
+        SELECT COALESCE(SUM(CASE WHEN status = 'SUBMITTED' THEN 1 ELSE 0 END), 0) AS submitted,
+               COALESCE(SUM(CASE WHEN status = 'IN_REVIEW' THEN 1 ELSE 0 END), 0) AS in_review,
+               COALESCE(SUM(CASE WHEN status = 'REFUND_APPROVED' THEN 1 ELSE 0 END), 0) AS refund_pending
+        FROM purchase_issue_reports
+    </select>
+
+    <sql id="productColumns">
+        p.id, p.title, p.status, p.admin_stopped, p.version, p.seller_id, seller.nickname AS seller_nickname,
+        (SELECT COUNT(*) FROM purchase_issue_reports i JOIN purchase_requests r ON r.id = i.request_id
+         WHERE r.product_id = p.id) AS report_count,
+        (SELECT COUNT(*) FROM purchase_issue_reports i JOIN purchase_requests r ON r.id = i.request_id
+         WHERE r.product_id = p.id AND i.status IN ('SUBMITTED', 'IN_REVIEW', 'REFUND_APPROVED')) AS pending_reports
+    </sql>
+    <select id="findProducts" resultType="com.tripit.admin.AdminModerationMapper$ProductRow">
+        SELECT <include refid="productColumns"/>
+        FROM products p LEFT JOIN members seller ON seller.id = p.seller_id
+        <where>
+            <if test="query != ''">
+                AND (LOCATE(LOWER(#{query}), LOWER(p.title)) &gt; 0 OR CONCAT('', p.id) = #{query})
+            </if>
+            <if test="filter == 'REPORTED'">
+                AND EXISTS (SELECT 1 FROM purchase_issue_reports i JOIN purchase_requests r ON r.id = i.request_id
+                            WHERE r.product_id = p.id)
+            </if>
+            <if test="filter == 'STOPPED'">AND p.admin_stopped = TRUE</if>
+        </where>
+        ORDER BY p.id DESC LIMIT #{limit} OFFSET #{offset}
+    </select>
+    <select id="findProduct" resultType="com.tripit.admin.AdminModerationMapper$ProductRow">
+        SELECT <include refid="productColumns"/>
+        FROM products p LEFT JOIN members seller ON seller.id = p.seller_id WHERE p.id = #{id}
+    </select>
+    <select id="lockProduct" resultType="com.tripit.admin.AdminModerationMapper$ProductState">
+        SELECT admin_stopped, version FROM products WHERE id = #{id} FOR UPDATE
+    </select>
+    <update id="stopProduct">
+        UPDATE products
+        SET admin_stopped = TRUE, status = CASE WHEN status = 'ON_SALE' THEN 'STOPPED' ELSE status END,
+            version = version + 1
+        WHERE id = #{id} AND version = #{version} AND admin_stopped = FALSE
+    </update>
+
+    <sql id="memberColumns">
+        m.id, m.login_id, m.nickname, m.status, m.member_role AS role, m.trading_restricted, m.restriction_version,
+        (SELECT COUNT(*) FROM purchase_requests r WHERE r.buyer_id = m.id OR r.seller_id = m.id) AS trade_count,
+        (SELECT COUNT(*) FROM purchase_issue_reports i JOIN purchase_requests r ON r.id = i.request_id
+         WHERE r.seller_id = m.id) AS report_count,
+        (SELECT COUNT(*) FROM purchase_issue_reports i JOIN purchase_requests r ON r.id = i.request_id
+         WHERE r.seller_id = m.id AND i.status IN ('REFUND_APPROVED', 'REFUNDED')) AS confirmed_issue_count
+    </sql>
+    <select id="findMembers" resultType="com.tripit.admin.AdminModerationMapper$MemberRow">
+        SELECT <include refid="memberColumns"/> FROM members m
+        <where>
+            <if test="query != ''">
+                AND (LOCATE(LOWER(#{query}), LOWER(m.login_id)) &gt; 0
+                     OR LOCATE(LOWER(#{query}), LOWER(m.nickname)) &gt; 0 OR CONCAT('', m.id) = #{query})
+            </if>
+            <if test="filter == 'RESTRICTED'">AND m.trading_restricted = TRUE</if>
+            <if test="filter == 'REPORTED'">
+                AND EXISTS (SELECT 1 FROM purchase_issue_reports i JOIN purchase_requests r ON r.id = i.request_id
+                            WHERE r.seller_id = m.id)
+            </if>
+        </where>
+        ORDER BY m.id DESC LIMIT #{limit} OFFSET #{offset}
+    </select>
+    <select id="findMember" resultType="com.tripit.admin.AdminModerationMapper$MemberRow">
+        SELECT <include refid="memberColumns"/> FROM members m WHERE m.id = #{id}
+    </select>
+    <select id="lockMember" resultType="com.tripit.admin.AdminModerationMapper$MemberState">
+        SELECT login_id, member_role AS role, status, trading_restricted, restriction_version
+        FROM members WHERE id = #{id} FOR UPDATE
+    </select>
+    <update id="restrictMember">
+        UPDATE members SET trading_restricted = #{restricted}, restriction_version = restriction_version + 1
+        WHERE id = #{id} AND restriction_version = #{version} AND trading_restricted &lt;&gt; #{restricted}
+    </update>
+    <select id="findTrades" resultType="com.tripit.admin.AdminModerationMapper$TradeRow">
+        SELECT r.id AS request_id, p.title AS product_title, r.buyer_id, r.seller_id,
+               r.price_snapshot AS amount, r.status, r.created_at
+        FROM purchase_requests r JOIN products p ON p.id = r.product_id
+        WHERE r.buyer_id = #{id} OR r.seller_id = #{id}
+        ORDER BY r.id DESC LIMIT #{limit} OFFSET #{offset}
+    </select>
+    <select id="findReports" resultType="com.tripit.admin.AdminModerationMapper$ReportRow">
+        SELECT i.request_id, p.title AS product_title, r.buyer_id, r.seller_id,
+               i.reason, i.description, i.status, i.decision_reason, i.created_at
+        FROM purchase_issue_reports i JOIN purchase_requests r ON r.id = i.request_id
+        JOIN products p ON p.id = r.product_id
+        <where>
+            <if test="productId != null">AND r.product_id = #{productId}</if>
+            <if test="memberId != null">AND (r.buyer_id = #{memberId} OR r.seller_id = #{memberId})</if>
+        </where>
+        ORDER BY i.created_at DESC, i.request_id DESC LIMIT #{limit} OFFSET #{offset}
+    </select>
+    <select id="findEvents" resultType="com.tripit.admin.AdminModerationMapper$Event">
+        SELECT id, action, reason, actor_login_id, created_at FROM admin_moderation_events
+        <where>
+            <if test="productId != null">product_id = #{productId}</if>
+            <if test="memberId != null">member_id = #{memberId}</if>
+        </where>
+        ORDER BY id DESC
+    </select>
+    <insert id="insertEvent">
+        INSERT INTO admin_moderation_events (product_id, member_id, action, reason, actor_login_id, created_at)
+        VALUES (#{productId,jdbcType=BIGINT}, #{memberId,jdbcType=BIGINT}, #{action}, #{reason}, #{loginId}, UTC_TIMESTAMP(6))
+    </insert>
+</mapper>

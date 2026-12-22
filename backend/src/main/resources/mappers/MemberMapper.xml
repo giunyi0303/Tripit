@@ -12,7 +12,7 @@
         )
     </insert>
     <select id="findByLoginId" resultType="com.tripit.member.MemberLoginInfo">
-        SELECT id, login_id, password_hash, status
+        SELECT id, login_id, password_hash, status, trading_restricted
         FROM members
         WHERE login_id = #{loginId}
     </select>
@@ -32,9 +32,15 @@
         FOR UPDATE
     </select>
 
+    <select id="lockActiveTradingMemberId" resultType="java.lang.Long">
+        SELECT id FROM members
+        WHERE login_id = #{loginId} AND status = 'ACTIVE' AND trading_restricted = FALSE
+        FOR UPDATE
+    </select>
+
     <select id="lockActiveTradeMemberId" resultType="java.lang.Long">
         SELECT id FROM members
-        WHERE id = #{memberId} AND status = 'ACTIVE'
+        WHERE id = #{memberId} AND status = 'ACTIVE' AND trading_restricted = FALSE
         FOR UPDATE
     </select>
 

@@ -7,6 +7,8 @@ CREATE TABLE IF NOT EXISTS members (
     nickname VARCHAR(50) NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     member_role VARCHAR(20) NOT NULL DEFAULT 'USER',
+    trading_restricted BOOLEAN NOT NULL DEFAULT FALSE,
+    restriction_version INT NOT NULL DEFAULT 0,
     created_at DATETIME(6) NOT NULL
 );
 
@@ -29,7 +31,22 @@ CREATE TABLE IF NOT EXISTS products (
     sale_ends_at DATETIME(6) NOT NULL,
     created_at DATETIME(6) NOT NULL,
     seller_id BIGINT NULL,
+    admin_stopped BOOLEAN NOT NULL DEFAULT FALSE,
     version INT NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS admin_moderation_events (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    product_id BIGINT NULL,
+    member_id BIGINT NULL,
+    action VARCHAR(24) NOT NULL,
+    reason VARCHAR(500) NOT NULL,
+    actor_login_id VARCHAR(50) NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    INDEX idx_admin_events_product (product_id, id),
+    INDEX idx_admin_events_member (member_id, id),
+    FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE,
+    FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS ai_call_logs (
@@ -104,6 +121,8 @@ CREATE TABLE IF NOT EXISTS purchase_requests (
     ),
     reservation_expires_at DATETIME(6) NULL,
     transfer_due_at DATETIME(6) NULL,
+    transferred_at DATETIME(6) NULL,
+    completed_at DATETIME(6) NULL,
     transfer_reminded_at DATETIME(6) NULL,
     cancellation_requested_at DATETIME(6) NULL,
     created_at DATETIME(6) NOT NULL,
@@ -145,6 +164,21 @@ CREATE TABLE IF NOT EXISTS purchase_issue_reports (
         FOREIGN KEY (request_id) REFERENCES purchase_requests(id),
     CONSTRAINT chk_purchase_issue_reports_reason
         CHECK (reason IN ('INVALID_RESERVATION', 'ALREADY_USED', 'DIFFERENT_TERMS', 'OTHER'))
+);
+
+CREATE TABLE IF NOT EXISTS purchase_issue_history (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    request_id BIGINT NOT NULL,
+    action VARCHAR(24) NOT NULL,
+    previous_status VARCHAR(20) NULL,
+    status VARCHAR(20) NULL,
+    reason VARCHAR(500) NULL,
+    amount INT NULL,
+    actor_login_id VARCHAR(50) NULL,
+    actor_nickname VARCHAR(50) NULL,
+    created_at DATETIME(6) NOT NULL,
+    INDEX idx_purchase_issue_history_request (request_id, id),
+    FOREIGN KEY (request_id) REFERENCES purchase_issue_reports(request_id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS purchase_issue_penalties (
