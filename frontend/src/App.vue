@@ -4,6 +4,7 @@ import ListingHome from './ListingHome.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 import CourseIcon from './CourseIcon.vue';
 import './ToastDialog.css';
+import './PageWidth.css';
 import ProductDetail from './ProductDetail.vue';
 import PublicMemberProfile from './PublicMemberProfile.vue';
 import SellListing from './SellListing.vue';

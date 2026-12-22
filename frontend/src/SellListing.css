@@ -207,6 +207,7 @@
 .sl-ticket-rows { display: grid; gap: 6px; }
 .sl-ticket-rows li { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 10px; border: 1.5px solid transparent; border-radius: 10px; color: #39485a; font-size: 14px; }
 .sl-ticket-rows li .cr-icon { flex: none; color: var(--sl-sub); }
+.sl-ticket-rows .sl-row-hint { min-height: 0; padding: 4px 10px; color: var(--sl-mute); font-size: 13px; }
 .sl-row-empty { border: 1.5px dashed #ddd4cb !important; border-radius: 10px; color: var(--sl-mute) !important; }
 .sl-empty-text { color: #c4bcb4; }
 .sl-ticket-price { position: relative; display: grid; gap: 4px; padding: 18px 22px 22px; border-top: 1.5px dashed #e4d9ce; }

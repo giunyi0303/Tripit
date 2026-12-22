@@ -54,7 +54,7 @@ const product = ref(null);
 const productPhotoFailed = ref(false);
 const purchasing = ref(false);
 const purchaseError = ref('');
-const productStatuses = { ON_SALE: '판매중', RESERVED: '예약중', SOLD: '거래완료' };
+const productStatuses = { ON_SALE: '판매 중', RESERVED: '예약 중', SOLD: '거래 완료' };
 const productStatus = computed(() => product.value?.status ?? props.room?.productStatus);
 const statusText = computed(() => productStatuses[productStatus.value] ?? '판매종료');
 const discount = computed(() => discountPercent(product.value?.originalPrice, product.value?.price));

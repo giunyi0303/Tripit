@@ -373,7 +373,7 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <section class="pd-card pd-steps-card" aria-labelledby="steps-title">
+      <section v-if="!isMine" class="pd-card pd-steps-card" aria-labelledby="steps-title">
         <h2 id="steps-title">구매는 이렇게 진행돼요</h2>
         <ol class="pd-steps">
           <li v-for="step in steps" :key="step.title">

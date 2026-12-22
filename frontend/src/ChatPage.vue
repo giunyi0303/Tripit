@@ -26,8 +26,8 @@ const filters = [
   { key: 'sell', label: '판매' },
   { key: 'unread', label: '안 읽음' },
 ];
-const statusLabels = { ON_SALE: '판매중', RESERVED: '예약중', SOLD: '거래완료' };
-const statusLabel = status => statusLabels[status] ?? '판매종료';
+const statusLabels = { ON_SALE: '판매 중', RESERVED: '예약 중', SOLD: '거래 완료' };
+const statusLabel = status => statusLabels[status] ?? '판매 종료';
 
 const visibleRooms = computed(() => rooms.value.filter(entry => {
   if (filter.value === 'buy') return entry.myRole === 'BUYER';

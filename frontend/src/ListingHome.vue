@@ -338,8 +338,6 @@ onUnmounted(() => {
 .travel-card-body h3, .travel-card-body p { margin: 0; }
 .listing-use { color: #526071; font-size: 13px; }
 .travel-card-body .market-price { margin-top: auto; padding-top: 5px; }
-.market-home { width: min(1240px, calc(100% - 96px)); }
-@media (max-width: 700px) { .market-home { width: calc(100% - 40px); } }
 .market-listing-section > h2 { margin: 0 0 14px; font-size: 24px; font-weight: 800; letter-spacing: -.03em; line-height: 1.3; }
 .home-course-callout { margin-top: 12px; padding-block: 20px 8px; border-top: 1px solid #eee6df; }
 .home-course-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 20px; margin-bottom: 18px; }
@@ -378,5 +376,8 @@ onUnmounted(() => {
   gap: 16px;
   margin-top: 24px;
 }
-.listing-pagination button { margin: 0; }
+.listing-pagination button { height: 40px; margin: 0; padding: 0 20px; border: 1.5px solid #e3d9cf; border-radius: 999px; background: white; color: #1f2a37; font-size: 14px; font-weight: 700; }
+.listing-pagination button:hover:not(:disabled) { border-color: #a8431c; color: #a8431c; }
+.listing-pagination button:disabled { border-color: #efe8e1; background: #f7f3ef; color: #b5aca3; cursor: not-allowed; }
+.listing-pagination span { color: #526071; font-size: 14px; }
 </style>
