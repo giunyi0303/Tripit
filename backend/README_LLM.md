@@ -12,6 +12,9 @@
 - [시연용 매물](#시연용-매물)
 - [문장 → 조건 변환](#문장--조건-변환)
 - [코스 조합](#코스-조합)
+- [상품명으로 장소 미리 찾기](#상품명으로-장소-미리-찾기)
+- [매물 수정에서 장소 바꾸기](#매물-수정에서-장소-바꾸기)
+- [사진 없는 매물에 근처 사진 채우기](#사진-없는-매물에-근처-사진-채우기)
 - [추천 이유 생성](#추천-이유-생성)
 - [코스 저장](#코스-저장)
 - [코스 알림](#코스-알림)
@@ -198,6 +201,17 @@
 | `POST /api/notifications/{id}/read`, `POST /api/notifications/read-all` | 없음 | `204` |
 | `GET /api/locations` | `query` (쿼리 문자열) | `200`, 장소 최대 5개 (`name`, `address`, `region`, `regionName`, `latitude`, `longitude`) |
 | `GET /api/locations/suggest` (로그인) | `title` (쿼리 문자열, 상품명 150자 이하) | `200`, `location`, `source` (`TITLE` 상품명으로 바로 찾음, `AI` LLM이 뽑은 검색어로 찾음), `query`. 못 찾으면 `204`, 장소 검색을 못 하면 `503` ([상품명으로 장소 미리 찾기](#상품명으로-장소-미리-찾기)) |
+| `PATCH /api/me/products/{id}` (로그인) | 기존 수정 값에 `region`, `latitude`, `longitude` (선택, 셋을 함께) | `204`. 셋 다 없으면 장소를 그대로 둔다. 일부만 있거나 범위를 벗어나면 `400` ([매물 수정에서 장소 바꾸기](#매물-수정에서-장소-바꾸기)) |
+
+화면 개편에 맞춰 다른 API 응답에도 필드를 더했다. 기존 필드는 그대로다.
+
+| API | 더한 필드 |
+| --- | --- |
+| `GET /api/me` | `memberId`. 상품 상세에서 내가 올린 상품이면 구매 요청·채팅 대신 "내 매물 관리" 버튼을 보인다 |
+| `GET /api/me/products` | `type`, `thumbnailUrl`, `regionName`, `originalPrice`, `capacity`, `usageStartAt`, `usageEndAt` |
+| `GET /api/me/products/{id}` | `thumbnailUrl`, `regionName` |
+| `GET /api/chat/rooms` | `productThumbnailUrl`, `productType`, `productStatus` (판매 마감이 지나면 `EXPIRED`), `myRole` (`BUYER`, `SELLER`), `otherMemberId` |
+| `GET /api/me/purchase-requests/sent`, `/received` | `productThumbnailUrl`, `productType`. 받은 요청에는 `productSaleEndsAt`도 |
 
 `recommend`의 요청 본문은 다음과 같다. 모든 값이 선택이고 정하지 않은 값은 `null`로 둔다. `previousConditions`도 `nights`를 뺀 같은 형식이다.
 
@@ -663,6 +677,23 @@ DB의 UTC 시각은 조회할 때 한국 시간으로 바꿔 계산한다.
 2. 못 찾으면 LLM(`prompts/place_v1.txt`)이 상품명에서 검색어를 하나 뽑고(예: 「부산 영도 흰여울 바다 스테이 1박」 → `부산 영도 흰여울`), 그 검색어로 다시 찾는다. 찾으면 `source=AI`. 위치를 알 수 있는 말이 없으면 LLM은 `null`을 돌려주고 `204`다.
 3. LLM 호출은 `ai_call_logs`에 `call_type=PLACE`로 남는다. 같은 상품명은 메모리에 둔 결과를 다시 쓴다(500개까지). 모의 LLM은 수량을 뺀 앞 두 단어를 검색어로 준다.
 
+## 매물 수정에서 장소 바꾸기
+
+처음에 장소를 잘못 골랐거나 고르지 않았으면 `내 판매 내역 → 매물 수정`에서 다시 고를 수 있다. 판매하기와 같은 카카오 장소 검색(`GET /api/locations`)을 쓰고, 고른 장소의 지역 코드와 좌표를 `PATCH /api/me/products/{id}`에 함께 보낸다. 지원하지 않는 지역(`region`이 없는 장소)은 고를 수 없다.
+
+- 장소를 보내지 않으면 기존 장소를 그대로 둔다. 장소를 지우는 기능은 없다.
+- 장소가 바뀌면 예전 장소 근처에서 가져온 관광공사 사진(`https://tong.visitkorea.or.kr/...`)을 지운다. 아래 사진 채우기가 새 장소 근처 사진으로 다시 채운다.
+- 판매 중인 매물만 고칠 수 있다(기존 수정 조건 그대로). `version`이 올라가므로 추천에도 바로 반영된다.
+
+## 사진 없는 매물에 근처 사진 채우기
+
+사진 없이 등록된 매물은 목록과 추천 카드가 비어 보인다. `ProductPhotoFiller`가 서버 시작 20초 뒤부터 1분마다(`tripit.product-photo.initial-delay`, `tripit.product-photo.delay`) 사진 없는 판매 중 매물을 10개씩 골라, 매물 좌표 근처의 TourAPI 관광지 사진을 `thumbnail_url`에 넣는다.
+
+- 반경 3km에서 사진이 있는 첫 관광지를 쓰고, 없으면 20km까지 넓힌다. 시드 데이터와 같은 이유로 관광지 사진만 쓴다.
+- 좌표가 없고 지역만 있으면 같은 지역 매물들의 평균 좌표로 찾는다. 둘 다 없으면 건너뛴다.
+- 근처에 사진이 없던 매물은 서버를 다시 켤 때까지 다시 부르지 않는다. TourAPI 호출이 실패하면 그 매물부터 다음 차례에 다시 한다.
+- TourAPI 키가 없으면 아무것도 하지 않는다. 화면에는 "주변 명소"와 "사진: 한국관광공사 · 근처 장소"가 붙는다.
+
 ## 추천 이유 생성
 
 `ReasonService`가 코스마다 LLM을 병렬로 호출한다. 할인액과 할인율은 서버가 계산해 넘기고, LLM에는 해당 코스의 데이터만 준다. 프롬프트는 `prompts/reason_v2.txt`, 제한 시간은 5초다.
@@ -1107,6 +1138,8 @@ Java, Spring Boot, MyBatis, Vue 버전과 기존 DB 테이블 구조는 바꾸�
 | `frontend/src/TripHeader.vue` | 줄을 바꾸지 않고 5줄만 더해 종 아이콘에 코스 알림 수와 목록 표시 (채팅 알림 아래) |
 | `ProductCreateRequest`, `ProductService`, `ProductMapper.xml` | 매물을 등록할 때 이용 장소(지역, 좌표) 저장. 선택 입력이라 없어도 등록된다 |
 | `ProductService` | 매물을 등록한 뒤 코스 알림용 `ProductRegisteredEvent`를 냄 (3줄) |
+| `ProductUpdateRequest`, `ProductUpdateData`, `ProductService`, `ProductMapper.xml` | 매물을 수정할 때 이용 장소를 바꿈 (선택) |
+| `MemberProfileResponse`, `MemberMapper.xml` | `GET /api/me`에 `memberId` |
 | `frontend/src/SellListing.vue` | 이용 장소 입력(`LocationPicker.vue`) 연결 |
 | `SecurityConfig.java` | 코스 추천 API 6개(`parse`, `recommend`, `replace`, `reasons`, `tradeoffs`, `edit`)를 로그인 없이 허용 (저장은 그대로 로그인 필요) |
 | `frontend/src/ListingHome.vue` | 가격을 `27,000 대한민국 원` 대신 `27,000원`으로 표시, 사진 출처 한 줄 |
@@ -1140,7 +1173,7 @@ LLM 실패를 확인하려면 호출의 일부를 일부러 실패시킬 수 있
 
 ## 다른 기능과 맞출 점
 
-- **매물 등록**: 지역과 좌표가 없는 매물은 추천에서 제외된다. 판매하기 화면에서 이용 장소를 고르면 추천에 나온다. 매물을 수정할 때는 장소를 바꿀 수 없다.
+- **매물 등록**: 지역과 좌표가 없는 매물은 추천에서 제외된다. 판매하기 화면에서 이용 장소를 고르면 추천에 나온다. 매물 수정 화면에서도 장소를 바꾸거나 새로 정할 수 있다.
 - **지역 코드**: `products.region`과 `data/regions.json`이 같은 값을 쓴다. 지역을 추가하면 `frontend/src/courseOptions.js`도 함께 바꾼다.
 - **거래**: 매물의 상태나 가격을 바꿀 때 지금처럼 `products.version`을 올리면 추천에 바로 반영된다. 추천 쪽에 따로 알릴 필요는 없다.
 - **알림**: 헤더 종 아이콘의 채팅 알림(웹소켓)은 master 코드 그대로다. `TripHeader.vue`에는 나중에 합칠 때 충돌이 적도록 줄을 바꾸지 않고 5줄만 더했다(코스 알림 패널 가져오기, 안 읽은 수, 종 아이콘 아래 숫자, 채팅 알림 아래 코스 알림 목록). 코스 알림이 있을 때 master의 "새 알림이 없어요" 문구는 `NotificationPanel.css`에서 숨긴다.
@@ -1148,7 +1181,8 @@ LLM 실패를 확인하려면 호출의 일부를 일부러 실패시킬 수 있
 
 ## 남은 작업
 
-- [ ] 이용 장소 입력을 매물 담당과 확인하고, 매물 수정 화면에도 추가
+- [x] 매물 수정 화면에도 이용 장소 입력 추가
+- [ ] 이용 장소 입력과 수정을 매물 담당과 확인
 - [ ] 실제 사용자 문장을 모아 정확도 다시 측정 (`eval/parse_cases.jsonl`에 추가)
 - [ ] 기존 52문장과 희망사항 문장을 `parse_v5`로 다시 재서 떨어진 곳이 없는지 확인
 - [ ] 요일 계산도 서버로 옮기기. LLM은 "다음 주 + 토요일"만 뽑는다

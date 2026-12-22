@@ -11,10 +11,13 @@ const props = defineProps({
   productId: { type: String, required: true },
   signedIn: Boolean,
   checkingSession: Boolean,
+  myMemberId: { type: Number, default: null },
 });
 
 const emit = defineEmits(['chat-opened', 'purchase-notice', 'profile-opened']);
 const product = ref(null);
+// 내가 올린 상품이면 구매 요청·채팅 대신 관리 버튼을 보인다
+const isMine = computed(() => props.myMemberId != null && product.value?.sellerId === props.myMemberId);
 const openingChat = ref(false);
 const chatError = ref('');
 const submittingPurchase = ref(false);
@@ -268,8 +271,13 @@ onUnmounted(() => {
 
     <p v-if="status === 'loading'" class="pd-note" role="status">상품 정보를 불러오는 중이에요.</p>
     <section v-else-if="status === 'missing'" class="pd-note pd-empty">
-      <h1>상품을 찾을 수 없어요</h1>
-      <p>판매가 끝났거나 등록된 상품이 없어요.</p>
+      <h1>{{ signedIn || checkingSession ? '상품을 찾을 수 없어요' : '지금은 볼 수 없는 상품이에요' }}</h1>
+      <p v-if="signedIn || checkingSession">판매가 끝났거나 등록된 상품이 없어요.</p>
+      <template v-else>
+        <!-- 예약 중이거나 거래가 끝난 상품은 판매자와 수락된 구매자만 볼 수 있다 -->
+        <p>판매가 끝났거나 거래 중인 상품이에요.</p>
+        <a class="pd-btn pd-btn-primary pd-empty-login" href="#/">다른 상품 보러 가기</a>
+      </template>
     </section>
     <section v-else-if="status === 'error'" class="pd-note pd-empty" role="alert">
       <h1>상품 정보를 불러오지 못했어요</h1>
@@ -318,7 +326,11 @@ onUnmounted(() => {
               </div>
             </dl>
 
-            <div class="pd-actions">
+            <div v-if="isMine" class="pd-mine">
+              <p><CourseIcon name="info" :size="18" />내가 등록한 상품이에요</p>
+              <a class="pd-btn pd-btn-outline" :href="`#/my/sales/${productId}`">내 매물 관리</a>
+            </div>
+            <div v-else class="pd-actions">
               <button type="button" class="pd-btn pd-btn-primary" aria-describedby="product-delivery purchase-actions-status"
                       :disabled="submittingPurchase || checkingSession || product.status !== 'ON_SALE'" @click="requestPurchase">
                 {{ submittingPurchase ? '요청 중…' : '구매 요청' }}
@@ -329,7 +341,7 @@ onUnmounted(() => {
             </div>
             <p v-if="chatError" class="pd-error" role="alert">{{ chatError }}</p>
             <p v-if="purchaseError" class="pd-error" role="alert">{{ purchaseError }}</p>
-            <p id="purchase-actions-status" class="pd-hint" role="status">
+            <p v-if="!isMine" id="purchase-actions-status" class="pd-hint" role="status">
             </p>
           </div>
         </section>
@@ -361,7 +373,7 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <section class="pd-card pd-steps-card" aria-labelledby="steps-title">
+      <section v-if="!isMine" class="pd-card pd-steps-card" aria-labelledby="steps-title">
         <h2 id="steps-title">구매는 이렇게 진행돼요</h2>
         <ol class="pd-steps">
           <li v-for="step in steps" :key="step.title">
@@ -436,6 +448,10 @@ onUnmounted(() => {
 .pd-btn-outline { border: 1.5px solid #ddd3ca !important; background: white !important; color: var(--pd-ink) !important; }
 .pd-btn-outline:hover:not(:disabled) { border-color: #c9bcb0 !important; }
 .pd-btn-outline:disabled { opacity: .55; }
+.pd-empty-login { display: inline-flex !important; align-items: center; justify-content: center; width: auto !important; min-width: 160px; padding: 0 28px !important; margin-top: 18px; text-decoration: none; }
+.pd-mine { display: grid; gap: 10px; }
+.pd-mine p { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0; padding: 12px; border-radius: 14px; background: #faf6f1; color: #526071; font-size: 14px; }
+.pd-mine a { display: flex; align-items: center; justify-content: center; text-decoration: none; }
 .pd-hint { color: var(--pd-sub); font-size: 12px; text-align: center; }
 .pd-error { padding: 10px 12px; border-radius: 10px; background: #fdf0ed; color: #b42318; font-size: 12px; }
 .pd-course { display: flex; align-items: center; gap: 12px; padding: 14px 16px 14px 14px; border-radius: 24px; background: #fde3d6; color: inherit; text-decoration: none; transition: background-color .15s; }

@@ -1,0 +1,10 @@
+/* 화면마다 본문 폭을 같게 맞춘다. 헤더도 같은 폭이라 로고와 본문 왼쪽 끝이 맞는다 */
+.trip-header-row,
+main.market-home, main.course-page, main.pd, main.sl, main.cp, main.tr-page, main.mp-page {
+  width: min(1180px, calc(100% - 80px));
+  margin-inline: auto;
+}
+@media (max-width: 700px) {
+  .trip-header-row,
+  main.market-home, main.course-page, main.pd, main.sl, main.cp, main.tr-page, main.mp-page { width: calc(100% - 40px); }
+}

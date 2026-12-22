@@ -4,6 +4,7 @@ import ListingHome from './ListingHome.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 import CourseIcon from './CourseIcon.vue';
 import './ToastDialog.css';
+import './PageWidth.css';
 import ProductDetail from './ProductDetail.vue';
 import PublicMemberProfile from './PublicMemberProfile.vue';
 import SellListing from './SellListing.vue';
@@ -38,6 +39,7 @@ const passwordHash = '#/my/profile/password';
 const withdrawalHash = '#/my/profile/withdrawal';
 const toastNotice = ref('');
 const toastKind = ref('success');
+const toastRetry = ref(null);
 // 내 정보에서 닉네임을 고치는 동안 여행자 패스 카드에 미리 보여 줄 이름
 const nicknamePreview = ref('');
 const openedRoom = ref(null);
@@ -51,11 +53,21 @@ function showAccountNotice(message, destination) {
 }
 
 // 실패는 빨강, 거절·철회·숨김처럼 되돌리는 처리는 회색, 나머지는 초록으로 보인다. 줄바꿈 뒤는 보조 문구다
-function showToast(message) {
-  toastKind.value = /못했|실패|없어요/.test(message) ? 'error' : /거절|철회|숨겼|취소/.test(message) ? 'neutral' : 'success';
+// notice: 문구 또는 { message, kind, retry }. retry가 있으면 '다시 시도' 버튼이 보인다
+function showToast(notice) {
+  const { message, kind, retry } = typeof notice === 'string' ? { message: notice } : notice;
+  toastKind.value = kind ?? (/못했|실패|없어요/.test(message) ? 'error' : /거절|철회|숨겼|취소/.test(message) ? 'neutral' : 'success');
+  toastRetry.value = retry ?? null;
   toastNotice.value = message;
   clearTimeout(toastTimeout);
-  toastTimeout = setTimeout(() => { toastNotice.value = ''; }, 4500);
+  toastTimeout = setTimeout(() => { toastNotice.value = ''; toastRetry.value = null; }, retry ? 8000 : 4500);
+}
+
+function retryToast() {
+  const retry = toastRetry.value;
+  toastNotice.value = '';
+  toastRetry.value = null;
+  retry?.();
 }
 
 function passwordChanged() {
@@ -66,6 +78,7 @@ function accountWithdrawn() {
   sessionRequest?.abort();
   signedInAs.value = '';
   nickname.value = '';
+  memberId.value = null;
   authFeedback.value = '';
   openedRoom.value = null;
   showAccountNotice('회원탈퇴가 완료됐어요.', '#/');
@@ -76,6 +89,8 @@ const checkingAdminAccess = ref(false);
 const adminVersion = ref(0);
 const adminParams = computed(() => new URLSearchParams(currentHash.value.split('?')[1] || ''));
 const nickname = ref('');
+// 내 회원 ID. 상품 상세에서 내가 올린 상품이면 구매·채팅 버튼을 숨긴다
+const memberId = ref(null);
 const loggingOut = ref(false);
 const authFeedback = ref('');
 const checkingSession = ref(true);
@@ -258,6 +273,7 @@ async function loadSession() {
     if (response.status === 401) {
       signedInAs.value = '';
       nickname.value = '';
+  memberId.value = null;
       return;
     }
     if (!response.ok) throw new Error('Session lookup failed');
@@ -269,6 +285,7 @@ async function loadSession() {
     if (!controller.signal.aborted) {
       signedInAs.value = member.loginId;
       nickname.value = member.nickname ?? '';
+      memberId.value = member.memberId ?? null;
     }
   } catch {
     if (!controller.signal.aborted) {
@@ -285,6 +302,7 @@ async function loadSession() {
 function signedIn(loginId) {
   signedInAs.value = loginId;
   nickname.value = '';
+  memberId.value = null;
   authFeedback.value = '';
   if (loginProductId.value) window.location.hash = `#/products/${loginProductId.value}`;
   else if (loginRoomId.value) window.location.hash = `#/chat/${loginRoomId.value}`;
@@ -303,6 +321,7 @@ async function logout() {
     sessionRequest?.abort();
     signedInAs.value = '';
     nickname.value = '';
+  memberId.value = null;
     openedRoom.value = null;
     window.location.hash = loginHash;
   } catch {
@@ -382,6 +401,7 @@ onUnmounted(() => {
   <div v-if="toastNotice" class="tp-toast" :class="`tp-toast-${toastKind}`" role="status">
     <span class="tp-toast-icon" aria-hidden="true"><CourseIcon :name="toastKind === 'error' ? 'info' : toastKind === 'neutral' ? 'minus' : 'check'" :size="20" /></span>
     <span class="tp-toast-text"><b>{{ toastNotice.split('\n')[0] }}</b><span v-if="toastNotice.includes('\n')">{{ toastNotice.split('\n')[1] }}</span></span>
+    <button v-if="toastRetry" type="button" class="tp-toast-retry" @click="retryToast">다시 시도</button>
     <button type="button" class="tp-toast-close" aria-label="알림 닫기" @click="toastNotice = ''"><CourseIcon name="close" :size="16" /></button>
   </div>
   <ConfirmDialog />
@@ -430,7 +450,7 @@ onUnmounted(() => {
               @messages-read="refreshAfterRead" @purchase-notice="showToast"
               @profile-opened="memberProfile = $event" />
   <ProductDetail v-else-if="publicProductId" :key="publicProductId" :product-id="publicProductId"
-                 :signed-in="Boolean(signedInAs)" :checking-session="checkingSession"
+                 :signed-in="Boolean(signedInAs)" :checking-session="checkingSession" :my-member-id="memberId"
                  @chat-opened="openChatRoom" @purchase-notice="showToast"
                  @profile-opened="memberProfile = $event" />
   <ListingHome v-else v-model:view="listingView" />
