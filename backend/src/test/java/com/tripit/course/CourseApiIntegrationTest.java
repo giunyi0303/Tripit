@@ -102,7 +102,7 @@ class CourseApiIntegrationTest {
                 .andExpect(jsonPath("$.missingFields[0]").value("startDate"))
                 .andExpect(jsonPath("$.missingFields[1]").value("endDate"))
                 .andExpect(jsonPath("$.fallback").value(false))
-                .andExpect(jsonPath("$.promptVersion").value("parse_v3"));
+                .andExpect(jsonPath("$.promptVersion").value("parse_v5"));
 
         await().atMost(Duration.ofSeconds(3)).untilAsserted(() ->
                 assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ai_call_logs", Integer.class)).isEqualTo(before + 1));

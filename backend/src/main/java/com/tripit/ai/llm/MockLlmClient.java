@@ -35,6 +35,8 @@ public class MockLlmClient implements LlmClient {
 
     /** 이 필드가 프롬프트의 출력 형식에 있으면 희망사항까지 답한다 (parse_v3부터) */
     private static final String WISH_FIELD = "\"avoid\"";
+    /** 이 필드가 프롬프트의 출력 형식에 있으면 예산을 금액과 기준으로 나눠 답한다 (parse_v5) */
+    private static final String BUDGET_AMOUNT_FIELD = "\"budgetAmount\"";
     private static final List<String> WISH_FIELDS =
             List.of("avoid", "pace", "fixedFields", "requiredActivities", "stayPolicy", "travelStyle");
     /** parse_v4부터 있는 필드. 프롬프트의 출력 형식에 없으면 빼고 답한다 */
@@ -81,7 +83,14 @@ public class MockLlmClient implements LlmClient {
         } else {
             json.remove(WISH_FIELDS);
         }
-        json.set("missingFields", objectMapper.valueToTree(conditions.missingFields()));
+        List<String> missing = conditions.missingFields();
+        if (request.systemPrompt().contains(BUDGET_AMOUNT_FIELD)) {
+            // parse_v5는 금액과 기준을 따로 받는다. 규칙 파서가 이미 총액으로 계산했으므로 기준은 비운다
+            json.set("budgetAmount", json.remove("budget"));
+            json.putArray("budgetUnits");
+            missing = missing.stream().map(field -> "budget".equals(field) ? "budgetAmount" : field).toList();
+        }
+        json.set("missingFields", objectMapper.valueToTree(missing));
         return json.toString();
     }
 
