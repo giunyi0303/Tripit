@@ -10,7 +10,7 @@ const props = defineProps({
   checkingSession: Boolean,
 });
 
-const emit = defineEmits(['chat-opened', 'purchase-notice']);
+const emit = defineEmits(['chat-opened', 'purchase-notice', 'profile-opened']);
 const product = ref(null);
 const openingChat = ref(false);
 const chatError = ref('');
@@ -308,7 +308,9 @@ onUnmounted(() => {
         </span>
         <div>
           <h2 id="seller-title">판매자</h2>
-          <p>{{ product.sellerNickname || '판매자 정보 없음' }}</p>
+          <p><button v-if="product.sellerId" type="button" class="profile-trigger" aria-haspopup="dialog"
+                     @click="emit('profile-opened', { memberId: product.sellerId, productId })">{{ product.sellerNickname }}</button>
+            <span v-else>판매자 정보 없음</span></p>
         </div>
       </section>
     </div>

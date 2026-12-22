@@ -26,7 +26,8 @@ public class SecurityConfig {
                                 "/api/products",
                                 "/api/products/{productId}",
                                 "/api/posts",
-                                "/api/csrf"
+                                "/api/csrf",
+                                "/api/members/{memberId}/profile"
                         ).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/members", "/api/login")
                         .permitAll()

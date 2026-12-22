@@ -92,6 +92,58 @@ class PurchaseRequestApiTest {
     @MockitoBean
     TossCardPaymentClient toss;
 
+    @Test
+    void 공개_프로필은_닉네임과_공개_거래_정보를_제공한다() throws Exception {
+        mvc.perform(get("/api/members/1/profile"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nickname").value("Seller"))
+                .andExpect(jsonPath("$.loginId").doesNotExist())
+                .andExpect(jsonPath("$.email").doesNotExist())
+                .andExpect(jsonPath("$.passwordHash").doesNotExist());
+        jdbc.update("UPDATE members SET status = 'WITHDRAWN' WHERE id = 1");
+        mvc.perform(get("/api/members/1/profile")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void 프로필_판매_횟수는_전액_환불을_제외하고_가입월은_한국_시간으로_표시한다() throws Exception {
+        jdbc.update("UPDATE members SET created_at = TIMESTAMP '2026-01-31 16:00:00' WHERE id = 1");
+        완료된_구매_거래를_저장한다();
+
+        mvc.perform(get("/api/members/1/profile"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.completedSales").value(1))
+                .andExpect(jsonPath("$.joinedYear").value(2026))
+                .andExpect(jsonPath("$.joinedMonth").value(2));
+        mvc.perform(get("/api/members/2/profile"))
+                .andExpect(jsonPath("$.completedSales").value(0));
+
+        jdbc.update("""
+                INSERT INTO purchase_issue_reports (request_id, reason, description, status, created_at)
+                VALUES (10, 'OTHER', 'Refunded sale', 'REFUNDED', CURRENT_TIMESTAMP)
+                """);
+        mvc.perform(get("/api/members/1/profile"))
+                .andExpect(jsonPath("$.completedSales").value(0));
+    }
+
+    @Test
+    void 거래_내역에_프로필_식별자를_제공하고_당사자만_채팅을_연결한다() throws Exception {
+        완료된_구매_거래를_저장한다();
+        mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
+                .andExpect(jsonPath("$[0].sellerId").value(1));
+        mvc.perform(get("/api/me/purchase-requests/received").with(user("seller")))
+                .andExpect(jsonPath("$[0].buyerId").value(2));
+        String url = "/api/me/purchase-requests/10/chat-room";
+        mvc.perform(post(url).with(csrf())).andExpect(status().isUnauthorized());
+        mvc.perform(post(url).with(user("buyer")).with(csrf())).andExpect(status().isOk());
+        mvc.perform(post(url).with(user("seller")).with(csrf())).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM chat_rooms", Integer.class)).isEqualTo(1);
+        jdbc.update("""
+                INSERT INTO members (id, login_id, password_hash, email, nickname, created_at)
+                VALUES (3, 'other', 'unused', 'other@example.com', 'Other', CURRENT_TIMESTAMP)
+                """);
+        mvc.perform(post(url).with(user("other")).with(csrf())).andExpect(status().isNotFound());
+    }
+
     @BeforeEach
     void setUp() {
         jdbc.execute("CREATE ALIAS IF NOT EXISTS UTC_TIMESTAMP FOR \"com.tripit.support.TestFixtures.utcTimestamp\"");

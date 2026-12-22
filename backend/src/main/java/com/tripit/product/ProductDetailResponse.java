@@ -22,5 +22,6 @@ public class ProductDetailResponse {
     private String status;                // 판매 상태
     private String regionName;            // 화면에 표시할 지역명
     private String thumbnailUrl;          // 대표 이미지 주소
+    private Long sellerId;
     private String sellerNickname;       // 공개용 판매자 닉네임
 }

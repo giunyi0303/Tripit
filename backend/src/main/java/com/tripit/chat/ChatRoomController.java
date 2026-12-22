@@ -25,6 +25,11 @@ public class ChatRoomController {
         return chatRoomService.openRoom(productId, principal.getName());
     }
 
+    @PostMapping("/api/me/purchase-requests/{requestId}/chat-room")
+    public ChatRoomResponse openPurchaseRoom(@PathVariable long requestId, Principal principal) {
+        return chatRoomService.openPurchaseRoom(requestId, principal.getName());
+    }
+
     @PostMapping("/api/chat/rooms/{roomId}/leave")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void leaveRoom(@PathVariable("roomId") long roomId, Principal principal) {

@@ -65,6 +65,7 @@
                pr.product_id,
                p.title AS product_title,
                p.status AS product_status,
+               seller.id AS seller_id,
                seller.nickname AS seller_nickname,
                (et.product_id IS NOT NULL AND pp.approved_at IS NOT NULL
                    AND pp.payment_key IS NOT NULL AND pr.status IN ('TRANSFERRED', 'COMPLETED'))
@@ -100,6 +101,7 @@
                pr.product_id,
                p.title AS product_title,
                p.status AS product_status,
+               buyer.id AS buyer_id,
                buyer.nickname AS buyer_nickname,
                pr.price_snapshot,
                <include refid="displayStatus"/> AS status,

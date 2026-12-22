@@ -6,7 +6,7 @@ import { openCardPayment } from './tossPayment.js';
 import { issueReasonLabels as issueReasons, issueStatusLabels } from './purchaseIssues.js';
 
 const props = defineProps({ sent: Boolean });
-const emit = defineEmits(['purchase-notice']);
+const emit = defineEmits(['purchase-notice', 'profile-opened']);
 const requests = ref([]);
 const status = ref('loading');
 const submitting = ref(false);
@@ -708,7 +708,12 @@ onUnmounted(() => {
                 <span class="buyer-avatar" aria-hidden="true">{{ Array.from((sent ? request.sellerNickname : request.buyerNickname) || '')[0] }}</span>
                 <div class="received-buyer">
                   <span class="buyer-label">{{ sent ? '판매자' : '구매자' }}</span>
-                  <strong>{{ sent ? request.sellerNickname : request.buyerNickname }}</strong>
+                  <button v-if="sent ? request.sellerId : request.buyerId" type="button" class="profile-trigger"
+                          aria-haspopup="dialog"
+                          @click="emit('profile-opened', { memberId: sent ? request.sellerId : request.buyerId, requestId: request.id })">
+                    {{ sent ? request.sellerNickname : request.buyerNickname }}
+                  </button>
+                  <strong v-else>{{ sent ? request.sellerNickname : request.buyerNickname }}</strong>
                   <time :datetime="request.createdAt">{{ clock.format(new Date(request.createdAt)) }}</time>
                 </div>
               </div>
