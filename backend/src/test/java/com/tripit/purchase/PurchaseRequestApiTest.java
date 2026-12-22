@@ -66,6 +66,9 @@ import org.springframework.web.server.ResponseStatusException;
 class PurchaseRequestApiTest {
 
     @Autowired
+    PurchaseIssuePenaltyMapper issuePenalties;
+
+    @Autowired
     MockMvc mvc;
 
     @Autowired
@@ -91,6 +94,49 @@ class PurchaseRequestApiTest {
 
     @MockitoBean
     TossCardPaymentClient toss;
+
+    @ParameterizedTest
+    @CsvSource({"0,0", "2,0", "3,1", "9,1", "10,2", "29,2", "30,3"})
+    void 거래_점수에_따라_클립_단계가_정해진다(int count, int clips) throws Exception {
+        for (int index = 0; index < count; index++) {
+            요청을_저장한다(100 + index, 2);
+            jdbc.update("UPDATE purchase_requests SET status = 'COMPLETED' WHERE id = ?", 100 + index);
+        }
+        mvc.perform(get("/api/members/1/profile"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tradeScore").value(count))
+                .andExpect(jsonPath("$.clipCount").value(clips));
+        mvc.perform(get("/api/members/2/profile"))
+                .andExpect(jsonPath("$.tradeScore").value(count));
+    }
+
+    @Test
+    void 신고_감점은_중복되지_않고_운영자가_사유를_남겨_취소하면_복구된다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        MockHttpSession operator = 운영자로_로그인한다();
+        jdbc.update("UPDATE purchase_issue_reports SET status = 'REFUND_APPROVED' WHERE request_id = 10");
+        issuePenalties.record(10);
+        issuePenalties.record(10);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM purchase_issue_penalties", Integer.class)).isEqualTo(1);
+        mvc.perform(get("/api/members/1/profile"))
+                .andExpect(jsonPath("$.tradeScore").value(0));
+        mvc.perform(get("/api/members/2/profile"))
+                .andExpect(jsonPath("$.tradeScore").value(1));
+        String url = "/api/admin/purchase-issues/10/penalty-reversal";
+        mvc.perform(post(url).with(user("buyer")).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"판단 정정\"}")).andExpect(status().isForbidden());
+        mvc.perform(post(url).session(operator).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"   \"}")).andExpect(status().isBadRequest());
+        mvc.perform(post(url).session(operator).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"판단 정정\"}")).andExpect(status().isNoContent());
+        mvc.perform(get("/api/members/1/profile"))
+                .andExpect(jsonPath("$.tradeScore").value(1));
+        assertThat(jdbc.queryForObject("SELECT reversed_by FROM purchase_issue_penalties WHERE request_id=10", Long.class))
+                .isEqualTo(3L);
+        jdbc.update("UPDATE purchase_requests SET status='CANCELED' WHERE id=10");
+        jdbc.update("UPDATE purchase_issue_reports SET status='REFUNDED' WHERE request_id=10");
+        mvc.perform(get("/api/members/2/profile")).andExpect(jsonPath("$.tradeScore").value(0));
+    }
 
     @Test
     void 공개_프로필은_닉네임과_공개_거래_정보를_제공한다() throws Exception {

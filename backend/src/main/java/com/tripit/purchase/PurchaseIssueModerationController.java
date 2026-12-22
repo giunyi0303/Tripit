@@ -5,6 +5,7 @@ import java.util.Objects;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 import org.springframework.http.HttpStatus;
@@ -34,11 +35,14 @@ public class PurchaseIssueModerationController {
     private final PurchaseIssueEvidence issueEvidence;
     private final PurchaseNotifications notifications;
     private final TransactionTemplate transaction;
+    private final PurchaseIssuePenaltyMapper penalties;
 
     public PurchaseIssueModerationController(PurchaseTransferMapper transfers, PurchaseIssueAccess purchaseIssueAccess,
                                              PurchasePaymentService payments, PurchaseIssueEvidence issueEvidence,
-                                             PurchaseNotifications notifications, PlatformTransactionManager transactionManager) {
+                                             PurchaseNotifications notifications, PlatformTransactionManager transactionManager,
+                                             PurchaseIssuePenaltyMapper penalties) {
         this.transfers = transfers;
+        this.penalties = penalties;
         this.purchaseIssueAccess = purchaseIssueAccess;
         this.payments = payments;
         this.issueEvidence = issueEvidence;
@@ -103,6 +107,7 @@ public class PurchaseIssueModerationController {
             }
             return;
         }
+        if (approvingRefund) penalties.record(requestId);
         if (newStatus == IssueStatus.REJECTED) {
             var target = transfers.findIssueParticipants(requestId);
             notifications.store(target.buyerId(), target.productId(), requestId,
@@ -111,6 +116,25 @@ public class PurchaseIssueModerationController {
                     PurchaseNotifications.Kind.PURCHASE_SALE_ISSUE_REJECTED);
         }
     }
+
+    @GetMapping("/{requestId}/penalty")
+    public PurchaseIssuePenaltyMapper.Penalty penalty(@PathVariable long requestId) {
+        return penalties.find(requestId);
+    }
+
+    @PostMapping("/{requestId}/penalty-reversal")
+    public ResponseEntity<Void> reversePenalty(@PathVariable long requestId, Authentication authentication,
+                                               @Valid @RequestBody PenaltyReversal request) {
+        String reason = request.reason().strip();
+        if (penalties.reverse(requestId, reason, authentication.getName()) == 0) {
+            var current = penalties.find(requestId);
+            if (current == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            if (!reason.equals(current.reversedReason())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+        return ResponseEntity.noContent().build();
+    }
+
+    public record PenaltyReversal(@NotBlank @Size(max = 500) String reason) {}
 
     @PostMapping("/{requestId}/refund")
     public ResponseEntity<Void> retryRefund(@PathVariable long requestId) {
