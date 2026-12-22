@@ -229,7 +229,7 @@ onUnmounted(() => controller.abort());
                     <strong>{{ won.format(card.course.totalPrice) }}원</strong>
                     <span v-if="discountOf(card.course)"><b>{{ discountOf(card.course) }}% 할인</b>{{ won.format(card.course.totalOriginPrice - card.course.totalPrice) }}원 절약</span>
                   </div>
-                  <button type="button" class="cr-btn cr-btn-primary cr-btn-block cr-arrived-go" @click="openArrival(card.alert)">코스 보기</button>
+                  <button type="button" class="cr-btn cr-btn-dark-block cr-btn-block cr-arrived-go" @click="openArrival(card.alert)">코스 보기</button>
                 </div>
               </div>
             </article>

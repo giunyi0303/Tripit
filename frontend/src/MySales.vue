@@ -80,7 +80,7 @@ onUnmounted(() => request?.abort());
         <div class="mp-sale-art">
           <img v-if="hasPhoto(listing)" :src="listing.thumbnailUrl" alt="" loading="lazy" @error="failedPhotos.add(listing.thumbnailUrl)">
           <CourseArt v-else :scene="sceneOfListing(listing)" />
-          <b v-if="left.text" class="mp-sale-badge" :class="{ 'mp-hot': left.hot }">{{ left.text }}</b>
+          <b v-if="left.text && listing.status === 'ON_SALE'" class="mp-sale-badge" :class="{ 'mp-hot': left.hot }">{{ left.text }}</b>
         </div>
         <div class="mp-sale-body">
           <p v-if="usage || listing.capacity" class="mp-sale-meta">

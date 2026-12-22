@@ -669,16 +669,18 @@ const previewNote = computed(() => {
               <small>{{ typeInfo?.label ?? '상품 유형' }}</small>
               <h3 :class="{ 'sl-empty-text': !form.title.trim() }">{{ form.title.trim() || '상품명' }}</h3>
               <ul class="sl-ticket-rows">
-                <li :class="{ 'sl-row-empty': !areaText }"><CourseIcon name="pin" :size="16" />{{ areaText || '장소' }}</li>
-                <li :class="{ 'sl-row-empty': !usageText }"><CourseIcon name="calendar" :size="16" />{{ usageText || '이용 날짜' }}</li>
+                <li v-if="areaText"><CourseIcon name="pin" :size="16" />{{ areaText }}</li>
+                <li v-if="usageText"><CourseIcon name="calendar" :size="16" />{{ usageText }}</li>
                 <li><CourseIcon name="people" :size="16" />{{ form.capacity }}명</li>
-                <li :class="{ 'sl-row-empty': !form.deliveryMethod }"><CourseIcon name="ticket" :size="16" />{{ deliveries[form.deliveryMethod]?.label ?? '전달 방식' }}</li>
+                <li v-if="form.deliveryMethod"><CourseIcon name="ticket" :size="16" />{{ deliveries[form.deliveryMethod]?.label }}</li>
+                <!-- 아직 안 적은 칸은 줄 하나로 알린다 -->
+                <li v-if="!areaText || !usageText || !form.deliveryMethod" class="sl-row-hint">입력하면 채워져요 · {{ [!areaText && '장소', !usageText && '이용 날짜', !form.deliveryMethod && '전달 방식'].filter(Boolean).join(', ') }}</li>
               </ul>
             </div>
             <div class="sl-ticket-price">
               <p v-if="discount !== null"><del>{{ won.format(form.originalPrice) }}원</del><b>{{ discount }}% 할인</b></p>
               <strong :class="{ 'sl-empty-text': !form.price }">{{ form.price ? `${won.format(form.price)}원` : '0원' }}</strong>
-              <span class="sl-sale-end" :class="{ 'sl-row-empty': !saleEndText }">{{ saleEndText || '판매 마감' }}</span>
+              <span v-if="saleEndText" class="sl-sale-end">{{ saleEndText }}</span>
             </div>
           </article>
           <p v-if="previewNote" class="sl-preview-note">{{ previewNote }}</p>
