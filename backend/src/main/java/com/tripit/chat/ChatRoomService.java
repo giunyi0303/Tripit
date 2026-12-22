@@ -58,6 +58,21 @@ public class ChatRoomService {
     }
 
     @Transactional
+    public ChatRoomResponse openPurchaseRoom(long requestId, String loginId) {
+        long memberId = requireActiveMember(loginId);
+        var purchase = chatRoomMapper.findPurchaseParticipants(requestId, memberId);
+        if (purchase == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        chatRoomMapper.insertRoomIfAbsent(purchase.productId(), purchase.buyerId(), purchase.sellerId());
+        Long roomId = chatRoomMapper.findRoomIdAfterInsert(purchase.productId(), purchase.buyerId());
+        if (roomId == null) throw new IllegalStateException("Could not open purchase chat");
+        chatRoomMapper.lockParticipantRoom(roomId, memberId);
+        chatRoomMapper.clearDeparture(roomId, memberId);
+        return new ChatRoomResponse(roomId, purchase.productId());
+    }
+
+    @Transactional
     public void leaveRoom(long roomId, String loginId) {
         long memberId = requireActiveMember(loginId);
         if (chatRoomMapper.lockParticipantRoom(roomId, memberId) == null) {

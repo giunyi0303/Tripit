@@ -147,6 +147,17 @@ CREATE TABLE IF NOT EXISTS purchase_issue_reports (
         CHECK (reason IN ('INVALID_RESERVATION', 'ALREADY_USED', 'DIFFERENT_TERMS', 'OTHER'))
 );
 
+CREATE TABLE IF NOT EXISTS purchase_issue_penalties (
+    request_id BIGINT NOT NULL PRIMARY KEY,
+    points INT NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    reversed_reason VARCHAR(500) NULL,
+    reversed_by BIGINT NULL,
+    reversed_at DATETIME(6) NULL,
+    FOREIGN KEY (request_id) REFERENCES purchase_issue_reports(request_id) ON DELETE CASCADE,
+    FOREIGN KEY (reversed_by) REFERENCES members(id)
+);
+
 CREATE TABLE IF NOT EXISTS product_evidence_reviews (
     product_id BIGINT NOT NULL PRIMARY KEY,
     evidence_reference VARCHAR(150) NOT NULL,

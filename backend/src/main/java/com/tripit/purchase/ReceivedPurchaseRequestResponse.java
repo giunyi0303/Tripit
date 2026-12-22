@@ -15,6 +15,7 @@ public class ReceivedPurchaseRequestResponse {
     private long productId;
     private String productTitle;
     private String productStatus;
+    private long buyerId;
     private String buyerNickname;
     private int priceSnapshot;
     private String status;

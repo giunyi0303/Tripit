@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tripit.purchase.PurchaseIssuePenaltyMapper">
+    <insert id="record">
+        INSERT INTO purchase_issue_penalties (request_id, points, created_at)
+        SELECT request_id, CASE WHEN reason = 'DIFFERENT_TERMS' THEN 3 ELSE 5 END, UTC_TIMESTAMP(6)
+        FROM purchase_issue_reports
+        WHERE request_id = #{requestId} AND status IN ('REFUND_APPROVED', 'REFUNDED')
+          AND reason IN ('DIFFERENT_TERMS', 'INVALID_RESERVATION', 'ALREADY_USED')
+          AND NOT EXISTS (SELECT 1 FROM purchase_issue_penalties WHERE request_id = #{requestId})
+    </insert>
+    <select id="find" resultType="com.tripit.purchase.PurchaseIssuePenaltyMapper$Penalty">
+        SELECT points, reversed_reason FROM purchase_issue_penalties WHERE request_id = #{requestId}
+    </select>
+    <update id="reverse">
+        UPDATE purchase_issue_penalties
+        SET reversed_reason = #{reason}, reversed_at = UTC_TIMESTAMP(6),
+            reversed_by = (SELECT id FROM members WHERE login_id = #{loginId} AND status = 'ACTIVE' AND member_role = 'ADMIN')
+        WHERE request_id = #{requestId} AND reversed_at IS NULL
+    </update>
+</mapper>

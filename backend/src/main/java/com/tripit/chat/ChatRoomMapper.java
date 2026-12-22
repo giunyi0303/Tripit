@@ -8,6 +8,10 @@ import java.util.List;
 @Mapper
 public interface ChatRoomMapper {
 
+    PurchaseParticipants findPurchaseParticipants(@Param("requestId") long requestId, @Param("memberId") long memberId);
+
+    record PurchaseParticipants(long productId, long buyerId, long sellerId) {}
+
     Long lockParticipantRoom(@Param("roomId") long roomId, @Param("memberId") long memberId);
 
     Long lockLatestMessageId(@Param("roomId") long roomId);

@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, onUnmounted, ref } from 'vue';
 import PurchaseIssueEvidence from './PurchaseIssueEvidence.vue';
+import PurchaseIssuePenalty from './PurchaseIssuePenalty.vue';
 import { sessionRequest } from './security.js';
 import { issueDecisionLabels, issueReasonLabels, issueStatusLabels } from './purchaseIssues.js';
 
@@ -169,6 +170,8 @@ onUnmounted(() => lifetime.abort());
             저장
           </button>
         </form>
+        <PurchaseIssuePenalty v-if="['REFUND_APPROVED', 'REFUNDED'].includes(issue.status)"
+                              :request-id="issue.requestId" />
       </article>
       <nav v-if="page > 0 || hasNext" class="issue-actions" aria-label="신고 목록 페이지">
         <button type="button" :disabled="saving || page === 0" @click="loadIssues(page - 1)">이전</button>

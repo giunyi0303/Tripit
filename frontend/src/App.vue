@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import ListingHome from './ListingHome.vue';
 import ProductDetail from './ProductDetail.vue';
+import PublicMemberProfile from './PublicMemberProfile.vue';
 import SellListing from './SellListing.vue';
 import PostBoard from './PostBoard.vue';
 import MemberSignup from './MemberSignup.vue';
@@ -286,6 +287,7 @@ if (new URLSearchParams(window.location.search).has('paymentResult') && !window.
   window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/trades`);
 }
 const currentHash = ref(window.location.hash);
+const memberProfile = ref(null);
 const publicProductId = computed(() => currentHash.value.match(/^#\/products\/([1-9][0-9]*)$/)?.[1]);
 const loginProductId = computed(() => currentHash.value.match(/^#\/login\?product=([1-9][0-9]*)$/)?.[1]);
 const loginRoomId = computed(() => currentHash.value.match(/^#\/login\?room=([1-9][0-9]*)$/)?.[1]);
@@ -308,6 +310,7 @@ const detailId = computed(() => currentHash.value.match(/^#\/my\/sales\/([1-9][0
 const salesPage = computed(() => currentHash.value === salesHash || Boolean(detailId.value));
 
 function syncLocation() {
+  memberProfile.value = null;
   currentHash.value = window.location.hash;
   if (publicProductId.value || chatRoomId.value) window.scrollTo(0, 0);
 }
@@ -364,9 +367,14 @@ onUnmounted(() => {
   <PreviewTab v-else-if="chatRoomId || ['#/courses', '#/courses/saved', '#/chat', '#/trades', '#/trades/sales'].includes(currentHash)"
               :key="`${signedInAs}:${currentHash}:${currentHash.startsWith('#/trades') ? tradeViewVersion : 0}`" :route="chatRoomId ? '#/chat' : currentHash" :room="currentRoom"
               :room-id="chatRoomId" :chat-event="chatEvent" :socket-version="socketVersion"
-              @messages-read="refreshAfterRead" @purchase-notice="showToast" />
+              @messages-read="refreshAfterRead" @purchase-notice="showToast"
+              @profile-opened="memberProfile = $event" />
   <ProductDetail v-else-if="publicProductId" :key="publicProductId" :product-id="publicProductId"
                  :signed-in="Boolean(signedInAs)" :checking-session="checkingSession"
-                 @chat-opened="openChatRoom" @purchase-notice="showToast" />
+                 @chat-opened="openChatRoom" @purchase-notice="showToast"
+                 @profile-opened="memberProfile = $event" />
   <ListingHome v-else v-model:view="listingView" />
+  <PublicMemberProfile v-if="memberProfile" v-bind="memberProfile"
+                       :signed-in="Boolean(signedInAs)" @close="memberProfile = null"
+                       @chat-opened="openChatRoom" />
 </template>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tripit.member.PublicMemberMapper">
+    <select id="findProfile" resultType="com.tripit.member.PublicMemberMapper$Profile">
+        SELECT m.id, m.nickname,
+               (SELECT COUNT(*) FROM purchase_requests pr
+                WHERE pr.seller_id = m.id AND pr.status = 'COMPLETED'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM purchase_issue_reports issue
+                      WHERE issue.request_id = pr.id AND issue.status = 'REFUNDED'
+                  )) AS completed_sales,
+               YEAR(TIMESTAMPADD(HOUR, 9, m.created_at)) AS joined_year,
+               MONTH(TIMESTAMPADD(HOUR, 9, m.created_at)) AS joined_month,
+               GREATEST(0, (SELECT COUNT(*) FROM purchase_requests pr
+                 WHERE (pr.seller_id = m.id OR pr.buyer_id = m.id) AND pr.status = 'COMPLETED'
+                 AND NOT EXISTS (SELECT 1 FROM purchase_issue_reports i WHERE i.request_id = pr.id AND i.status = 'REFUNDED'))
+                 - COALESCE((SELECT SUM(penalty.points) FROM purchase_issue_penalties penalty
+                   JOIN purchase_requests pr ON pr.id = penalty.request_id
+                   WHERE pr.seller_id = m.id AND penalty.reversed_at IS NULL), 0)) AS trade_score
+        FROM members m
+        WHERE m.id = #{memberId} AND m.status = 'ACTIVE'
+    </select>
+</mapper>
