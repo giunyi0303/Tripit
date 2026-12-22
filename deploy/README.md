@@ -89,11 +89,11 @@ Vercel의 응답 헤더 설정은 인증 API 응답을 저장하지 않도록 �
 
 SSAFY·학교 등의 네트워크에서 외부 DB 포트가 차단되면 Workbench나 핫스팟 없이 진행할 수 있다.
 Railway **백엔드 서비스**의 `SPRING_PROFILES_ACTIVE` 값을 `prod,bootstrap`으로 바꾸고 배포한다.
-앱이 시작되기 전에 내부 MySQL 연결로 누락된 테이블을 생성한다. 회원·거래 데이터 삽입, 삭제, 기존 테이블 변경은 하지 않는다.
+앱이 시작되기 전에 내부 MySQL 연결로 누락된 테이블을 생성하고 포함된 증분 SQL을 실행한다. 회원·거래 데이터는 삽입하거나 삭제하지 않는다. 기존 카카오 계정 테이블에 `nickname_configured` 컬럼이 없으면 추가한다.
 재시작해도 `CREATE TABLE IF NOT EXISTS`를 사용하므로 중복 생성되지 않는다.
 
 Online 확인 후 `SPRING_PROFILES_ACTIVE`를 `prod`로 되돌리고 다시 배포한다.
-이후 스키마 변경은 별도 증분 SQL로 처리한다. 기존 테이블의 구조가 다른 DB를 이 기능으로 갱신하지 않는다.
+현재 포함된 증분 SQL은 `mysql-kakao-nickname-setup.sql` 하나다. 다른 기존 스키마 차이는 자동으로 수정하지 않는다.
 이 방식을 사용했다면 아래 SQL 파일을 별도로 실행할 필요가 없고, 외부 DB 공개 접속도 필요하지 않다.
 
 초기화 리소스는 `backend/src/main/resources/db/railway-schema.sql`이다.
