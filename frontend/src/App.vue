@@ -11,6 +11,7 @@ import SellListing from './SellListing.vue';
 import PostBoard from './PostBoard.vue';
 import MemberSignup from './MemberSignup.vue';
 import MemberLogin from './MemberLogin.vue';
+import KakaoNicknameSetup from './KakaoNicknameSetup.vue';
 import MySales from './MySales.vue';
 import MyPageShell from './MyPageShell.vue';
 import MyListingDetail from './MyListingDetail.vue';
@@ -42,6 +43,14 @@ const toastKind = ref('success');
 const toastRetry = ref(null);
 // 내 정보에서 닉네임을 고치는 동안 여행자 패스 카드에 미리 보여 줄 이름
 const nicknamePreview = ref('');
+const loginProvider = ref('LOCAL');
+const nicknameSetupRequired = ref(false);
+function nicknameConfigured(profile) {
+  nickname.value = profile.nickname;
+  nicknameSetupRequired.value = profile.nicknameSetupRequired === true;
+  window.location.hash = '#/';
+}
+const passwordChangeAllowed = ref(false);
 const openedRoom = ref(null);
 const listingView = ref({ page: 0, type: '', query: '' });
 let toastTimeout;
@@ -283,6 +292,9 @@ async function loadSession() {
       throw new Error('Missing login ID');
     }
     if (!controller.signal.aborted) {
+      nicknameSetupRequired.value = member.nicknameSetupRequired === true;
+      loginProvider.value = member.loginProvider ?? 'LOCAL';
+      passwordChangeAllowed.value = member.passwordChangeAllowed === true;
       signedInAs.value = member.loginId;
       nickname.value = member.nickname ?? '';
       memberId.value = member.memberId ?? null;
@@ -394,7 +406,7 @@ onUnmounted(() => {
 
 <template>
   <TripHeader v-if="!checkingSession && !checkingAdminAccess && !canManagePurchaseIssues && !isAdminRoute" :current-hash="currentHash" :signed-in-as="signedInAs" :nickname="nickname"
-               :checking-session="checkingSession" :logging-out="loggingOut"
+               :login-provider="loginProvider" :checking-session="checkingSession" :logging-out="loggingOut"
               :chat-notifications="chatNotifications" :purchase-notifications="purchaseNotifications"
               :can-manage-purchase-issues="canManagePurchaseIssues"
               @purchase-notification-opened="openPurchaseNotification?.($event)" @logout="logout" />
@@ -407,6 +419,7 @@ onUnmounted(() => {
   <ConfirmDialog />
   <p v-if="authFeedback" class="container signup-error" role="alert">{{ authFeedback }}</p>
   <p v-if="checkingSession || checkingAdminAccess" class="container session-loading" role="status">로그인 정보를 확인하고 있어요.</p>
+  <KakaoNicknameSetup v-else-if="signedInAs && nicknameSetupRequired" @completed="nicknameConfigured" @expired="signedInAs = ''; nicknameSetupRequired = false; currentHash = loginHash;" />
   <AdminShell v-else-if="canManagePurchaseIssues || isAdminRoute"
               :current-hash="isAdminRoute ? currentHash : '#/admin/purchase-issues'" :signed-in-as="signedInAs" :nickname="nickname"
               :checking-session="checkingSession || checkingAdminAccess" :logging-out="loggingOut"
@@ -432,11 +445,11 @@ onUnmounted(() => {
       <p>판매 내역을 보려면 로그인해 주세요.</p>
       <a :href="loginHash">로그인</a>
     </section>
-    <MyPageShell v-else :login-id="signedInAs" :nickname="nickname" :preview="nicknamePreview" :tab="salesPage ? 'sales' : 'profile'">
+    <MyPageShell v-else :login-id="signedInAs" :nickname="nickname" :login-provider="loginProvider" :preview="nicknamePreview" :tab="salesPage ? 'sales' : 'profile'">
       <MyListingDetail v-if="detailId" :key="detailId" :listing-id="detailId" />
       <MySales v-else-if="currentHash === salesHash" />
-      <MemberWithdrawal v-else-if="currentHash === withdrawalHash" @withdrawn="accountWithdrawn" />
-      <MemberProfile v-else :key="signedInAs" :login-id="signedInAs" :nickname="nickname" :open-password="currentHash === passwordHash"
+      <MemberWithdrawal v-else-if="currentHash === withdrawalHash" :login-provider="loginProvider" @withdrawn="accountWithdrawn" />
+      <MemberProfile v-else :key="signedInAs" :login-id="signedInAs" :nickname="nickname" :login-provider="loginProvider" :password-change-allowed="passwordChangeAllowed" :open-password="currentHash === passwordHash"
                      @updated="nickname = $event" @preview="nicknamePreview = $event" @password-changed="passwordChanged" />
     </MyPageShell>
   </main>

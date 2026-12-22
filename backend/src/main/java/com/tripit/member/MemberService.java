@@ -23,6 +23,7 @@ public class MemberService {
     private final MemberMapper memberMapper;
     private final ProductMapper productMapper;
     private final PasswordEncoder passwordEncoder;
+    private final KakaoUnlinkClient kakaoUnlink;
 
     public void createMember(MemberCreateRequest request) {
         if (request.getEmail() == null || request.getEmail().isBlank()) {
@@ -72,6 +73,7 @@ public class MemberService {
         }
 
         memberMapper.updateNickname(loginId, trimmedNickname);
+        memberMapper.markNicknameConfigured(loginId);
         return getMyProfile(loginId);
     }
 
@@ -173,6 +175,28 @@ public class MemberService {
         }
 
         productMapper.stopActiveBySellerId(memberId);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void withdrawKakaoAccount(String loginId, KakaoWithdrawalVerification.Proof proof, boolean confirmListingClosure) {
+        if (proof == null || !loginId.equals(proof.loginId()) || !proof.expires().isAfter(java.time.Instant.now())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "카카오 본인 확인을 다시 진행해 주세요.");
+        }
+        Long id = memberMapper.lockActiveMemberId(loginId);
+        MemberLoginInfo linked = memberMapper.findByKakaoId(proof.kakaoId());
+        if (id == null || linked == null || id.longValue() != linked.getId() || linked.getPasswordHash() != null) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "탈퇴할 계정을 확인해 주세요.");
+        }
+        if (memberMapper.hasOngoingPurchase(id)) throw new OngoingPurchaseException();
+        if (productMapper.countActiveBySellerId(id) > 0 && !confirmListingClosure) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "판매 중인 매물의 판매 중지에 동의해 주세요.");
+        }
+        if (memberMapper.withdrawKakaoMember(id) != 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "계정 정보가 바뀌었어요. 다시 시도해 주세요.");
+        }
+        productMapper.stopActiveBySellerId(id);
+        // Last step before DB commit. Provider failures roll back local account/listing changes.
+        kakaoUnlink.unlink(proof.token(), proof.kakaoId());
     }
 
     static final class OngoingPurchaseException extends RuntimeException {}

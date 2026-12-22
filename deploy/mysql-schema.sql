@@ -259,6 +259,7 @@ CREATE TABLE `hidden_purchase_requests` (
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `member_oauth_accounts` (
+  `nickname_configured` tinyint(1) NOT NULL DEFAULT '0',
   `provider` varchar(20) NOT NULL,
   `provider_user_id` varchar(100) NOT NULL,
   `member_id` bigint NOT NULL,

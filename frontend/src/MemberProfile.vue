@@ -8,11 +8,13 @@ const props = defineProps({
   loginId: { type: String, required: true },
   nickname: { type: String, required: true },
   openPassword: Boolean,
+  loginProvider: { type: String, default: 'LOCAL' },
+  passwordChangeAllowed: { type: Boolean, default: false },
 });
 // preview: 닉네임을 고치는 동안 왼쪽 카드에 미리 보여 줄 이름 (끝나면 빈 문자열)
 const emit = defineEmits(['updated', 'preview', 'password-changed']);
 const editing = ref(false);
-const changingPassword = ref(props.openPassword);
+const changingPassword = ref(props.openPassword && props.passwordChangeAllowed);
 const saving = ref(false);
 const draft = ref('');
 const message = ref('');
@@ -41,6 +43,7 @@ async function finishEdit() {
 }
 
 async function togglePassword() {
+  if (!props.passwordChangeAllowed) return;
   const opening = !changingPassword.value;
   if (opening && editing.value) await finishEdit();
   changingPassword.value = opening;
@@ -100,7 +103,7 @@ async function saveNickname() {
       <li>
         <div class="mp-row">
           <span class="mp-row-icon"><CourseIcon name="idCard" :size="22" /></span>
-          <span class="mp-row-text"><small>로그인 아이디</small><b>{{ loginId }}</b></span>
+          <span class="mp-row-text"><small>{{ loginProvider === 'KAKAO' ? '로그인 방식' : '로그인 아이디' }}</small><b>{{ loginProvider === 'KAKAO' ? '카카오 로그인' : loginId }}</b></span>
         </div>
       </li>
       <li>
@@ -122,7 +125,7 @@ async function saveNickname() {
           </div>
         </form>
       </li>
-      <li>
+      <li v-if="passwordChangeAllowed">
         <div class="mp-row">
           <span class="mp-row-icon"><CourseIcon name="lock" :size="22" /></span>
           <span class="mp-row-text"><small>비밀번호</small><b class="mp-dots" aria-label="비밀번호는 보이지 않아요">••••••••</b></span>

@@ -36,6 +36,8 @@ public interface MemberMapper {
     // 마이페이지에 표시할 조회 기능
     MemberProfileResponse findProfileByLoginId(@Param("loginId") String loginId);
     // 가입된 회원 닉네임 변경
+    int markNicknameConfigured(@Param("loginId") String loginId);
+
     int updateNickname(
             @Param("loginId") String loginId,
             @Param("nickname") String nickname
@@ -49,6 +51,8 @@ public interface MemberMapper {
     );
 
     // 본인 확인에 사용한 해시가 그대로인 활성 계정을 탈퇴 처리한다.
+    int withdrawKakaoMember(@Param("memberId") long memberId);
+
     int withdrawActiveMember(
             @Param("memberId") long memberId,
             @Param("expectedPasswordHash") String expectedPasswordHash

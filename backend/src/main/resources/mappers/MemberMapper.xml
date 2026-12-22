@@ -71,11 +71,22 @@
 
     <select id="findProfileByLoginId"
             resultType="com.tripit.member.MemberProfileResponse">
-        SELECT id AS member_id, login_id, nickname
-        FROM members
-        WHERE login_id = #{loginId}
+        SELECT m.id AS member_id, m.login_id, m.nickname,
+               CASE WHEN EXISTS (
+                   SELECT 1 FROM member_oauth_accounts a WHERE a.member_id = m.id AND a.provider = 'KAKAO'
+               ) THEN 'KAKAO' ELSE 'LOCAL' END AS login_provider,
+               EXISTS (SELECT 1 FROM member_oauth_accounts a
+                       WHERE a.member_id = m.id AND a.provider = 'KAKAO' AND a.nickname_configured = FALSE) AS nickname_setup_required,
+               (m.password_hash IS NOT NULL) AS password_change_allowed
+        FROM members m
+        WHERE m.login_id = #{loginId}
         AND status = 'ACTIVE'
     </select>
+    <update id="markNicknameConfigured">
+        UPDATE member_oauth_accounts SET nickname_configured = TRUE
+        WHERE member_id = (SELECT id FROM members WHERE login_id = #{loginId} AND status = 'ACTIVE')
+          AND provider = 'KAKAO'
+    </update>
     <update id="updateNickname">
         UPDATE members
         SET nickname = #{nickname}
@@ -90,6 +101,11 @@
         AND CAST(password_hash AS BINARY) = CAST(#{expectedPasswordHash} AS BINARY)
     </update>
 
+    <update id="withdrawKakaoMember">
+        UPDATE members SET status = 'WITHDRAWN'
+        WHERE id = #{memberId} AND status = 'ACTIVE' AND password_hash IS NULL
+          AND EXISTS (SELECT 1 FROM member_oauth_accounts a WHERE a.member_id = members.id AND a.provider = 'KAKAO')
+    </update>
     <update id="withdrawActiveMember">
         UPDATE members
         SET status = 'WITHDRAWN'

@@ -33,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(properties = {"KAKAO_LOGIN_CLIENT_ID=", "tripit.product-photo.initial-delay=PT1H"})
@@ -42,7 +43,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class KakaoLoginApiTest {
     private static final AtomicReference<String> profile = new AtomicReference<>();
     private static final AtomicReference<String> tokenRequest = new AtomicReference<>();
+    private static final java.util.concurrent.atomic.AtomicInteger unlinkCalls = new java.util.concurrent.atomic.AtomicInteger();
+    private static final java.util.concurrent.atomic.AtomicInteger unlinkStatus = new java.util.concurrent.atomic.AtomicInteger(200);
     private static final HttpServer provider = startProvider();
+    @org.springframework.test.context.DynamicPropertySource
+    static void providerProperties(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        registry.add("tripit.auth.kakao.unlink-url", () -> "http://127.0.0.1:" + provider.getAddress().getPort() + "/unlink");
+    }
 
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
@@ -63,6 +70,15 @@ class KakaoLoginApiTest {
                 byte[] body = profile.get().getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+                exchange.close();
+            });
+            server.createContext("/unlink", exchange -> {
+                unlinkCalls.incrementAndGet();
+                int status = "Bearer test-token".equals(exchange.getRequestHeaders().getFirst("Authorization")) ? unlinkStatus.get() : 401;
+                byte[] body = "{\"id\":123456789}".getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(status, body.length);
                 exchange.getResponseBody().write(body);
                 exchange.close();
             });
@@ -95,6 +111,8 @@ class KakaoLoginApiTest {
         jdbc.update("DELETE FROM members WHERE login_id LIKE 'kakao_%' OR login_id = 'local-kakao-test'");
         profile.set("{\"id\":123456789,\"kakao_account\":{\"profile\":{\"nickname\":\"Kakao Test\"}}}");
         tokenRequest.set(null);
+        unlinkCalls.set(0);
+        unlinkStatus.set(200);
     }
 
     @AfterAll
@@ -126,7 +144,9 @@ class KakaoLoginApiTest {
         String loginId = jdbc.queryForObject("SELECT login_id FROM members WHERE login_id LIKE 'kakao_%'", String.class);
         assertThat(jdbc.queryForObject("SELECT member_role FROM members WHERE login_id = ?", String.class, loginId)).isEqualTo("USER");
         mvc.perform(get("/api/me").session(session)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.loginId").value(loginId)).andExpect(jsonPath("$.nickname").value("Kakao Test"));
+                .andExpect(jsonPath("$.loginId").value(loginId)).andExpect(jsonPath("$.nickname").value("Kakao Test"))
+                .andExpect(jsonPath("$.loginProvider").value("KAKAO"))
+                .andExpect(jsonPath("$.passwordChangeAllowed").value(false));
         mvc.perform(get("/api/admin/purchase-issues/access").session(session))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.canManageIssues").value(false));
         mvc.perform(get("/api/admin/members").session(session)).andExpect(status().isForbidden());
@@ -153,6 +173,41 @@ class KakaoLoginApiTest {
         mvc.perform(get("/api/me").session((MockHttpSession) result.getRequest().getSession(false)))
                 .andExpect(status().isUnauthorized());
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM member_oauth_accounts", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void nicknameSetupIsRequiredOnceAndPreservedAcrossKakaoLogins() throws Exception {
+        MvcResult login = callback();
+        MockHttpSession session = (MockHttpSession) login.getRequest().getSession(false);
+        mvc.perform(get("/api/me").session(session))
+                .andExpect(jsonPath("$.nicknameSetupRequired").value(true));
+        mvc.perform(patch("/api/me").session(session).with(csrf())
+                        .contentType("application/json").content("{\"nickname\":\"   \"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/me").session(session))
+                .andExpect(jsonPath("$.nicknameSetupRequired").value(true));
+        mvc.perform(patch("/api/me").session(session).with(csrf())
+                        .contentType("application/json").content("{\"nickname\":\"여행하는 기언\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nickname").value("여행하는 기언"))
+                .andExpect(jsonPath("$.nicknameSetupRequired").value(false));
+        MvcResult next = callback();
+        mvc.perform(get("/api/me").session((MockHttpSession) next.getRequest().getSession(false)))
+                .andExpect(jsonPath("$.nickname").value("여행하는 기언"))
+                .andExpect(jsonPath("$.nicknameSetupRequired").value(false));
+    }
+
+    @Test
+    void localAccountWithKakaoPrefixKeepsLocalProfileAndPasswordControls() throws Exception {
+        jdbc.update("INSERT INTO members (login_id, password_hash, email, nickname, created_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)",
+                "kakao_local_profile", passwords.encode("password123"), "profile@tripit.example", "Local member");
+        mvc.perform(get("/api/me").with(
+                org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user("kakao_local_profile")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.loginProvider").value("LOCAL"))
+                .andExpect(jsonPath("$.nicknameSetupRequired").value(false))
+                .andExpect(jsonPath("$.passwordChangeAllowed").value(true))
+                .andExpect(jsonPath("$.loginId").value("kakao_local_profile"));
     }
 
     @Test
@@ -193,4 +248,101 @@ class KakaoLoginApiTest {
         mvc.perform(post("/api/login").with(csrf()).param("loginId", "local-kakao-test").param("password", "password123"))
                 .andExpect(status().isNoContent());
     }
+    private MockHttpSession reauthenticate(MockHttpSession session) throws Exception {
+        mvc.perform(post("/api/me/withdrawal/kakao/reauth").session(session).with(csrf()))
+                .andExpect(status().isOk());
+        MvcResult start = mvc.perform(get("/oauth2/authorization/kakao").session(session))
+                .andExpect(status().is3xxRedirection()).andReturn();
+        String uri = start.getResponse().getRedirectedUrl();
+        assertThat(uri).contains("prompt=login");
+        String state = Arrays.stream(URI.create(uri).getRawQuery().split("&"))
+                .filter(v -> v.startsWith("state=")).map(v -> URLDecoder.decode(v.substring(6), StandardCharsets.UTF_8)).findFirst().orElseThrow();
+        MvcResult result = mvc.perform(get("/login/oauth2/code/kakao").session(session)
+                        .param("code", "reauth-code").param("state", state))
+                .andExpect(redirectedUrl("http://localhost:5173/#/my/profile/withdrawal")).andReturn();
+        return (MockHttpSession) result.getRequest().getSession(false);
+    }
+    private MockHttpSession kakaoSession() throws Exception {
+        return (MockHttpSession) callback().getRequest().getSession(false);
+    }
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder withdrawal(MockHttpSession session, boolean consent) {
+        return post("/api/me/withdrawal/kakao").session(session).with(csrf())
+                .contentType("application/json").content("{\"confirmListingClosure\":" + consent + "}");
+    }
+    @Test
+    void withdrawalRequiresCsrfAndFreshVerificationThenUnlinksAndLogsOut() throws Exception {
+        MockHttpSession session = kakaoSession();
+        mvc.perform(post("/api/me/withdrawal/kakao/reauth").session(session)).andExpect(status().isForbidden());
+        mvc.perform(withdrawal(session, true)).andExpect(status().isForbidden());
+        assertThat(unlinkCalls.get()).isZero();
+        session = reauthenticate(session);
+        mvc.perform(get("/api/me/withdrawal/kakao/verification").session(session))
+                .andExpect(jsonPath("$.verified").value(true));
+        mvc.perform(post("/api/me/withdrawal/kakao").session(session)
+                .contentType("application/json").content("{}")) .andExpect(status().isForbidden());
+        assertThat(unlinkCalls.get()).isZero();
+        mvc.perform(withdrawal(session, true)).andExpect(status().isNoContent());
+        assertThat(session.isInvalid()).isTrue();
+        assertThat(unlinkCalls.get()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM members WHERE login_id LIKE 'kakao_%'", String.class)).isEqualTo("WITHDRAWN");
+        assertThat(callback().getResponse().getRedirectedUrl()).endsWith("/#/login?kakao=failed");
+    }
+    @Test
+    void providerFailureRollsBackWithdrawalAndRequiresNewVerification() throws Exception {
+        MockHttpSession session = reauthenticate(kakaoSession());
+        unlinkStatus.set(500);
+        mvc.perform(withdrawal(session, true)).andExpect(status().isBadGateway());
+        assertThat(jdbc.queryForObject("SELECT status FROM members WHERE login_id LIKE 'kakao_%'", String.class)).isEqualTo("ACTIVE");
+        mvc.perform(get("/api/me/withdrawal/kakao/verification").session(session))
+                .andExpect(jsonPath("$.verified").value(false));
+    }
+    @Test
+    void cancellationAndExpiredProofCannotWithdraw() throws Exception {
+        MockHttpSession session = reauthenticate(kakaoSession());
+        final MockHttpSession expiringSession = session;
+        String key = java.util.Collections.list(session.getAttributeNames()).stream()
+                .filter(k -> expiringSession.getAttribute(k) instanceof KakaoWithdrawalVerification.Proof).findFirst().orElseThrow();
+        var proof = (KakaoWithdrawalVerification.Proof) session.getAttribute(key);
+        session.setAttribute(key, new KakaoWithdrawalVerification.Proof(proof.loginId(),proof.kakaoId(),proof.token(),java.time.Instant.now().minusSeconds(1)));
+        mvc.perform(withdrawal(session, true)).andExpect(status().isForbidden());
+        session = reauthenticate(session);
+        mvc.perform(post("/api/me/withdrawal/kakao/cancel").session(session).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(withdrawal(session, true)).andExpect(status().isForbidden());
+        assertThat(unlinkCalls.get()).isZero();
+    }
+    @Test
+    void differentKakaoAccountCannotVerifyOrCreateNewMember() throws Exception {
+        MockHttpSession session = kakaoSession();
+        mvc.perform(post("/api/me/withdrawal/kakao/reauth").session(session).with(csrf())).andExpect(status().isOk());
+        MvcResult start = mvc.perform(get("/oauth2/authorization/kakao").session(session)).andReturn();
+        String state = Arrays.stream(URI.create(start.getResponse().getRedirectedUrl()).getRawQuery().split("&"))
+                .filter(v -> v.startsWith("state=")).map(v -> URLDecoder.decode(v.substring(6),StandardCharsets.UTF_8)).findFirst().orElseThrow();
+        profile.set("{\"id\":987654321}");
+        mvc.perform(get("/login/oauth2/code/kakao").session(session).param("code","different-code").param("state",state))
+                .andExpect(redirectedUrl("http://localhost:5173/#/login?kakao=failed"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM member_oauth_accounts",Integer.class)).isEqualTo(1);
+        assertThat(unlinkCalls.get()).isZero();
+    }
+    @Test
+    void listingConsentAndOngoingTradeChecksRunBeforeUnlink() throws Exception {
+        MockHttpSession session = reauthenticate(kakaoSession());
+        long seller = jdbc.queryForObject("SELECT id FROM members WHERE login_id LIKE 'kakao_%'",Long.class);
+        jdbc.update("INSERT INTO products(id,title,type,price,usage_start_at,usage_end_at,capacity,status,sale_ends_at,created_at,seller_id) VALUES(998877,'Withdrawal fixture','STAY',100,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,1,'ON_SALE',DATEADD('DAY',1,CURRENT_TIMESTAMP),CURRENT_TIMESTAMP,?)",seller);
+        try {
+            mvc.perform(withdrawal(session,false)).andExpect(status().isConflict());
+            assertThat(unlinkCalls.get()).isZero();
+            jdbc.update("INSERT INTO members(login_id,password_hash,email,nickname,created_at) VALUES('local-kakao-test',?,'withdraw-buyer@tripit.example','Buyer',CURRENT_TIMESTAMP)", passwords.encode("password123"));
+            long buyer = jdbc.queryForObject("SELECT id FROM members WHERE login_id='local-kakao-test'",Long.class);
+            jdbc.update("INSERT INTO purchase_requests(product_id,buyer_id,seller_id,price_snapshot,status,created_at,updated_at) VALUES(998877,?,?,100,'PAID',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",buyer,seller);
+            mvc.perform(withdrawal(session,true)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ONGOING_PURCHASE"));
+            assertThat(unlinkCalls.get()).isZero();
+            jdbc.update("DELETE FROM purchase_requests WHERE product_id=998877");
+            mvc.perform(withdrawal(session,true)).andExpect(status().isNoContent());
+            assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id=998877",String.class)).isEqualTo("STOPPED");
+        } finally {
+            jdbc.update("DELETE FROM purchase_requests WHERE product_id=998877");
+            jdbc.update("DELETE FROM products WHERE id=998877");
+        }
+    }
+
 }

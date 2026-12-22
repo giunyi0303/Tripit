@@ -11,6 +11,7 @@ import { sceneOfListing } from './myListing.js';
 const props = defineProps({
   currentHash: String,
   signedInAs: String,
+  loginProvider: { type: String, default: 'LOCAL' },
   nickname: String,
   checkingSession: Boolean,
   loggingOut: Boolean,
@@ -193,7 +194,7 @@ onUnmounted(() => {
             <div class="trip-pf-id">
               <span class="trip-pf-avatar" aria-hidden="true">{{ displayName.slice(0, 1) }}</span>
               <b>{{ displayName }}</b>
-              <small>{{ signedInAs }}</small>
+              <small>{{ loginProvider === 'KAKAO' ? '카카오 계정' : signedInAs }}</small>
             </div>
             <div class="trip-pf-menu">
               <a href="#/my/profile" class="trip-pf-row" @click="closePanel"><span class="trip-pf-icon"><CourseIcon name="smile" :size="20" /></span>내 정보<CourseIcon name="chevronRight" :size="18" /></a>

@@ -2,6 +2,10 @@ package com.tripit.config;
 
 import com.tripit.purchase.PurchaseIssueAccess;
 import com.tripit.member.KakaoOAuth2UserService;
+import com.tripit.member.KakaoWithdrawalVerification;
+import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver;
+import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
@@ -21,7 +25,7 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http, PurchaseIssueAccess purchaseIssueAccess,
-            ObjectProvider<ClientRegistrationRepository> registrations, KakaoOAuth2UserService kakaoUsers,
+            ObjectProvider<ClientRegistrationRepository> registrations, KakaoOAuth2UserService kakaoUsers, KakaoWithdrawalVerification withdrawal,
             @Value("${tripit.auth.frontend-base-url}") String frontendBaseUrl)
             throws Exception {
         http
@@ -69,15 +73,36 @@ public class SecurityConfig {
                 );
 
         if (registrations.getIfAvailable() != null) {
+            var delegate = new DefaultOAuth2AuthorizationRequestResolver(registrations.getIfAvailable(), "/oauth2/authorization");
+            OAuth2AuthorizationRequestResolver resolver = new OAuth2AuthorizationRequestResolver() {
+                private OAuth2AuthorizationRequest customize(jakarta.servlet.http.HttpServletRequest request, OAuth2AuthorizationRequest auth) {
+                    if (auth == null || !withdrawal.pending(request.getSession(false))) return auth;
+                    withdrawal.bind(request, auth.getState());
+                    return OAuth2AuthorizationRequest.from(auth).additionalParameters(params -> params.put("prompt", "login")).build();
+                }
+                public OAuth2AuthorizationRequest resolve(jakarta.servlet.http.HttpServletRequest request) {
+                    return customize(request, delegate.resolve(request));
+                }
+                public OAuth2AuthorizationRequest resolve(jakarta.servlet.http.HttpServletRequest request, String id) {
+                    return customize(request, delegate.resolve(request, id));
+                }
+            };
             http.oauth2Login(oauth -> oauth
+                    .authorizationEndpoint(endpoint -> endpoint.authorizationRequestResolver(resolver))
                     .userInfoEndpoint(userInfo -> userInfo.userService(kakaoUsers))
                     .successHandler((request, response, authentication) -> {
+                        if (withdrawal.finish(request.getSession(false), authentication.getName())) {
+                            response.sendRedirect(frontendBaseUrl + "/#/my/profile/withdrawal");
+                            return;
+                        }
                         String destination = purchaseIssueAccess.canManage(authentication)
                                 ? "/#/admin/purchase-issues" : "/#/";
                         response.sendRedirect(frontendBaseUrl + destination);
                     })
-                    .failureHandler((request, response, exception) ->
-                            response.sendRedirect(frontendBaseUrl + "/#/login?kakao=failed")));
+                    .failureHandler((request, response, exception) -> {
+                        withdrawal.clear(request.getSession(false));
+                        response.sendRedirect(frontendBaseUrl + "/#/login?kakao=failed");
+                    }));
         }
         return http.build();
     }

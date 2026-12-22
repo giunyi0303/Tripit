@@ -18,6 +18,8 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class KakaoOAuth2UserService implements OAuth2UserService<OAuth2UserRequest, OAuth2User> {
     private final KakaoMemberService members;
+    private final MemberMapper mapper;
+    private final KakaoWithdrawalVerification withdrawal;
     private final DefaultOAuth2UserService delegate = new DefaultOAuth2UserService();
 
     @Override
@@ -25,7 +27,16 @@ public class KakaoOAuth2UserService implements OAuth2UserService<OAuth2UserReque
         if (!"kakao".equals(request.getClientRegistration().getRegistrationId())) {
             throw new OAuth2AuthenticationException(new OAuth2Error("unsupported_provider"));
         }
-        return toMemberPrincipal(delegate.loadUser(request));
+        OAuth2User profile = delegate.loadUser(request);
+        String expected = withdrawal.expectedLogin();
+        if (expected == null) return toMemberPrincipal(profile);
+        Object externalId = profile.getAttribute("id");
+        MemberLoginInfo existing = externalId == null ? null : mapper.findByKakaoId(externalId.toString());
+        if (existing == null || !expected.equals(existing.getLoginId()) || !"ACTIVE".equals(existing.getStatus())) {
+            throw new OAuth2AuthenticationException(new OAuth2Error("withdrawal_account_mismatch"));
+        }
+        withdrawal.verified(expected, externalId.toString(), request.getAccessToken().getTokenValue(), request.getAccessToken().getExpiresAt());
+        return new DefaultOAuth2User(List.of(new SimpleGrantedAuthority("ROLE_USER")), Map.of("loginId", expected), "loginId");
     }
 
     OAuth2User toMemberPrincipal(OAuth2User kakao) {

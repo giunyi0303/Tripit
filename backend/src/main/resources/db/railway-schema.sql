@@ -217,6 +217,7 @@ CREATE TABLE IF NOT EXISTS `hidden_purchase_requests` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS `member_oauth_accounts` (
+  `nickname_configured` tinyint(1) NOT NULL DEFAULT '0',
   `provider` varchar(20) NOT NULL,
   `provider_user_id` varchar(100) NOT NULL,
   `member_id` bigint NOT NULL,

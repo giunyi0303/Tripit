@@ -7,6 +7,7 @@ import './MyPage.css';
 const props = defineProps({
   loginId: { type: String, required: true },
   nickname: { type: String, default: '' },
+  loginProvider: { type: String, default: 'LOCAL' },
   preview: { type: String, default: '' },
   tab: { type: String, default: 'sales' },
 });
@@ -48,7 +49,7 @@ const barcodeWidth = computed(() => bars.value.at(-1).x + bars.value.at(-1).widt
         <div class="mp-pass-body">
           <span class="mp-avatar" aria-hidden="true">{{ initial }}</span>
           <b class="mp-pass-name">{{ shownName }}</b>
-          <small>{{ loginId }}</small>
+          <small>{{ loginProvider === 'KAKAO' ? '카카오 로그인' : loginId }}</small>
         </div>
         <div class="mp-pass-foot">
           <span><small>Trip:It</small><b>여행자 패스</b></span>
