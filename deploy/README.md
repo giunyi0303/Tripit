@@ -85,6 +85,22 @@ Vercel의 응답 헤더 설정은 인증 API 응답을 저장하지 않도록 �
 
 ## 5. 빈 DB에 스키마 적용
 
+### 외부 DB 포트에 접속할 수 없는 경우: 내부망에서 초기화
+
+SSAFY·학교 등의 네트워크에서 외부 DB 포트가 차단되면 Workbench나 핫스팟 없이 진행할 수 있다.
+Railway **백엔드 서비스**의 `SPRING_PROFILES_ACTIVE` 값을 `prod,bootstrap`으로 바꾸고 배포한다.
+앱이 시작되기 전에 내부 MySQL 연결로 누락된 테이블을 생성한다. 회원·거래 데이터 삽입, 삭제, 기존 테이블 변경은 하지 않는다.
+재시작해도 `CREATE TABLE IF NOT EXISTS`를 사용하므로 중복 생성되지 않는다.
+
+Online 확인 후 `SPRING_PROFILES_ACTIVE`를 `prod`로 되돌리고 다시 배포한다.
+이후 스키마 변경은 별도 증분 SQL로 처리한다. 기존 테이블의 구조가 다른 DB를 이 기능으로 갱신하지 않는다.
+이 방식을 사용했다면 아래 SQL 파일을 별도로 실행할 필요가 없고, 외부 DB 공개 접속도 필요하지 않다.
+
+초기화 리소스는 `backend/src/main/resources/db/railway-schema.sql`이다.
+기준 스키마를 변경한 뒤에는 저장소 루트에서 `node deploy/generate-bootstrap-schema.mjs`를 실행해 함께 갱신한다.
+
+### Workbench로 직접 적용하는 경우
+
 배포용 스키마는 [mysql-schema.sql](mysql-schema.sql)이다. 현재 로컬 개발 DB의 구조만 내보낸 스냅샷이며,
 회원·거래 데이터와 자격증명은 포함하지 않는다. 카카오 계정 연결 테이블을 포함해 31개 테이블이 있다.
 
