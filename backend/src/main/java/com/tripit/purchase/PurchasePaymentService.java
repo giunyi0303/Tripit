@@ -28,6 +28,7 @@ public class PurchasePaymentService {
     private final ElectronicTicketMapper electronicTickets;
     private final PurchaseTransferMapper transfers;
     private final PurchaseNotifications notifications;
+    private final PurchaseIssueReviewMapper issueReviews;
 
     @Transactional
     public Checkout prepare(long requestId, String loginId) {
@@ -229,6 +230,8 @@ public class PurchasePaymentService {
         if (transfers.markIssueRefunded(requestId) != 1 || transfers.markDisputedPurchaseCanceled(requestId) != 1) {
             throw new IllegalStateException("Could not store the confirmed issue refund " + requestId);
         }
+        issueReviews.insertHistory(requestId, "REFUNDED", "REFUND_APPROVED", "REFUNDED",
+                "토스 전액 취소 확인", order.getAmount(), null);
         if (awaitingReceipt) {
             transfers.stopDisputedReservation(productId);
         }

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tripit.purchase.PurchaseIssueReviewMapper">
+    <select id="findTradeSummary" resultType="com.tripit.purchase.PurchaseIssueReviewMapper$TradeSummary">
+        SELECT pr.buyer_id, buyer.nickname AS buyer_nickname,
+               pr.seller_id, seller.nickname AS seller_nickname, pr.price_snapshot AS request_amount,
+               CASE WHEN payment.approved_at IS NOT NULL AND payment.payment_key IS NOT NULL
+                    THEN payment.amount END AS paid_amount,
+               payment.approved_at AS paid_at, pr.transferred_at, pr.completed_at
+        FROM purchase_issue_reports issue
+        JOIN purchase_requests pr ON pr.id = issue.request_id
+        JOIN members buyer ON buyer.id = pr.buyer_id
+        JOIN members seller ON seller.id = pr.seller_id
+        LEFT JOIN purchase_payments payment ON payment.request_id = pr.id
+        WHERE issue.request_id = #{requestId}
+    </select>
+
+    <select id="findHistory" resultType="com.tripit.purchase.PurchaseIssueReviewMapper$History">
+        SELECT id, action, previous_status, status, reason, amount, actor_login_id, actor_nickname, created_at
+        FROM purchase_issue_history WHERE request_id = #{requestId}
+        ORDER BY id
+    </select>
+
+    <insert id="insertHistory">
+        INSERT INTO purchase_issue_history
+            (request_id, action, previous_status, status, reason, amount,
+             actor_login_id, actor_nickname, created_at)
+        VALUES (#{requestId}, #{action}, #{previousStatus,jdbcType=VARCHAR}, #{status,jdbcType=VARCHAR},
+                #{reason,jdbcType=VARCHAR}, #{amount,jdbcType=INTEGER}, #{loginId,jdbcType=VARCHAR},
+                (SELECT nickname FROM members WHERE login_id = #{loginId,jdbcType=VARCHAR}), UTC_TIMESTAMP(6))
+    </insert>
+</mapper>

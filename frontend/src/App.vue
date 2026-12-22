@@ -17,6 +17,8 @@ import CourseRecommend from './CourseRecommend.vue';
 import SavedCourses from './SavedCourses.vue';
 import LlmDashboard from './LlmDashboard.vue';
 import PurchaseIssueModeration from './PurchaseIssueModeration.vue';
+import AdminModeration from './AdminModeration.vue';
+import AdminPendingCounts from './AdminPendingCounts.vue';
 import CourseAlerts from './CourseAlerts.vue';
 import PreviewTab from './PreviewTab.vue';
 import { sessionPost } from './security.js';
@@ -61,6 +63,8 @@ function accountWithdrawn() {
 }
 const signedInAs = ref('');
 const canManagePurchaseIssues = ref(false);
+const adminVersion = ref(0);
+const adminParams = computed(() => new URLSearchParams(currentHash.value.split('?')[1] || ''));
 const nickname = ref('');
 const loggingOut = ref(false);
 const authFeedback = ref('');
@@ -332,7 +336,7 @@ onUnmounted(() => {
               :chat-notifications="chatNotifications" :purchase-notifications="purchaseNotifications"
               :can-manage-purchase-issues="canManagePurchaseIssues"
               @purchase-notification-opened="openPurchaseNotification?.($event)" @logout="logout" />
-  <div v-if="toastNotice" class="profile-toast" role="status">{{ toastNotice }}</div>
+  <AdminPendingCounts v-if="canManagePurchaseIssues" :key="signedInAs" :version="adminVersion" />\n  <div v-if="toastNotice" class="profile-toast" role="status">{{ toastNotice }}</div>
   <p v-if="authFeedback" class="container signup-error" role="alert">{{ authFeedback }}</p>
   <SellListing v-if="currentHash === sellHash" />
   <PostBoard v-else-if="currentHash === boardHash" />
@@ -362,8 +366,14 @@ onUnmounted(() => {
   <SavedCourses v-else-if="currentHash === '#/courses/saved'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
   <CourseAlerts v-else-if="currentHash === '#/courses/alerts'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
   <LlmDashboard v-else-if="currentHash === '#/dev/llm'" :signed-in-as="signedInAs" :checking-session="checkingSession" />
-  <PurchaseIssueModeration v-else-if="currentHash === '#/admin/purchase-issues'" :key="signedInAs"
-                           :signed-in-as="signedInAs" :checking-session="checkingSession" @purchase-notice="showToast" />
+  <PurchaseIssueModeration v-else-if="currentHash.startsWith('#/admin/purchase-issues')" :key="signedInAs"
+                           :signed-in-as="signedInAs" :checking-session="checkingSession" @purchase-notice="showToast"
+                           :initial-request-id="adminParams.get('requestId') || ''" :initial-filter="adminParams.get('filter') || ''"
+                           @updated="adminVersion++" />
+  <AdminModeration v-else-if="['#/admin/products', '#/admin/members'].includes(currentHash)"
+                   :key="signedInAs + currentHash" :mode="currentHash.endsWith('/products') ? 'products' : 'members'"
+                   :signed-in-as="signedInAs" :checking-session="checkingSession"
+                   @updated="adminVersion++" @purchase-notice="showToast" />
   <PreviewTab v-else-if="chatRoomId || ['#/courses', '#/courses/saved', '#/chat', '#/trades', '#/trades/sales'].includes(currentHash)"
               :key="`${signedInAs}:${currentHash}:${currentHash.startsWith('#/trades') ? tradeViewVersion : 0}`" :route="chatRoomId ? '#/chat' : currentHash" :room="currentRoom"
               :room-id="chatRoomId" :chat-event="chatEvent" :socket-version="socketVersion"

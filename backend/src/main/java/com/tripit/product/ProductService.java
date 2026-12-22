@@ -160,7 +160,7 @@ public class ProductService {
 
     // 탈퇴 처리와 같은 회원 행을 잠근 뒤 매물을 등록하거나 수정한다.
     private long lockActiveSellerId(String loginId) {
-        Long sellerId = memberMapper.lockActiveMemberId(loginId);
+        Long sellerId = memberMapper.lockActiveTradingMemberId(loginId);
         if (sellerId == null) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "판매 가능한 회원 계정을 확인해 주세요.");
         }

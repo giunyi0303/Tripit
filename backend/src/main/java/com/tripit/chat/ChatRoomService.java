@@ -26,6 +26,9 @@ public class ChatRoomService {
             );
         }
 
+        if (buyer.isTradingRestricted()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "거래 이용 제한 상태에서는 새 채팅을 시작할 수 없어요.");
+        }
         Long sellerId = chatRoomMapper.findAvailableSellerIdByProductId(productId);
         if (sellerId == null) {
             throw new ResponseStatusException(
@@ -40,6 +43,10 @@ public class ChatRoomService {
             );
         }
 
+        if (memberMapper.lockActiveTradeMemberId(Math.min(buyerId, sellerId)) == null
+                || memberMapper.lockActiveTradeMemberId(Math.max(buyerId, sellerId)) == null) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "거래 이용 제한 계정은 새 채팅을 시작할 수 없어요.");
+        }
         Long existingRoomId = chatRoomMapper.findRoomIdByProductAndBuyer(productId, buyerId);
         if (existingRoomId != null) {
             chatRoomMapper.lockParticipantRoom(existingRoomId, buyerId);

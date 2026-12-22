@@ -1,12 +1,15 @@
 <script setup>
-import { ref } from 'vue';
+import { onUnmounted, ref, watch } from 'vue';
 import { sessionRequest } from './security.js';
 const props = defineProps({ requestId: String });
+const emit = defineEmits(['changed', 'busy']);
 const penalty = ref(null);
 const loaded = ref(false);
 const reason = ref('');
 const busy = ref(false);
 const error = ref('');
+watch(busy, value => emit('busy', value), { flush: 'sync' });
+onUnmounted(() => emit('busy', false));
 async function load() {
   busy.value = true;
   error.value = '';
@@ -29,6 +32,7 @@ async function reverse() {
     });
     if (!response.ok) throw new Error();
     await load();
+    emit('changed');
   } catch { error.value = '감점 취소에 실패했어요. 현재 기록을 다시 확인해 주세요.'; }
   finally { busy.value = false; }
 }

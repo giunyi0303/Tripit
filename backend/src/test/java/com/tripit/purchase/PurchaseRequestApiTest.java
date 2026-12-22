@@ -1579,6 +1579,444 @@ class PurchaseRequestApiTest {
         return request.with(user("buyer")).with(csrf());
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "ALL,6", "SUBMITTED,1", "IN_REVIEW,1", "REFUND_APPROVED,1", "COMPLETED,3"
+    })
+    void 운영자는_상태별_탭에서_해당하는_신고만_조회한다(String filter, int count) throws Exception {
+        운영_테스트용_신고를_접수한다();
+        String[] statuses = {"SUBMITTED", "IN_REVIEW", "REFUND_APPROVED", "REFUNDED", "REJECTED", "RESOLVED"};
+        jdbc.update("DELETE FROM purchase_issue_reports");
+        for (int index = 0; index < statuses.length; index++) {
+            상태별_조회용_신고를_저장한다(100 + index, statuses[index]);
+        }
+        var result = mvc.perform(get("/api/admin/purchase-issues")
+                        .param("filter", filter).session(운영자로_로그인한다()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.issues.length()").value(count))
+                .andExpect(jsonPath("$.hasNext").value(false));
+        if ("COMPLETED".equals(filter)) {
+            result.andExpect(jsonPath("$.issues[*].status",
+                    containsInAnyOrder("REFUNDED", "REJECTED", "RESOLVED")));
+        } else if (!"ALL".equals(filter)) {
+            result.andExpect(jsonPath("$.issues[0].status").value(filter));
+        }
+    }
+
+    @Test
+    void 상태별_필터를_먼저_적용한_뒤_신고_목록을_페이지로_나눈다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        for (int index = 0; index < 21; index++) {
+            상태별_조회용_신고를_저장한다(100 + index, "IN_REVIEW");
+            상태별_조회용_신고를_저장한다(200 + index, "SUBMITTED");
+        }
+        var operator = 운영자로_로그인한다();
+        mvc.perform(get("/api/admin/purchase-issues").param("filter", "IN_REVIEW").session(operator))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.issues.length()").value(20))
+                .andExpect(jsonPath("$.issues[0].requestId").value("120"))
+                .andExpect(jsonPath("$.issues[19].requestId").value("101"))
+                .andExpect(jsonPath("$.hasNext").value(true));
+        mvc.perform(get("/api/admin/purchase-issues").param("filter", "IN_REVIEW")
+                        .param("page", "1").session(operator))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.issues.length()").value(1))
+                .andExpect(jsonPath("$.issues[0].requestId").value("100"))
+                .andExpect(jsonPath("$.hasNext").value(false));
+        mvc.perform(get("/api/admin/purchase-issues").param("filter", "IN_REVIEW")
+                        .param("query", "100").param("reason", "INVALID_RESERVATION").session(operator))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.issues.length()").value(1))
+                .andExpect(jsonPath("$.issues[0].requestId").value("100"))
+                .andExpect(jsonPath("$.hasNext").value(false));
+        mvc.perform(get("/api/admin/purchase-issues").param("filter", "IN_REVIEW")
+                        .param("page", "2").session(operator))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.issues").isEmpty())
+                .andExpect(jsonPath("$.hasNext").value(false));
+    }
+
+    @Test
+    void 잘못된_신고_필터와_음수_페이지는_거절하고_운영자_권한을_확인한다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        var operator = 운영자로_로그인한다();
+        mvc.perform(get("/api/admin/purchase-issues").param("filter", "UNKNOWN").session(operator))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/admin/purchase-issues").param("page", "-1").session(operator))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/admin/purchase-issues").param("filter", "COMPLETED").with(user("buyer")))
+                .andExpect(status().isForbidden());
+    }
+
+    private void 상태별_조회용_신고를_저장한다(int requestId, String reportStatus) {
+        요청을_저장한다(requestId, 2);
+        jdbc.update("UPDATE purchase_requests SET status = 'COMPLETED' WHERE id = ?", requestId);
+        jdbc.update("""
+                INSERT INTO purchase_issue_reports (request_id, reason, description, status, created_at)
+                VALUES (?, 'INVALID_RESERVATION', '신고 내용', ?, '2026-12-01 00:00:00')
+                """, requestId, reportStatus);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"stay,1", "10,1", "100,0", "%,0", "_,0", "없는매물,0"})
+    void 운영자는_매물명_부분검색과_거래번호_정확검색을_할_수_있다(String query, int count) throws Exception {
+        운영_테스트용_신고를_접수한다();
+        mvc.perform(get("/api/admin/purchase-issues").param("query", query).session(운영자로_로그인한다()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.issues.length()").value(count));
+    }
+
+    @Test
+    void 검색과_신고사유와_상태_필터를_함께_적용하고_특수문자를_그대로_찾는다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        jdbc.update("UPDATE products SET title = 'Test 10%_! stay' WHERE id = 1");
+        var operator = 운영자로_로그인한다();
+        mvc.perform(get("/api/admin/purchase-issues").param("query", "%_!").param("filter", "SUBMITTED")
+                        .param("reason", "INVALID_RESERVATION").session(operator))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.issues[0].requestId").value("10"));
+        mvc.perform(get("/api/admin/purchase-issues").param("query", "stay").param("filter", "IN_REVIEW")
+                        .param("reason", "INVALID_RESERVATION").session(operator))
+                .andExpect(jsonPath("$.issues").isEmpty());
+        mvc.perform(get("/api/admin/purchase-issues").param("query", "stay")
+                        .param("reason", "ALREADY_USED").session(operator))
+                .andExpect(jsonPath("$.issues").isEmpty());
+        mvc.perform(get("/api/admin/purchase-issues").param("reason", "UNKNOWN").session(operator))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/admin/purchase-issues").param("query", "a".repeat(101)).session(operator))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void 운영자만_신고의_거래당사자_결제금액_거래시각과_이력을_조회한다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        신고_거래의_승인된_결제를_저장한다();
+        jdbc.update("""
+                UPDATE purchase_requests
+                SET transferred_at = TIMESTAMP '2026-12-01 01:00:00',
+                    completed_at = TIMESTAMP '2026-12-01 02:00:00' WHERE id = 10
+                """);
+        var operator = 운영자로_로그인한다();
+        mvc.perform(get("/api/admin/purchase-issues/10").session(operator))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.trade.buyerId").value("2"))
+                .andExpect(jsonPath("$.trade.buyerNickname").value("Buyer"))
+                .andExpect(jsonPath("$.trade.sellerId").value("1"))
+                .andExpect(jsonPath("$.trade.requestAmount").value(12000))
+                .andExpect(jsonPath("$.trade.paidAmount").value(12000))
+                .andExpect(jsonPath("$.trade.paidAt").isString())
+                .andExpect(jsonPath("$.trade.transferredAt").value("2026-12-01T01:00:00"))
+                .andExpect(jsonPath("$.trade.completedAt").value("2026-12-01T02:00:00"))
+                .andExpect(jsonPath("$.trade.paymentKey").doesNotExist())
+                .andExpect(jsonPath("$.history").isEmpty());
+        mvc.perform(get("/api/admin/purchase-issues/999").session(operator)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/admin/purchase-issues/10").with(user("buyer"))).andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/purchase-issues/10")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void 기록이_없는_기존_거래의_결제와_양도와_인수시각을_임의로_채우지_않는다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        mvc.perform(get("/api/admin/purchase-issues/10").session(운영자로_로그인한다()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.trade.paidAmount").doesNotExist())
+                .andExpect(jsonPath("$.trade.transferredAt").doesNotExist())
+                .andExpect(jsonPath("$.trade.completedAt").doesNotExist())
+                .andExpect(jsonPath("$.history").isEmpty());
+    }
+
+    @Test
+    void 검토와_기각은_처리자와_사유를_이력에_한_번씩_남긴다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        var operator = 운영자로_로그인한다();
+        var review = 신고_상태_변경_요청(10, "SUBMITTED", "IN_REVIEW").session(operator);
+        mvc.perform(review).andExpect(status().isNoContent());
+        mvc.perform(review).andExpect(status().isNoContent());
+        mvc.perform(신고_상태_변경_요청(10, "IN_REVIEW", "IN_REVIEW").session(operator))
+                .andExpect(status().isNoContent());
+        var reject = 신고_결정_요청(10, "IN_REVIEW", "REJECTED", "예약이 유효해요.").session(operator);
+        mvc.perform(reject).andExpect(status().isNoContent());
+        mvc.perform(reject).andExpect(status().isNoContent());
+        mvc.perform(get("/api/admin/purchase-issues/10").session(operator))
+                .andExpect(jsonPath("$.history.length()").value(2))
+                .andExpect(jsonPath("$.history[0].action").value("IN_REVIEW"))
+                .andExpect(jsonPath("$.history[0].actorLoginId").value("operator"))
+                .andExpect(jsonPath("$.history[1].action").value("REJECTED"))
+                .andExpect(jsonPath("$.history[1].actorNickname").value("Operator"))
+                .andExpect(jsonPath("$.history[1].reason").value("예약이 유효해요."))
+                .andExpect(jsonPath("$.history[1].createdAt").isString());
+    }
+
+    @Test
+    void 전액취소_승인과_환불완료와_감점취소는_재시도해도_이력을_중복하지_않는다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        신고_거래의_승인된_결제를_저장한다();
+        when(toss.cancelForReportedPurchase("issue-payment", "issue-order")).thenReturn(신고_전액_취소_응답());
+        var operator = 운영자로_로그인한다();
+        var approve = patch("/api/admin/purchase-issues/10/status").with(csrf()).session(operator)
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"previousStatus":"SUBMITTED","status":"REFUND_APPROVED",
+                         "decisionReason":"예약이 무효예요.","refundAmount":12000}
+                        """);
+        mvc.perform(approve).andExpect(status().isNoContent());
+        mvc.perform(approve).andExpect(status().isNoContent());
+        var reverse = post("/api/admin/purchase-issues/10/penalty-reversal").with(csrf()).session(operator)
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"reason":"판매자 귀책이 없는 것으로 정정"}
+                        """);
+        mvc.perform(reverse).andExpect(status().isNoContent());
+        mvc.perform(reverse).andExpect(status().isNoContent());
+        mvc.perform(get("/api/admin/purchase-issues/10").session(operator))
+                .andExpect(jsonPath("$.history.length()").value(3))
+                .andExpect(jsonPath("$.history[0].action").value("REFUND_APPROVED"))
+                .andExpect(jsonPath("$.history[0].amount").value(12000))
+                .andExpect(jsonPath("$.history[0].actorLoginId").value("operator"))
+                .andExpect(jsonPath("$.history[1].action").value("REFUNDED"))
+                .andExpect(jsonPath("$.history[1].actorLoginId").doesNotExist())
+                .andExpect(jsonPath("$.history[2].action").value("PENALTY_REVERSED"))
+                .andExpect(jsonPath("$.history[2].reason").value("판매자 귀책이 없는 것으로 정정"));
+        verify(toss).cancelForReportedPurchase("issue-payment", "issue-order");
+    }
+
+    @Test
+    void 확인한_환불금액이_실제_결제금액과_다르면_승인과_이력저장을_막는다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        신고_거래의_승인된_결제를_저장한다();
+        mvc.perform(patch("/api/admin/purchase-issues/10/status").with(csrf()).session(운영자로_로그인한다())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"previousStatus":"SUBMITTED","status":"REFUND_APPROVED",
+                                 "decisionReason":"예약 무효","refundAmount":1}
+                                """))
+                .andExpect(status().isConflict());
+        assertThat(jdbc.queryForObject("SELECT status FROM purchase_issue_reports WHERE request_id = 10", String.class))
+                .isEqualTo("SUBMITTED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM purchase_issue_history", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM purchase_issue_penalties", Integer.class)).isZero();
+        verifyNoInteractions(toss);
+    }
+
+    @Test
+    void 양도와_인수확인_시각은_최초_성공_시점에_기록하고_재시도해도_보존한다() throws Exception {
+        요청을_저장한다(10, 2);
+        jdbc.update("UPDATE purchase_requests SET status = 'PAID' WHERE id = 10");
+        jdbc.update("UPDATE products SET status = 'RESERVED' WHERE id = 1");
+        var transfer = post("/api/me/purchase-requests/10/transfer").with(user("seller")).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"transferDetails":"예약번호 ABC123"}
+                        """);
+        mvc.perform(transfer).andExpect(status().isNoContent());
+        var transferredAt = jdbc.queryForObject("SELECT transferred_at FROM purchase_requests WHERE id = 10",
+                LocalDateTime.class);
+        assertThat(transferredAt).isNotNull();
+        mvc.perform(transfer).andExpect(status().isConflict());
+        assertThat(jdbc.queryForObject("SELECT transferred_at FROM purchase_requests WHERE id = 10",
+                LocalDateTime.class)).isEqualTo(transferredAt);
+        var confirm = post("/api/me/purchase-requests/10/confirm-receipt").with(user("buyer")).with(csrf());
+        mvc.perform(confirm).andExpect(status().isNoContent());
+        var completedAt = jdbc.queryForObject("SELECT completed_at FROM purchase_requests WHERE id = 10",
+                LocalDateTime.class);
+        assertThat(completedAt).isNotNull().isAfterOrEqualTo(transferredAt);
+        mvc.perform(confirm).andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject("SELECT completed_at FROM purchase_requests WHERE id = 10",
+                LocalDateTime.class)).isEqualTo(completedAt);
+    }
+
+    @Test
+    void 매물과_회원관리와_대기집계는_운영자만_조회하고_변경한다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        for (String url : List.of("/api/admin/overview", "/api/admin/products", "/api/admin/products/1",
+                "/api/admin/products/1/issues", "/api/admin/members", "/api/admin/members/1",
+                "/api/admin/members/1/trades", "/api/admin/members/1/issues")) {
+            mvc.perform(get(url)).andExpect(status().isUnauthorized());
+            mvc.perform(get(url).with(user("buyer"))).andExpect(status().isForbidden());
+            mvc.perform(get(url).session(운영자로_로그인한다())).andExpect(status().isOk());
+        }
+        mvc.perform(운영_매물_중지_요청(0).with(user("buyer"))).andExpect(status().isForbidden());
+        mvc.perform(운영_회원_제한_요청(2, true, 0).with(user("buyer"))).andExpect(status().isForbidden());
+        mvc.perform(post("/api/admin/products/1/stop").session(운영자로_로그인한다())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"확인\",\"version\":0}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void 접수와_검토와_환불대기를_전체집계하고_처리완료는_제외한다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        상태별_조회용_신고를_저장한다(100, "SUBMITTED");
+        상태별_조회용_신고를_저장한다(101, "IN_REVIEW");
+        상태별_조회용_신고를_저장한다(102, "REFUND_APPROVED");
+        상태별_조회용_신고를_저장한다(103, "REFUNDED");
+        상태별_조회용_신고를_저장한다(104, "REJECTED");
+        var operator = 운영자로_로그인한다();
+        mvc.perform(get("/api/admin/overview").session(operator))
+                .andExpect(jsonPath("$.submitted").value(2))
+                .andExpect(jsonPath("$.inReview").value(1))
+                .andExpect(jsonPath("$.refundPending").value(1));
+        jdbc.update("DELETE FROM purchase_issue_reports");
+        mvc.perform(get("/api/admin/overview").session(operator))
+                .andExpect(jsonPath("$.submitted").value(0))
+                .andExpect(jsonPath("$.inReview").value(0))
+                .andExpect(jsonPath("$.refundPending").value(0));
+    }
+
+    @Test
+    void 운영자가_판매중지하면_신규요청과_수락을_막고_사유이력을_한번만_남긴다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        jdbc.update("UPDATE products SET status = 'ON_SALE' WHERE id = 1");
+        요청을_저장한다(11, 2);
+        var operator = 운영자로_로그인한다();
+        mvc.perform(운영_매물_중지_요청(99).session(operator)).andExpect(status().isConflict());
+        var stop = 운영_매물_중지_요청(0).session(operator);
+        mvc.perform(stop).andExpect(status().isNoContent());
+        mvc.perform(stop).andExpect(status().isNoContent());
+        mvc.perform(get("/api/admin/products/1").session(operator))
+                .andExpect(jsonPath("$.product.status").value("STOPPED"))
+                .andExpect(jsonPath("$.product.adminStopped").value(true))
+                .andExpect(jsonPath("$.history.length()").value(1))
+                .andExpect(jsonPath("$.history[0].reason").value("문제 매물 확인"))
+                .andExpect(jsonPath("$.history[0].actorLoginId").value("operator"));
+        mvc.perform(get("/api/products")).andExpect(jsonPath("$.totalElements").value(0));
+        mvc.perform(post("/api/products/1/purchase-requests").with(user("operator")).with(csrf()))
+                .andExpect(status().isConflict());
+        mvc.perform(post("/api/me/purchase-requests/11/accept").with(user("seller")).with(csrf()))
+                .andExpect(status().isConflict());
+        mvc.perform(get("/api/admin/products").param("filter", "STOPPED").param("query", "Test")
+                        .session(operator))
+                .andExpect(jsonPath("$.items[0].id").value("1"));
+    }
+
+    @Test
+    void 예약중_판매중지는_예약상태를_보존하고_예약만료뒤_재판매를_막는다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        jdbc.update("UPDATE products SET status = 'RESERVED' WHERE id = 1");
+        jdbc.update("""
+                UPDATE purchase_requests SET status = 'ACCEPTED', reservation_expires_at = TIMESTAMP '2000-01-01 00:00:00'
+                WHERE id = 10
+                """);
+        mvc.perform(운영_매물_중지_요청(0).session(운영자로_로그인한다())).andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class)).isEqualTo("RESERVED");
+        reservationExpiration.expireUnpaidReservations();
+        assertThat(jdbc.queryForObject("SELECT status FROM products WHERE id = 1", String.class)).isEqualTo("STOPPED");
+        assertThat(jdbc.queryForObject("SELECT status FROM purchase_requests WHERE id = 10", String.class)).isEqualTo("EXPIRED");
+    }
+
+    @Test
+    void 이용제한회원의_신규판매와_구매와_수락을_막고_기존거래_조회와_인수는_허용한다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        var operator = 운영자로_로그인한다();
+        var restrict = 운영_회원_제한_요청(2, true, 0).session(operator);
+        mvc.perform(restrict).andExpect(status().isNoContent());
+        mvc.perform(restrict).andExpect(status().isNoContent());
+        mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer"))).andExpect(status().isOk());
+        mvc.perform(post("/api/products/1/purchase-requests").with(user("buyer")).with(csrf()))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/products").with(user("buyer")).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"새 매물","type":"STAY","price":12000,"capacity":2,
+                                 "usageStartAt":"2099-02-01T00:00:00Z","usageEndAt":"2099-02-02T00:00:00Z",
+                                 "saleEndsAt":"2099-01-31T00:00:00Z"}
+                                """))
+                .andExpect(status().isForbidden());
+        요청을_저장한다(11, 2);
+        mvc.perform(post("/api/me/purchase-requests/11/accept").with(user("seller")).with(csrf()))
+                .andExpect(status().isConflict());
+        jdbc.update("DELETE FROM purchase_requests WHERE id = 11");
+        jdbc.update("UPDATE purchase_issue_reports SET status = 'REJECTED' WHERE request_id = 10");
+        jdbc.update("UPDATE purchase_requests SET status = 'TRANSFERRED' WHERE id = 10");
+        jdbc.update("UPDATE products SET status = 'RESERVED' WHERE id = 1");
+        mvc.perform(post("/api/me/purchase-requests/10/confirm-receipt").with(user("buyer")).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/admin/members/2").session(operator))
+                .andExpect(jsonPath("$.member.tradingRestricted").value(true))
+                .andExpect(jsonPath("$.member.passwordHash").doesNotExist())
+                .andExpect(jsonPath("$.history.length()").value(1));
+    }
+
+    @Test
+    void 이용제한해제는_사유와_이력을_남기고_운영자계정은_제한하지_못한다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        jdbc.update("UPDATE products SET status = 'ON_SALE' WHERE id = 1");
+        var operator = 운영자로_로그인한다();
+        mvc.perform(운영_회원_제한_요청(1, true, 0).session(operator)).andExpect(status().isNoContent());
+        mvc.perform(post("/api/products/1/purchase-requests").with(user("operator")).with(csrf()))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/products")).andExpect(jsonPath("$.totalElements").value(0));
+        mvc.perform(운영_회원_제한_요청(1, false, 0).session(operator)).andExpect(status().isConflict());
+        var restore = 운영_회원_제한_요청(1, false, 1).session(operator);
+        mvc.perform(restore).andExpect(status().isNoContent());
+        mvc.perform(restore).andExpect(status().isNoContent());
+        mvc.perform(get("/api/products")).andExpect(jsonPath("$.totalElements").value(1));
+        mvc.perform(get("/api/admin/members/1").session(operator))
+                .andExpect(jsonPath("$.member.tradingRestricted").value(false))
+                .andExpect(jsonPath("$.history.length()").value(2));
+        mvc.perform(운영_회원_제한_요청(3, true, 0).session(operator)).andExpect(status().isConflict());
+    }
+
+    @Test
+    void 회원의_거래와_신고이력을_페이지별로_조회하고_판매자와_신고자를_구분한다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        for (int index = 0; index < 21; index++) 상태별_조회용_신고를_저장한다(100 + index, "SUBMITTED");
+        var operator = 운영자로_로그인한다();
+        mvc.perform(get("/api/admin/members").param("query", "Seller").param("filter", "REPORTED").session(operator))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].reportCount").value(22))
+                .andExpect(jsonPath("$.items[0].confirmedIssueCount").value(0));
+        mvc.perform(get("/api/admin/members/1/trades").session(operator))
+                .andExpect(jsonPath("$.items.length()").value(20))
+                .andExpect(jsonPath("$.hasNext").value(true));
+        mvc.perform(get("/api/admin/members/2/issues").param("page", "1").session(operator))
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].buyerId").value("2"))
+                .andExpect(jsonPath("$.hasNext").value(false));
+        mvc.perform(get("/api/admin/products/1/issues").session(operator))
+                .andExpect(jsonPath("$.items.length()").value(20))
+                .andExpect(jsonPath("$.hasNext").value(true));
+    }
+
+    @Test
+    void 운영처리의_빈사유와_잘못된_조회조건과_음수페이지는_거절한다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        var operator = 운영자로_로그인한다();
+        mvc.perform(post("/api/admin/products/1/stop").session(operator).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"  \",\"version\":0}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/admin/members").param("page", "-1").session(operator)).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/admin/products").param("filter", "UNKNOWN").session(operator)).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/admin/products").param("query", "a".repeat(101)).session(operator)).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/admin/members/999").session(operator)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void 거래제한과_매물중지후에도_기존거래_채팅과_운영자_환불은_처리할_수_있다() throws Exception {
+        운영_테스트용_신고를_접수한다();
+        신고_거래의_승인된_결제를_저장한다();
+        var operator = 운영자로_로그인한다();
+        mvc.perform(운영_회원_제한_요청(1, true, 0).session(operator)).andExpect(status().isNoContent());
+        mvc.perform(운영_회원_제한_요청(2, true, 0).session(operator)).andExpect(status().isNoContent());
+        mvc.perform(운영_매물_중지_요청(0).session(operator)).andExpect(status().isNoContent());
+        mvc.perform(post("/api/products/1/chat-room").with(user("buyer")).with(csrf()))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/me/purchase-requests/10/chat-room").with(user("buyer")).with(csrf()))
+                .andExpect(status().isOk());
+        when(toss.cancelForReportedPurchase("issue-payment", "issue-order")).thenReturn(신고_전액_취소_응답());
+        mvc.perform(신고_결정_요청(10, "SUBMITTED", "REFUND_APPROVED", "무효 예약 확인").session(operator))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/me/purchase-requests/sent").with(user("buyer")))
+                .andExpect(jsonPath("$[0].issueStatus").value("REFUNDED"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE type IN "
+                + "('PURCHASE_ISSUE_REFUNDED','PURCHASE_SALE_ISSUE_REFUNDED')", Integer.class)).isEqualTo(2);
+    }
+
+    private MockHttpServletRequestBuilder 운영_매물_중지_요청(int version) throws Exception {
+        return post("/api/admin/products/1/stop").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(TestFixtures.OBJECT_MAPPER.writeValueAsString(Map.of("version", version, "reason", "문제 매물 확인")));
+    }
+
+    private MockHttpServletRequestBuilder 운영_회원_제한_요청(long memberId, boolean restricted, int version) throws Exception {
+        return post("/api/admin/members/{id}/restriction", memberId).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(TestFixtures.OBJECT_MAPPER.writeValueAsString(Map.of(
+                        "version", version, "reason", "반복 위반 확인 또는 정정", "restricted", restricted)));
+    }
+
     private void 운영_테스트용_신고를_접수한다() throws Exception {
         jdbc.update("""
                 INSERT INTO members (id, login_id, password_hash, email, nickname, status, member_role, created_at)

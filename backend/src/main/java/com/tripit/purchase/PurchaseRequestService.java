@@ -71,7 +71,7 @@ public class PurchaseRequestService {
             // Lock both members in ID order before a request can become an active purchase.
             Long first = memberMapper.lockActiveTradeMemberId(Math.min(buyerId, sellerId));
             if (first == null || memberMapper.lockActiveTradeMemberId(Math.max(buyerId, sellerId)) == null) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "탈퇴한 회원의 구매 요청은 수락할 수 없어요.");
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "거래 이용 제한 또는 탈퇴한 회원의 구매 요청은 수락할 수 없어요.");
             }
         }
 
@@ -110,6 +110,17 @@ public class PurchaseRequestService {
         }
 
         long buyerId = buyer.getId();
+        Long productSellerId = purchaseRequestMapper.findProductSellerId(productId);
+        if (productSellerId == null) {
+            if (purchaseRequestMapper.lockProduct(productId) == null) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "상품을 찾을 수 없습니다.");
+            }
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "구매 가능한 판매자를 찾을 수 없어요.");
+        }
+        if (memberMapper.lockActiveTradeMemberId(Math.min(buyerId, productSellerId)) == null
+                || memberMapper.lockActiveTradeMemberId(Math.max(buyerId, productSellerId)) == null) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "거래 이용 제한 또는 탈퇴한 계정은 새 거래를 시작할 수 없어요.");
+        }
         ProductForPurchase product = purchaseRequestMapper.lockProduct(productId);
         if (product == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "상품을 찾을 수 없습니다.");

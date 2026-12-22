@@ -28,7 +28,10 @@ public interface PurchaseTransferMapper {
 
     int saveSellerIssueResponse(@Param("requestId") long requestId, @Param("description") String description);
 
-    List<IssueReportForReview> findIssueReports(@Param("offset") long offset, @Param("limit") int limit);
+    List<IssueReportForReview> findIssueReports(@Param("statuses") List<String> statuses,
+                                               @Param("query") String query, @Param("requestNumber") String requestNumber,
+                                               @Param("reason") String reason,
+                                               @Param("offset") long offset, @Param("limit") int limit);
 
     IssueModeration findIssueModeration(@Param("requestId") long requestId);
 
