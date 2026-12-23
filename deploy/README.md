@@ -114,6 +114,29 @@ Workbench에서 Railway MySQL에 연결해 Railway의 DB(기본 이름은 화면
 
 이후 로컬 스키마가 바뀌면 이 스냅샷도 다시 생성·검증해야 한다. 기존 운영 DB에는 별도 증분 SQL을 사용한다.
 
+## 기존 데이터를 시연 데이터로 교체: `prod,showcase-reset`
+
+이번에 확인한 시연 데이터로 Railway DB를 교체할 때 사용하는 별도 프로필이다. **백엔드가 연결한 DB의 기존 회원·카카오 연결·상품·거래·채팅·알림 등 앱 데이터 31개 테이블을 비운다.** 필요한 데이터는 먼저 백업한다. MySQL 서비스나 DB 볼륨을 삭제할 필요는 없다.
+
+1. 이번 변경을 GitHub에 반영한다. Railway에 이 코드와 SQL 리소스가 포함된 버전이 배포되어야 한다.
+2. Railway **백엔드 서비스 → Variables**에서 다음 값을 설정하고 재배포한다. 기존 DB 접속 변수는 그대로 사용한다.
+
+   ```properties
+   SPRING_PROFILES_ACTIVE=prod,showcase-reset
+   ```
+
+3. 로그에서 `SHOWCASE_RESET_COMPLETE`를 확인한다. 누락된 테이블 생성·기존 앱 데이터 삭제·시연 데이터 삽입을 내부망으로 수행한다. `bootstrap`을 함께 붙일 필요는 없다.
+4. `SPRING_PROFILES_ACTIVE=prod`로 되돌리고 다시 배포한다.
+5. `ssafy1 / 12341234`(김싸피), `ssafy2 / 12341234`(이싸피), `admin / 1111`로 로그인해 확인한다. 재배포 전 로그인 세션은 다시 로그인한다.
+
+결과는 회원 13명, 판매 중 상품 200건, 판매 완료 상품·거래·양도 정보 각 62건, 채팅방 3개·메시지 12개다. 두 시연 계정은 각각 서로 다른 7명과 완료 거래가 있다. 상세 구성은 [시연 구성안](showcase-plan.md)을 참고한다.
+
+삭제와 데이터 삽입, 완료 기록 저장은 하나의 트랜잭션이다. 데이터 삽입이나 건수 검증에 실패하면 데이터 삭제도 롤백하고 앱 시작을 중단한다. 테이블 생성·알려진 스키마 갱신은 그 전에 별도로 수행된다. 앱 외의 테이블이나 InnoDB가 아닌 테이블이 있으면 데이터 삭제를 거부한다.
+
+성공 기록은 같은 DB의 `tripit_showcase_installations`에 저장한다. 프로필을 실수로 남겨 두거나 서버가 재시작해도 `SHOWCASE_RESET_ALREADY_APPLIED`를 남기고 데이터를 유지한다. 이 프로필은 반복 초기화 버튼이 아니다. 완료 기록을 지우지 않는다.
+
+적용 SQL은 `backend/src/main/resources/db/railway-showcase-seed.sql`, 삭제 허용 테이블은 `railway-showcase-tables.txt`다. 원본 `backend/db/mysql-showcase-seed.sql` 또는 스키마를 바꾼 뒤 `node deploy/generate-showcase-resources.mjs`로 함께 갱신한다. 전체 시드 생성 명령 `node scripts/build-showcase-seed.mjs`도 리소스를 갱신한다. 이용 일정은 DB에 최초 삽입하는 날짜 기준으로 생성된다.
+
 ## 6. 카카오·지도·결제 주소 설정
 
 카카오 디벨로퍼스의 기존 앱 → 플랫폼 키 → 로그인에 사용하는 REST API 키에 다음 URI를 추가한다.
